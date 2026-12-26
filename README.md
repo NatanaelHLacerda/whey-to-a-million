@@ -43,11 +43,11 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 - Cronômetro, meta e tela de vitória
 - Árvore de skills: 8 pontos para 12 skills
 - 1 em cada 20 produtos cai nas curvas; a encaixotadora trava após 1 minuto de fila
+- Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
 
 ## O que ainda falta
 
-- Alimentador automático, esteira rápida e caminhão extra
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto no cercado
 - Balde que derrama

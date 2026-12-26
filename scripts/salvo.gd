@@ -9,15 +9,15 @@ const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada"
 const PECA_SIMPLES := ["tipo", "celula", "giro"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
 const PRODUTO := ["potes", "da_mao", "giro_esteira", "queda", "caindo"]
-const CAMINHAO := ["caixas", "avulsos", "fora", "relogio", "position"]
+const CAMINHAO := ["caixas", "avulsos", "fora", "relogio", "position", "rotation"]
 const JOGADOR := ["ferramenta", "balde", "distancia", "giro", "ultima_compra", "position", "rotation", "velocity"]
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
 	"partida": ["jogando"],
-	"peca": ["mundo", "vacas", "presos", "fontes", "destinos", "luz", "_lampada", "_simbolo", "_entrada", "_nivel", "_racao_malha"],
+	"peca": ["mundo", "vacas", "presos", "fontes", "destinos", "caminhao", "luz", "_lampada", "_simbolo", "_entrada", "_nivel", "_racao_malha"],
 	"vaca": ["cercado", "segurado", "_anima"],
 	"produto": ["segurado"],
-	"caminhao": ["mundo", "_bau", "_carga", "_placa"],
+	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
 	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_arrasto", "_orig", "_molde", "_seta", "_raio", "_modelos"],
 }
 
@@ -149,6 +149,8 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 			q.vacas = p.vacas.map(func(v: Vaca) -> int: return ordem[v])
 		if not p.presos.is_empty():
 			q.presos = p.presos.filter(func(o) -> bool: return is_instance_valid(o) and ordem.has(o)).map(func(o: Produto) -> int: return ordem[o])
+		if p.caminhao:
+			q.caminhao = _campos(p.caminhao, CAMINHAO)
 		d.pecas.append(q)
 	return d
 
@@ -174,10 +176,10 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 		for i: int in q.get("presos", []):
 			p.presos.append(mundo.produtos[i])
 			mundo.produtos[i].destacar(true)
+		if p.caminhao:
+			_por_caminhao(p.caminhao, q.caminhao)
 	mundo.recalcular()
-	mundo.caminhao.recarregar(d.caminhao.caixas, d.caminhao.avulsos)
-	_por(mundo.caminhao, CAMINHAO, d.caminhao)
-	mundo.caminhao.collision_layer = 0 if mundo.caminhao.fora else 1
+	_por_caminhao(mundo.caminhao, d.caminhao)
 	mundo.jogador.trocar(d.jogador.ferramenta)
 	_por(mundo.jogador, JOGADOR, d.jogador)
 	mundo.jogador.camera.rotation.x = d.olhar
@@ -186,6 +188,12 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 			var c: Peca = mundo.cercado_em(mundo.vacas[i].global_position, mundo.vacas[i].raca)
 			if c:
 				mundo.prender_vaca(mundo.vacas[i], c)
+
+
+static func _por_caminhao(c: Caminhao, d: Dictionary) -> void:
+	c.recarregar(d.caixas, d.avulsos)
+	_por(c, CAMINHAO, d)
+	c.collision_layer = 0 if c.fora else 1
 
 
 static func _mover(o: RigidBody3D, q: Dictionary) -> void:

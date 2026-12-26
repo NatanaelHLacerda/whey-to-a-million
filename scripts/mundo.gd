@@ -2,6 +2,7 @@ extends Node3D
 ## Monta a fazenda, guarda o mapa da fábrica e faz tudo andar em ritmo fixo.
 
 const ENTRADA := Vector3(15, 0.2, 44)      # onde chegam as vacas e os objetos perdidos
+const EMPURRA := 0.25                       # m/s por passo, só na emenda das curvas
 const VIA := Rect2i(-4, -11, 54, 4)        # rua do caminhão: não dá para construir
 
 var pecas: Array[Peca] = []
@@ -9,11 +10,13 @@ var vacas: Array[Vaca] = []
 var produtos: Array[Produto] = []
 var chao := {}        # célula -> peça no chão
 var alto := {}        # célula -> tubo
-var caminhao: Caminhao
+var caminhao: Caminhao             # o primeiro, na rua
+var caminhoes: Array[Caminhao] = []
 var jogador: Jogador
 var ceu: Ceu
 var hud: Hud
 var _perto := {}      # posto -> vacas ao alcance
+var _alimentados := {}      # cercado -> alimentador que cuida dele
 var _sem_salvar := 0.0
 var _vai_salvar := false
 var _apagada := false       # partida descartada: não salva mais
@@ -29,6 +32,7 @@ func _ready() -> void:
 	caminhao = Caminhao.new()
 	caminhao.mundo = self
 	add_child(caminhao)
+	caminhoes.append(caminhao)
 	var salvo := Salvo.ler()
 	if salvo.is_empty():
 		_montar_inicio()
@@ -80,7 +84,8 @@ func _physics_process(dt: float) -> void:
 	for p in pecas:
 		p.passo(dt)
 	_centralizar_na_esteira()
-	caminhao.passo(dt)
+	for c in caminhoes:
+		c.passo(dt)
 	_recolher_perdidos()
 	ceu.atualizar(Partida.hora())
 	_sem_salvar += dt
@@ -143,7 +148,7 @@ func _centralizar_na_esteira() -> void:
 		if p.caindo or p.sleeping or pos.y > 1.1:
 			continue
 		var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z)))
-		if not e or e.tipo != "esteira":
+		if not e or not e.tipo in Dados.ESTEIRAS:
 			continue
 		if p.giro_esteira != e.giro:
 			if p.giro_esteira >= 0 and (p.giro_esteira + e.giro) % 2 == 1:
@@ -156,7 +161,15 @@ func _centralizar_na_esteira() -> void:
 			else:
 				p.linear_velocity += p.queda * (1.3 - p.linear_velocity.dot(p.queda))
 			continue
-		var lado := e.frente().cross(Vector3.UP)
+		if not p.eh_caixa() and p.global_basis.y.y > 0.5:      # a guia segura em pé o pote que está em pé
+			var giro := p.global_basis.y.cross(Vector3.UP) * 10.0
+			p.angular_velocity = Vector3(giro.x, p.angular_velocity.y, giro.z)
+		var frente := e.frente()
+		var prox: Peca = chao.get(e.celula + Vector2i(roundi(frente.x), roundi(frente.z)))
+		if not p.eh_caixa() and prox and prox.tipo in Dados.ESTEIRAS and (prox.giro + e.giro) % 2 == 1 and (pos - e.global_position).dot(frente) > 0.1:
+			# na emenda da curva, as duas esteiras puxam para lados diferentes: esta termina a entrega
+			p.linear_velocity += frente * clampf(Dados.ESTEIRAS[e.tipo] - p.linear_velocity.dot(frente), 0.0, EMPURRA)
+		var lado := frente.cross(Vector3.UP)
 		var falta := (e.global_position - pos).dot(lado)
 		p.linear_velocity += lado * (clampf(falta * 5.0, -1.2, 1.2) - p.linear_velocity.dot(lado))
 
@@ -223,7 +236,7 @@ func prender_vaca(v: Vaca, c: Peca) -> bool:
 	v.cercado = c
 	v.freeze = true
 	_arrumar_cercado(c)
-	_perto.clear()
+	_mudou_vaca()
 	return true
 
 
@@ -233,8 +246,13 @@ func soltar_vaca(v: Vaca) -> void:
 		c.vacas.erase(v)
 		v.cercado = null
 		_arrumar_cercado(c)
-		_perto.clear()
+		_mudou_vaca()
 	v.freeze = false
+
+
+func _mudou_vaca() -> void:
+	_perto.clear()
+	_ligar_alimentadores()
 
 
 func _arrumar_cercado(c: Peca) -> void:
@@ -250,34 +268,75 @@ func vacas_perto(posto: Peca) -> Array:
 		var a := Rect2(posto.area())
 		for v in vacas:
 			if v.cercado:
-				var b := Rect2(v.cercado.area())
-				var dx := maxf(0.0, maxf(a.position.x - b.end.x, b.position.x - a.end.x))
-				var dz := maxf(0.0, maxf(a.position.y - b.end.y, b.position.y - a.end.y))
-				if Vector2(dx, dz).length() <= Dados.ALCANCE_POSTO:
+				if _distancia(a, Rect2(v.cercado.area())) <= Dados.ALCANCE_POSTO:
 					l.append(v)
 		_perto[posto] = l
 	return _perto[posto]
 
 
+## Espaço livre entre dois retângulos do terreno.
+static func _distancia(a: Rect2, b: Rect2) -> float:
+	var dx := maxf(0.0, maxf(a.position.x - b.end.x, b.position.x - a.end.x))
+	var dz := maxf(0.0, maxf(a.position.y - b.end.y, b.position.y - a.end.y))
+	return Vector2(dx, dz).length()
+
+
+## Cada alimentador cuida das vacas mais próximas, até 6. Cada cercado tem no máximo um alimentador.
+func _ligar_alimentadores() -> void:
+	var pares := []
+	for i in pecas.size():
+		if pecas[i].tipo == "alimentador":
+			pecas[i].destinos.clear()
+			for j in pecas.size():
+				if pecas[j].tipo == "cercado" and not pecas[j].vacas.is_empty():
+					var d := _distancia(Rect2(pecas[i].area()), Rect2(pecas[j].area()))
+					if d <= Dados.ALCANCE_ALIMENTADOR:
+						pares.append([d, i, j])
+	pares.sort()
+	_alimentados.clear()
+	for p: Array in pares:
+		var a := pecas[p[1]]
+		var c := pecas[p[2]]
+		if not _alimentados.has(c) and a.n_vacas() + c.vacas.size() <= Dados.VACAS_ALIMENTADOR:
+			a.destinos.append(c)
+			_alimentados[c] = a
+
+
+func tem_alimentador(c: Peca) -> bool:
+	return _alimentados.has(c)
+
+
 # ------------------------------------------------------------------ construção
 
-func pode_colocar(tipo: String, cel: Vector2i, giro: int) -> bool:
+## trocar: a esteira rápida pode ocupar o lugar de uma normal.
+func pode_colocar(tipo: String, cel: Vector2i, giro: int, trocar := false) -> bool:
 	var r := Rect2i(cel, Peca.tamanho(tipo, giro))
 	var m := Dados.LADO / 2
 	if not Rect2i(-m, -m, Dados.LADO, Dados.LADO).encloses(r):
 		return false
 	if tipo != "tubo" and r.intersects(VIA):
 		return false
+	if tipo == "vaga" and not _encosta_na_rua(r, giro):
+		return false
 	for x in range(r.position.x, r.end.x):
 		for z in range(r.position.y, r.end.y):
 			var c := Vector2i(x, z)
 			var p: Peca = chao.get(c)
 			if tipo == "tubo":
-				if alto.has(c) or (p and not p.tipo in ["esteira", "cercado"]):
+				if alto.has(c) or (p and p.tipo != "cercado" and not p.tipo in Dados.ESTEIRAS):
 					return false
-			elif p or (alto.has(c) and not tipo in ["esteira", "cercado"]):
+			elif trocar and tipo == "rapida" and p and p.tipo == "esteira":
+				continue
+			elif p or (alto.has(c) and tipo != "cercado" and not tipo in Dados.ESTEIRAS):
 				return false
 	return true
+
+
+## A frente da vaga dá para a rua, de um lado ou do outro.
+func _encosta_na_rua(r: Rect2i, giro: int) -> bool:
+	if r.position.x < VIA.position.x or r.end.x > VIA.end.x:
+		return false
+	return (giro == 0 and r.position.y == VIA.end.y) or (giro == 2 and r.end.y == VIA.position.y)
 
 
 func colocar(tipo: String, cel: Vector2i, giro: int) -> Peca:
@@ -294,13 +353,24 @@ func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	pecas.append(p)
 	p.posicionar(cel, giro)
 	_marcar(p, true)
+	if tipo == "vaga":
+		p.caminhao = Caminhao.new()
+		p.caminhao.mundo = self
+		p.caminhao.estacionar(p)
+		add_child(p.caminhao)
+		caminhoes.append(p.caminhao)
 	return p
 
 
 func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 	p.posicionar(cel, giro)
 	p.visible = true
-	p.collision_layer = 8 if p.tipo == "tubo" else 1
+	p.collision_layer = p.camada()
+	if p.caminhao:
+		p.caminhao.visible = true
+		p.caminhao.collision_layer = 1
+		p.caminhao.estacionar(p)
+		caminhoes.append(p.caminhao)
 	if not p in pecas:
 		pecas.append(p)
 	_marcar(p, true)
@@ -313,6 +383,10 @@ func retirar(p: Peca) -> void:
 	pecas.erase(p)
 	p.visible = false
 	p.collision_layer = 0
+	if p.caminhao:
+		p.caminhao.visible = false
+		p.caminhao.collision_layer = 0
+		caminhoes.erase(p.caminhao)
 	recalcular()
 
 
@@ -347,6 +421,14 @@ static func giro_da_reta(a: Vector2i, b: Vector2i, padrao: int) -> int:
 	return 2 if d.y > 0 else 0
 
 
+## Ao trocar um metro só, a rápida segue o sentido da esteira que estava ali.
+func giro_da_esteira(tipo: String, a: Vector2i, b: Vector2i, padrao: int) -> int:
+	var velha: Peca = chao.get(a)
+	if a == b and tipo == "rapida" and velha and velha.tipo == "esteira":
+		return velha.giro
+	return giro_da_reta(a, b, padrao)
+
+
 func construir(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	if not pode_colocar(tipo, cel, giro):
 		Partida.aviso.emit("Não cabe aqui")
@@ -358,15 +440,20 @@ func construir(tipo: String, cel: Vector2i, giro: int) -> Peca:
 
 func construir_reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
 	var cels := reta(a, b)
-	var g := giro_da_reta(a, b, giro)
+	var g := giro_da_esteira(tipo, a, b, giro)
 	for c in cels:
-		if not pode_colocar(tipo, c, g):
+		if not pode_colocar(tipo, c, g, true):
 			Partida.aviso.emit("Não cabe aqui")
 			return false
 	if not Partida.comprar(tipo, cels.size()):
 		return false
 	for c in cels:
-		colocar(tipo, c, g)
+		var velha: Peca = chao.get(c)
+		if tipo == "rapida" and velha:      # a rápida toma o lugar da normal
+			retirar(velha)
+			velha.queue_free()
+		por_peca(tipo, c, g)
+	recalcular()
 	return true
 
 
@@ -390,6 +477,7 @@ func recalcular() -> void:
 						p.fontes.append(r)
 			"embaladora":
 				p.fontes = _alcancar(p, "maquina")
+	_ligar_alimentadores()
 
 
 func _alcancar(p: Peca, tipo: String) -> Array[Peca]:
@@ -439,9 +527,11 @@ func soltar_produto(p: Peca, eh_caixa: bool) -> bool:
 	var q: Peca = chao.get(cel)
 	var alt := 0.5 if eh_caixa else 0.42
 	var pos := Vector3.INF
-	if q and q.tipo == "esteira":
+	var vel := Vector3.ZERO
+	if q and q.tipo in Dados.ESTEIRAS:
+		vel = q.constant_linear_velocity      # já sai na velocidade da esteira
 		var a := Vector3(s.x, 0.62 + alt / 2.0, s.z)
-		if _livre(a, 0.75 if eh_caixa else 0.4):
+		if _livre(a, 0.75 if eh_caixa else Dados.VAO_POTE):
 			pos = a
 	else:
 		pos = _vaga_na_pilha(p, eh_caixa, alt)
@@ -449,6 +539,7 @@ func soltar_produto(p: Peca, eh_caixa: bool) -> bool:
 		return false
 	var o := criar_produto(eh_caixa, pos)
 	o.rotation.y = p.rotation.y
+	o.linear_velocity = vel
 	if not eh_caixa:
 		Partida.registrar_pote()
 	return true
@@ -506,6 +597,7 @@ func gargalo() -> String:
 	var caps := {"leite": leite, "coleta": quantas("posto") * Partida.ppm("posto"), "máquinas": quantas("maquina") * Partida.ppm("maquina"), "embaladoras": quantas("embaladora") * Partida.ppm("embaladora")}
 	if quantas("encaixotadora") > 0:
 		caps["encaixotadoras"] = quantas("encaixotadora") * Partida.ppm("encaixotadora")
+		caps["caminhões"] = caminhoes.size() * Dados.CAIXAS_CAMINHAO * Dados.POTES_CAIXA * 60.0 / Dados.VOLTA_CAMINHAO
 	var menor := "leite"
 	for k: String in caps:
 		if caps[k] < caps[menor]:

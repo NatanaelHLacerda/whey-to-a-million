@@ -22,7 +22,10 @@ const BALDE_L := 50.0
 const UBERE_L := 50.0            # leite que a vaca guarda para o balde
 const COCHO_S := 1200.0          # cocho cheio: 20 minutos reais
 const ALCANCE_POSTO := 5.0
+const ALCANCE_ALIMENTADOR := 5.0
+const VACAS_ALIMENTADOR := 6
 const LIMITE_SOLTOS := 200
+const VAO_POTE := 0.49           # metros entre potes na esteira: dá 120 potes/min a 1 m/s e 240 a 2 m/s
 const PILHA := 20
 const QUEBRA_A_CADA := 50_000.0
 
@@ -69,13 +72,16 @@ const RACAS := {
 ## tam: largura x profundidade em metros. ppm: potes por minuto.
 const PECAS := {
 	"cercado": {"nome": "Cercado", "tam": Vector2i(3, 3), "preco": 2300.0, "ppm": 0.0, "nota": "1 vaca"},
+	"alimentador": {"nome": "Alimentador", "tam": Vector2i(1, 2), "preco": 2000.0, "ppm": 0.0, "nota": "6 vacas, alcance 5 m"},
 	"posto": {"nome": "Posto de coleta", "tam": Vector2i(1, 2), "preco": 3000.0, "ppm": 10.0, "nota": "10 potes/min, alcance 5 m"},
 	"receptor": {"nome": "Receptor", "tam": Vector2i(2, 2), "preco": 3000.0, "ppm": 80.0, "nota": "80 potes/min, até 8 máquinas"},
 	"maquina": {"nome": "Máquina de whey", "tam": Vector2i(2, 3), "preco": 6500.0, "ppm": 10.0, "nota": "10 potes/min"},
 	"embaladora": {"nome": "Embaladora", "tam": Vector2i(2, 2), "preco": 4500.0, "ppm": 15.0, "nota": "15 potes/min"},
 	"encaixotadora": {"nome": "Encaixotadora", "tam": Vector2i(2, 3), "preco": 3000.0, "ppm": 20.0, "nota": "20 potes/min"},
 	"esteira": {"nome": "Esteira", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, 1 m/s"},
+	"rapida": {"nome": "Esteira rápida", "tam": Vector2i(1, 1), "preco": 300.0, "ppm": 240.0, "nota": "por metro, 2 m/s"},
 	"tubo": {"nome": "Tubo", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, passa no alto"},
+	"vaga": {"nome": "Caminhão extra", "tam": Vector2i(3, 8), "preco": 15000.0, "ppm": 0.0, "nota": "5 caixas por viagem"},
 }
 
 ## Em cada ramo, a ordem é de cima para baixo.
@@ -89,7 +95,7 @@ const SKILLS := {
 	"FÁBRICA": [
 		{"id": "reguladas", "nome": "Máquinas reguladas", "nota": "+25% de capacidade"},
 		{"id": "lote", "nome": "Compra em lote", "nota": "Equipamentos 30% mais baratos"},
-		{"id": "transporte", "nome": "Transporte barato", "nota": "Esteira e tubo pela metade"},
+		{"id": "transporte", "nome": "Transporte barato", "nota": "Esteira, tubo e caminhão −50%"},
 		{"id": "maxima", "nome": "Produção máxima", "nota": "Mais 25% de capacidade"},
 	],
 	"OPERAÇÃO": [
@@ -100,7 +106,9 @@ const SKILLS := {
 	],
 }
 
-const POR_METRO := ["esteira", "tubo"]
+const POR_METRO := ["esteira", "rapida", "tubo"]
+const ESTEIRAS := {"esteira": 1.0, "rapida": 2.0}      # metros por segundo
+const COM_METROS_GRATIS := ["esteira", "tubo"]
 const QUEBRAM := ["posto", "maquina", "embaladora", "encaixotadora"]
 
 

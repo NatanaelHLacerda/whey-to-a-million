@@ -1,13 +1,13 @@
 class_name Peca
 extends StaticBody3D
-## Uma peça da fábrica: cercado, posto, receptor, máquina, embaladora, encaixotadora, esteira ou tubo.
+## Uma peça da fábrica: cercado, posto, receptor, máquina, embaladora, encaixotadora, esteira, tubo, alimentador ou vaga de caminhão.
 ## A frente da peça aponta para -Z quando giro = 0; é por ela que os produtos saem.
 
 enum Luz { ESPERA, TRABALHA, PARADA }
 
 const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e")]
 const SIMBOLO := ["II", "OK", "!"]       # símbolo junto da cor, para daltônicos
-const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "encaixotadora": 1.9, "esteira": 0.6, "tubo": 0.3}
+const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "encaixotadora": 1.9, "esteira": 0.6, "rapida": 0.6, "tubo": 0.3, "alimentador": 2.1, "vaga": 2.5}
 const ALTURA_TUBO := 2.55
 
 var tipo := ""
@@ -20,7 +20,8 @@ var ciclo := 0.0
 var racao := Dados.COCHO_S  # só cercado
 var vacas: Array[Vaca] = [] # só cercado
 var fontes: Array[Peca] = []   # de onde esta peça puxa
-var destinos: Array[Peca] = [] # para onde o posto manda o leite
+var destinos: Array[Peca] = [] # receptores do posto, ou cercados do alimentador
+var caminhao: Caminhao = null  # só vaga
 var quebrada := false
 var conserto := 0.0
 var travada := false           # só encaixotadora: recebeu mais potes do que aguenta
@@ -64,8 +65,8 @@ func posicionar(cel: Vector2i, g: int) -> void:
 	var s := tamanho(tipo, giro)
 	position = Vector3(cel.x + s.x / 2.0, 0, cel.y + s.y / 2.0)
 	rotation = Vector3(0, -giro * PI / 2.0, 0)
-	if tipo == "esteira":
-		constant_linear_velocity = frente()
+	if tipo in Dados.ESTEIRAS:
+		constant_linear_velocity = frente() * Dados.ESTEIRAS[tipo]
 
 
 ## Ponto onde o produto sai, no centro de uma célula, para cair certo na esteira.
@@ -85,7 +86,9 @@ func descricao() -> String:
 		return nome() + (": travada. Retire %d %s da entrada" % [presos.size(), "pote vermelho" if presos.size() == 1 else "potes vermelhos"] if presos.size() > 0 else ": travada. Religue com a chave inglesa [2]")
 	match tipo:
 		"cercado":
-			return "%s: %s, ração para %d min" % [nome(), "vazio" if vacas.is_empty() else vacas[0].nome(), ceili(racao / 60.0)]
+			return "%s: %s, %s" % [nome(), "vazio" if vacas.is_empty() else vacas[0].nome(), "ração automática" if mundo.tem_alimentador(self) else "ração para %d min" % ceili(racao / 60.0)]
+		"alimentador":
+			return "%s: cuida de %d de %d vacas" % [nome(), n_vacas(), Dados.VACAS_ALIMENTADOR]
 		"receptor":
 			return "%s: %d de %d L" % [nome(), roundi(estoque), roundi(Dados.RECEPTOR_L)]
 		"posto":
@@ -97,6 +100,11 @@ func descricao() -> String:
 		"encaixotadora":
 			return "%s: %d de 20 potes" % [nome(), int(estoque)]
 	return nome()
+
+
+## Vacas nos cercados que o alimentador abastece.
+func n_vacas() -> int:
+	return destinos.reduce(func(n: int, c: Peca) -> int: return n + c.vacas.size(), 0)
 
 
 func vagas_para(raca: String) -> int:
@@ -120,6 +128,10 @@ func passo(dt: float) -> void:
 			"cercado":
 				if not vacas.is_empty():
 					racao = maxf(0.0, racao - dt)
+			"alimentador":
+				for c in destinos:
+					c.racao = Dados.COCHO_S
+					fez = true
 			"posto": fez = _passo_posto(dt)
 			"maquina": fez = _passo_maquina(dt)
 			"embaladora": fez = _passo_embaladora(dt)
@@ -272,8 +284,13 @@ func _mudar_luz(nova: Luz) -> void:
 	_simbolo.text = SIMBOLO[luz]
 
 
+## Tubo e vaga só servem para mirar: ninguém bate neles.
+func camada() -> int:
+	return 8 if tipo in ["tubo", "vaga"] else 1
+
+
 func _montar() -> void:
-	collision_layer = 8 if tipo == "tubo" else 1
+	collision_layer = camada()
 	collision_mask = 0
 	var t: Vector2i = Dados.PECAS[tipo].tam
 	var a: float = ALTURA[tipo]
@@ -288,13 +305,22 @@ func _montar() -> void:
 			Malhas.cilindro(self, 0.13, 1.0, Vector3(0, ALTURA_TUBO, 0), Color("4aa3cf"), Vector3(0, 0, 90))
 			Malhas.colisao(self, Vector3(1, 0.3, 1), Vector3(0, ALTURA_TUBO, 0))
 			return
-		"esteira":
+		"vaga":
+			Malhas.caixa(self, Vector3(3, 0.02, 8), Vector3(0, 0.01, 0), Color("8d8f8c"))
+			for x in [-1.42, 1.42]:
+				Malhas.caixa(self, Vector3(0.12, 0.012, 8), Vector3(x, 0.022, 0), Color("f1c84b"))
+			Malhas.caixa(self, Vector3(3, 0.012, 0.12), Vector3(0, 0.022, 3.94), Color("f1c84b"))
+			Malhas.colisao(self, Vector3(3, 0.04, 8), Vector3(0, 0.02, 0))
+			return
+		"esteira", "rapida":
+			var rapida := tipo == "rapida"
 			Malhas.caixa(self, Vector3(0.96, 0.12, 1.0), Vector3(0, 0.54, 0), Color("37474f"))
 			for x in [-0.47, 0.47]:
-				Malhas.caixa(self, Vector3(0.06, 0.2, 1.0), Vector3(x, 0.53, 0), teal)
+				Malhas.caixa(self, Vector3(0.06, 0.2, 1.0), Vector3(x, 0.53, 0), Color("d8743a") if rapida else teal)
 				Malhas.caixa(self, Vector3(0.07, 0.45, 0.07), Vector3(x, 0.22, 0), navy)
-			for s in [-0.18, 0.18]:   # seta mostrando o sentido
-				Malhas.caixa(self, Vector3(0.09, 0.012, 0.42), Vector3(s * 0.75, 0.604, 0), Color("ffc46b"), Vector3(0, 45.0 * signf(s), 0))
+			for z in ([-0.22, 0.22] if rapida else [0.0]):   # setas mostrando o sentido: duas na rápida
+				for s in [-0.18, 0.18]:
+					Malhas.caixa(self, Vector3(0.09, 0.012, 0.42), Vector3(s * 0.75, 0.604, z), Color("ffc46b"), Vector3(0, 45.0 * signf(s), 0))
 			# bordas chanfradas: sem isto, a caixa bate na quina da esteira seguinte e emperra
 			var forma := ConvexPolygonShape3D.new()
 			var pts := PackedVector3Array()
@@ -314,6 +340,15 @@ func _montar() -> void:
 				if c is Produto and not c.segurado:
 					c.da_mao = false)
 			return
+		"alimentador":
+			Malhas.caixa(self, Vector3(0.9, 0.12, 1.9), Vector3(0, 0.06, 0), navy)
+			for x in [-0.36, 0.36]:
+				for z in [-0.75, 0.75]:
+					Malhas.caixa(self, Vector3(0.08, 1.0, 0.08), Vector3(x, 0.55, z), Color("c3ccd0"))
+			Malhas.caixa(self, Vector3(0.88, 0.75, 1.7), Vector3(0, 1.4, 0), Color("9fae4a"))
+			Malhas.caixa(self, Vector3(0.94, 0.1, 1.8), Vector3(0, 1.82, 0), teal)
+			Malhas.cilindro(self, 0.14, 0.7, Vector3(0, 0.75, 0), Color("dfe8ea"), Vector3.ZERO, 0.38)
+			Malhas.cilindro(self, 0.09, 1.7, Vector3(0, 0.36, 0), Color("dfe8ea"), Vector3(90, 0, 0))
 		"posto":
 			Malhas.caixa(self, Vector3(0.9, 0.15, 1.9), Vector3(0, 0.08, 0), navy)
 			Malhas.cilindro(self, 0.36, 1.0, Vector3(0, 0.7, 0.4), Color("dfe8ea"))
@@ -352,10 +387,13 @@ func _montar() -> void:
 			Malhas.caixa(self, Vector3(1.8, 0.7, 0.05), Vector3(0, 0.95, 1.45), Color("26343b"))
 			_entrada = _area(Vector3(1.9, 1.0, 0.7), Vector3(0, 0.8, 1.75))
 	Malhas.colisao(self, Vector3(t.x, a, t.y), Vector3(0, a / 2, 0))
-	var titulo := {"posto": "POSTO", "receptor": "RECEPTOR", "maquina": "MÁQUINA", "embaladora": "EMBALADORA", "encaixotadora": "ENCAIXOTADORA"}[tipo] as String
+	var titulo := {"alimentador": "RAÇÃO", "posto": "POSTO", "receptor": "RECEPTOR", "maquina": "MÁQUINA", "embaladora": "EMBALADORA", "encaixotadora": "ENCAIXOTADORA"}[tipo] as String
 	if tipo in ["maquina", "embaladora", "encaixotadora"]:
 		for l in [-1, 1]:
 			Malhas.texto(self, titulo, Vector3(l * (t.x / 2.0 - 0.02), 1.6 if tipo != "encaixotadora" else 1.35, 0), 40, navy, Vector3(0, 90.0 * l, 0))
+	if tipo == "alimentador":
+		for l in [-1, 1]:
+			Malhas.texto(self, titulo, Vector3(l * 0.445, 1.42, 0), 40, navy, Vector3(0, 90.0 * l, 0))
 	_lampada = Malhas.esfera(self, 0.13, Vector3(0, a + 0.28, 0), COR_LUZ[0])
 	_simbolo = Malhas.texto(self, "", Vector3(0, a + 0.62, 0), 56, Color.WHITE)
 	_simbolo.billboard = BaseMaterial3D.BILLBOARD_ENABLED

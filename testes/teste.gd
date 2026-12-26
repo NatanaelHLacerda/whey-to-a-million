@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava, salvamento, reabrir
+## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava, salvamento, reabrir, alimentador, rapida, caminhoes
 
 var _falhas := 0
 var _total := 0
@@ -11,7 +11,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir}
+	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	var pedidos := OS.get_cmdline_user_args()
 	for g: String in grupos:
@@ -717,3 +717,177 @@ func _reabrir_e_produzir() -> void:
 	ok(Partida.potes_vendidos == 100, "a fábrica produziu e vendeu (%d potes)" % potes[0])
 	perto(potes[1], potes[0], 1, "fechar e abrir 8 vezes não muda a produção")
 	perto(saldos[1], saldos[0], 10, "nem o dinheiro")
+
+
+# ------------------------------------------------------------------ alimentador, esteira rápida e caminhão extra
+
+func _alimentador() -> void:
+	print("Alimentador")
+	await novo_mundo()
+	Partida.saldo = 1e6
+	perto(Partida.preco("alimentador"), 2000, 0, "custa $ 2.000")
+	# 7 cercados em fila: o alimentador fica na ponta, e o sétimo é o mais longe
+	var cs: Array[Peca] = []
+	for i in 7:
+		var c: Peca = m.colocar("cercado", Vector2i(20 + (i % 4) * 3, 20 if i < 4 else 25), 0)
+		m.prender_vaca(m.chegar_vaca("gir"), c)
+		cs.append(c)
+	var a: Peca = m.construir("alimentador", Vector2i(22, 23), 0)
+	ok(a != null and a.n_vacas() == 6, "cuida de 6 vacas e não mais (%d)" % a.n_vacas())
+	perto(Partida.preco("alimentador"), 2100, 0, "o segundo custa 5% a mais")
+	var fora: Array = cs.filter(func(c: Peca) -> bool: return not m.tem_alimentador(c))
+	ok(fora.size() == 1 and fora[0] == cs[3], "quem fica de fora é a mais distante")
+	for c in cs:
+		c.racao = 5.0
+	await passos(6)
+	ok(cs.all(func(c: Peca) -> bool: return c == cs[3] or c.racao > Dados.COCHO_S - 1.0), "os 6 cochos ficam cheios sozinhos")
+	ok(cs[3].racao == 0.0 and not cs[3].vacas[0].produzindo() and cs[0].vacas[0].produzindo(), "a sétima fica sem ração e para de dar leite")
+	# 25 minutos sem encher cocho nenhum
+	for i in 1500:
+		cs[0].passo(1.0)
+		a.passo(1.0)
+	ok(cs[0].vacas[0].produzindo(), "25 minutos depois, as 6 ainda dão leite")
+	var b: Peca = m.colocar("alimentador", Vector2i(27, 23), 0)
+	ok(m.tem_alimentador(cs[3]) and a.n_vacas() + b.n_vacas() == 7, "um segundo alimentador pega a que sobrou, sem repetir")
+	m.jogador.pegar(cs[0].vacas[0])
+	ok(a.n_vacas() + b.n_vacas() == 6, "vaca retirada deixa de contar")
+	m.jogador.segurando.global_position = Vector3(-20, 1, 30)
+	m.jogador.largar()
+	m.retirar(b)
+	m.retirar(a)
+	ok(not m.tem_alimentador(cs[1]), "alimentador retirado deixa de abastecer")
+	m.fixar(a, Vector2i(-30, 30), 0)
+	ok(a.n_vacas() == 0, "longe das vacas, não abastece ninguém")
+	# Jersey: 2 por cercado, então são 3 cercados
+	await novo_mundo()
+	for i in 4:
+		var c: Peca = m.colocar("cercado", Vector2i(20 + i * 3, 20), 0)
+		for j in 2:
+			m.prender_vaca(m.chegar_vaca("jersey"), c)
+	a = m.colocar("alimentador", Vector2i(25, 23), 0)
+	ok(a.n_vacas() == 6 and a.destinos.size() == 3, "com Jersey, 6 vacas são 3 cercados")
+	_reabrir()
+	ok(m.pecas[-1].n_vacas() == 6, "volta ligado depois de fechar e abrir")
+
+
+func _rapida() -> void:
+	print("Esteira rápida")
+	await novo_mundo()
+	Partida.saldo = 1e6
+	perto(Partida.preco_metros("rapida", 10), 3000, 0, "custa $ 300 por metro, sem usar os metros grátis")
+	m.construir_reta("esteira", Vector2i(20, 20), Vector2i(29, 20), 0)
+	var antes := Partida.saldo
+	var n: int = m.pecas.size()
+	ok(m.construir_reta("rapida", Vector2i(22, 20), Vector2i(26, 20), 0), "arrastar por cima troca a esteira normal")
+	perto(antes - Partida.saldo, 1500, 0, "a troca custa o preço cheio")
+	ok(m.pecas.size() == n and m.chao[Vector2i(22, 20)].tipo == "rapida" and m.chao[Vector2i(21, 20)].tipo == "esteira" and Partida.metros_gratis == 10, "a antiga sai, sem devolução")
+	m.construir_reta("rapida", Vector2i(28, 20), Vector2i(28, 20), 0)
+	ok(m.chao[Vector2i(28, 20)].giro == 1, "trocar 1 metro só mantém o sentido")
+	ok(not m.construir_reta("esteira", Vector2i(22, 20), Vector2i(23, 20), 0) and not m.construir_reta("rapida", Vector2i(0, 1), Vector2i(1, 1), 0), "não ocupa o lugar de outra peça")
+	m.jogador.mover_peca(m.chao[Vector2i(28, 20)])
+	ok(not m.pode_colocar("rapida", Vector2i(20, 20), 0), "mover uma rápida para cima de outra esteira não apaga nada")
+	m.jogador.cancelar()
+	_aprender(["reguladas", "lote", "transporte"])
+	perto(Partida.preco("rapida"), 150, 0, "Transporte barato: metade do preço")
+	# vazão, com curva: 4 bocas soltando sempre que cabe
+	for tipo: String in ["esteira", "rapida"]:
+		await novo_mundo()
+		_aprender(["coleta", "firme"])
+		for i in 5:
+			m.colocar(tipo, Vector2i(20 + i, 20), 1)
+		for i in 6:
+			m.colocar(tipo, Vector2i(25, 20 - i), 0)
+		var chegaram := 0
+		var fora := 0
+		for i in 1800:
+			for b in 4:
+				if m._livre(Vector3(20.5 + b, 0.83, 20.5), Dados.VAO_POTE):
+					m.criar_produto(false, Vector3(20.5 + b, 0.83, 20.5)).linear_velocity = m.chao[Vector2i(20, 20)].constant_linear_velocity
+			await get_tree().physics_frame
+			for p: Produto in m.produtos.duplicate():
+				var fim := p.global_position.z < 15.3
+				if fim or p.global_position.y < 0.5:
+					fora += int(not fim)
+					chegaram += int(fim and i >= 600)
+					m.produtos.erase(p)
+					p.free()
+		var cabe: float = Dados.PECAS[tipo].ppm
+		ok(absf(chegaram * 3 - cabe) <= cabe * 0.05 and fora == 0, "%s leva %d potes/min (%d medidos)" % [Dados.PECAS[tipo].nome, cabe, chegaram * 3])
+	# caixas e potes nas curvas, e a queda de 1 em 20
+	for modo: Array in [["rapida", "rapida"], ["esteira", "rapida"], ["rapida", "esteira"]]:
+		await novo_mundo()
+		for i in 3:
+			m.colocar(modo[0], Vector2i(20 + i, 20), 1)
+		for i in 5:
+			m.colocar(modo[1], Vector2i(23, 20 - i), 0)
+		var passou := 0
+		for i in 10:
+			Partida.curvas = 0
+			var p: Produto = m.criar_produto(i % 2 == 0, Vector3(20.5, 0.87, 20.38 + i * 0.03))
+			for t in 8 * 60:
+				await get_tree().physics_frame
+				if p.global_position.z < 16.6:
+					break
+			passou += int(p.global_position.z < 16.6 and p.global_basis.y.y > 0.8)
+			m.produtos.erase(p)
+			p.free()
+		ok(passou == 10, "%s → %s: nada emperra nem tomba na curva (%d de 10)" % [modo[0], modo[1], passou])
+		Partida.curvas = 19
+		var q: Produto = m.criar_produto(false, Vector3(20.5, 0.85, 20.5))
+		await passos(7)
+		ok(q.global_position.y < 0.5, "%s → %s: o 20º cai" % modo)
+
+
+func _caminhoes() -> void:
+	print("Caminhão extra")
+	await novo_mundo()
+	Partida.saldo = 1e6
+	perto(Partida.preco("vaga"), 15000, 0, "custa $ 15.000")
+	ok(not m.pode_colocar("vaga", Vector2i(20, 5), 0) and not m.pode_colocar("vaga", Vector2i(20, -7), 2) and not m.pode_colocar("vaga", Vector2i(20, -6), 0), "só cabe encostado na rua e de frente para ela")
+	var cabem := 0
+	for x in range(-50, 50):
+		cabem += int(m.pode_colocar("vaga", Vector2i(x, -19), 2))
+	ok(cabem == 52, "vale qualquer ponto da rua (%d posições de um lado)" % cabem)
+	var a: Peca = m.construir("vaga", Vector2i(20, -7), 0)
+	var b: Peca = m.construir("vaga", Vector2i(26, -19), 2)
+	ok(a and b and m.caminhoes.size() == 3, "dois extras, um de cada lado")
+	perto(1e6 - Partida.saldo, 15000 + 15750, 0, "o segundo custa 5% a mais")
+	# caixa pela esteira, pela traseira
+	for z in [4, 3, 2, 1]:
+		m.colocar("esteira", Vector2i(21, z), 0)
+	m.criar_produto(true, Vector3(21.5, 0.9, 3.5))
+	m.criar_produto(false, Vector3(21.5, 0.85, 4.5))
+	await passos(7)
+	ok(a.caminhao.caixas == 1 and a.caminhao.avulsos == 0, "caixa entra pela esteira; pote, não")
+	# um cheio e outro despachado à mão: saem juntos, cada venda conta uma vez
+	a.caminhao.recarregar(3, 0)
+	m.criar_produto(true, Vector3(21.5, 1.6, -2))
+	b.caminhao.recarregar(2, 0)
+	var antes := Partida.saldo
+	m.jogador.alvo = b.caminhao
+	m.jogador.interagir()
+	await passos(1.5)
+	ok(a.caminhao.fora and b.caminhao.fora and not m.caminhao.fora, "os dois extras saem, o primeiro fica")
+	ok(Partida.potes_vendidos == 140, "cada venda conta uma única vez (%d potes)" % Partida.potes_vendidos)
+	perto(Partida.saldo - antes, 140 * 130 - 200, 0, "cada um paga seu frete de $ 100")
+	await passos(1)
+	ok(a.caminhao.position.z < -7.0 and b.caminhao.position.z > -13.0, "saem pela rua")
+	m.jogador.mover_peca(a)
+	ok(m.jogador.movendo == null, "não dá para mover com o caminhão na estrada")
+	# salva no meio da viagem
+	var foto := Salvo.fotografar(m)
+	_reabrir()
+	_sem_diferencas(foto, "fechar e abrir com os caminhões na estrada")
+	m.hud.continuar()
+	a = m.chao[Vector2i(20, -7)]
+	b = m.chao[Vector2i(26, -19)]
+	await passos(30)
+	ok(not a.caminhao.fora and not b.caminhao.fora and a.caminhao.position == a.position and a.caminhao.collision_layer == 1, "voltam para a própria vaga em 30 s")
+	# mudar de lugar
+	m.jogador.mover_peca(a)
+	ok(m.jogador.movendo == a and m.caminhoes.size() == 2 and not a.caminhao.visible, "vazio e parado, dá para mover")
+	m.jogador.celula = Vector2i(30, -7)
+	m.jogador.fixar()
+	ok(a.celula == Vector2i(30, -7) and a.caminhao.position == a.position and m.caminhoes.size() == 3, "o caminhão vai junto com a vaga")
+	_aprender(["reguladas", "lote", "transporte"])
+	perto(Partida.preco("vaga"), roundf(15000 * 0.5 * 1.05 * 1.05), 0, "Transporte barato: metade do preço")

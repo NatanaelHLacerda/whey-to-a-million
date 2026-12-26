@@ -144,6 +144,8 @@ func _botao_esquerdo(apertou: bool) -> void:
 		pegar(alvo)
 	elif alvo is Peca:
 		mover_peca(alvo)
+	elif alvo is Caminhao and alvo.vaga:
+		mover_peca(alvo.vaga)
 
 
 func _botao_direito(apertou: bool) -> void:
@@ -239,6 +241,9 @@ func mover_peca(p: Peca) -> void:
 	if p.tipo == "cercado" and not p.vacas.is_empty():
 		Partida.aviso.emit("Tire a vaca antes de mover o cercado")
 		return
+	if p.caminhao and (p.caminhao.fora or p.caminhao.potes() > 0):
+		Partida.aviso.emit("Só dá para mover o caminhão parado e vazio")
+		return
 	_orig = [p.celula, p.giro]
 	movendo = p
 	construindo = p.tipo
@@ -277,6 +282,13 @@ func _mirar_celula() -> void:
 	if d.y < -0.05:
 		dist = clampf(Vector2(d.x, d.z).length() / -d.y * o.y, 1.0, maximo)
 	var p := global_position + plano * dist
+	if construindo == "vaga":      # gruda na rua, do lado para onde o jogador olha
+		var rua: Rect2i = mundo.VIA
+		var perto := p.z > rua.get_center().y
+		giro = 0 if perto else 2
+		var z := rua.end.y if perto else rua.position.y - 8
+		celula = Vector2i(roundi(p.x - 1.5), z if absf(p.z - z - 4.0) < 8.0 else roundi(p.z - 4.0))
+		return
 	celula = Vector2i(roundi(p.x - t.x / 2.0), roundi(p.z - t.y / 2.0))
 
 
@@ -289,8 +301,9 @@ func _mostrar_molde() -> void:
 	var g := giro
 	if _arrasto != null:
 		cels = mundo.reta(_arrasto, celula)
-		g = mundo.giro_da_reta(_arrasto, celula, giro)
-	var ok := cels.all(func(c: Vector2i) -> bool: return mundo.pode_colocar(construindo, c, g))
+	if construindo in Dados.POR_METRO and not movendo:
+		g = mundo.giro_da_esteira(construindo, cels[0], celula, giro)
+	var ok := cels.all(func(c: Vector2i) -> bool: return mundo.pode_colocar(construindo, c, g, not movendo))
 	if not movendo:
 		var valor := Partida.preco_metros(construindo, cels.size()) if construindo in Dados.POR_METRO else Partida.preco(construindo)
 		ok = ok and Partida.pode_pagar(valor)
@@ -401,6 +414,8 @@ func dica() -> String:
 			return "Botão direito fixa aqui   •   [R] gira   •   solte para cancelar"
 		if construindo in Dados.POR_METRO:
 			return "%s: %d m por %s   •   arraste com o botão direito   •   esquerdo cancela" % [Dados.PECAS[construindo].nome, n, Dados.dinheiro(Partida.preco_metros(construindo, n))]
+		if construindo == "vaga":
+			return "Caminhão extra por %s   •   encoste na rua   •   botão direito fixa   •   esquerdo cancela" % Dados.dinheiro(Partida.preco(construindo))
 		return "%s por %s   •   botão direito fixa   •   [R] gira   •   esquerdo cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo))]
 	if segurando:
 		if segurando is Vaca:

@@ -65,7 +65,11 @@ func preco(tipo: String) -> float:
 
 ## Custo de construir n metros, já descontando os metros grátis do início.
 func preco_metros(tipo: String, n: int) -> float:
-	return maxi(0, n - metros_gratis) * preco(tipo)
+	return maxi(0, n - _gratis(tipo)) * preco(tipo)
+
+
+func _gratis(tipo: String) -> int:
+	return metros_gratis if tipo in Dados.COM_METROS_GRATIS else 0
 
 
 ## Saldo negativo pode acontecer por causa dos custos, mas bloqueia compras.
@@ -81,7 +85,7 @@ func comprar(tipo: String, n := 1) -> bool:
 		return false
 	saldo -= valor
 	if metro:
-		metros_gratis = maxi(0, metros_gratis - n)
+		metros_gratis -= mini(n, _gratis(tipo))
 	else:
 		compradas[tipo] = compradas.get(tipo, 0) + 1
 	mudou.emit()
@@ -172,7 +176,7 @@ func _desconto(tipo: String) -> float:
 		return Dados.SK_VACAS if tem("negociador") else 1.0
 	if tipo == "cercado":
 		return Dados.SK_CERCADO if tem("obra") else 1.0
-	if tipo in Dados.POR_METRO:
+	if tipo in Dados.POR_METRO or tipo == "vaga":
 		return Dados.SK_TRANSPORTE if tem("transporte") else 1.0
 	return Dados.SK_EQUIPAMENTOS if tipo in Dados.EQUIPAMENTOS and tem("lote") else 1.0
 

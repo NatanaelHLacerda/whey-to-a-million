@@ -1,6 +1,7 @@
 class_name Caminhao
 extends AnimatableBody3D
 ## Recebe caixas e potes avulsos, sai para vender e volta em 30 segundos.
+## O primeiro fica na rua; os extras, cada um na sua vaga encostada nela.
 
 const VAGA := Vector3(1, 0, -9)
 const FORA := Vector3(120, 0, -9)
@@ -11,6 +12,8 @@ var avulsos := 0
 var fora := false
 var relogio := 0.0
 var mundo: Node3D
+var vaga: Peca = null       # só nos extras
+var _rota: Curve3D = null    # só nos extras: da vaga até a rua e dela para fora
 
 var _bau: Area3D
 var _carga: Node3D
@@ -52,6 +55,30 @@ func _init() -> void:
 	_placa.outline_modulate = Color("142b38")
 
 
+## Estaciona o caminhão extra na vaga, de frente para a rua.
+func estacionar(p: Peca) -> void:
+	vaga = p
+	var f := p.frente()
+	position = p.position
+	rotation = Vector3(0, atan2(-f.z, f.x), 0)
+	_rota = Curve3D.new()
+	_rota.add_point(p.position, Vector3.ZERO, f * 6.0)
+	_rota.add_point(Vector3(p.position.x + 7.0, 0, VAGA.z), Vector3(-5, 0, 0), Vector3(5, 0, 0))
+	_rota.add_point(FORA)
+
+
+## Lugar no caminho: 0 é a vaga, 1 é fora da fazenda. Na volta, o caminhão vem de ré.
+func _andar(k: float) -> void:
+	if not _rota:
+		position = VAGA.lerp(FORA, k)
+		return
+	var d := k * _rota.get_baked_length()
+	position = _rota.sample_baked(d)
+	var rumo := _rota.sample_baked(d + 0.3) - _rota.sample_baked(maxf(0.0, d - 0.3))
+	if rumo.length() > 0.01:
+		rotation.y = atan2(-rumo.z, rumo.x)
+
+
 func potes() -> int:
 	return caixas * Dados.POTES_CAIXA + avulsos
 
@@ -71,13 +98,16 @@ func passo(dt: float) -> void:
 		relogio += dt
 		var volta := Dados.VOLTA_CAMINHAO - VIAGEM
 		if relogio < VIAGEM:
-			position = VAGA.lerp(FORA, ease(relogio / VIAGEM, 1.8))
+			_andar(ease(relogio / VIAGEM, 1.8))
 		elif relogio < volta:
-			position = FORA
+			_andar(1.0)
 		elif relogio < Dados.VOLTA_CAMINHAO:
-			position = FORA.lerp(VAGA, ease((relogio - volta) / VIAGEM, 0.55))
+			_andar(1.0 - ease((relogio - volta) / VIAGEM, 0.55))
 		else:
-			position = VAGA
+			if vaga:
+				estacionar(vaga)
+			else:
+				position = VAGA
 			fora = false
 			collision_layer = 1
 	else:

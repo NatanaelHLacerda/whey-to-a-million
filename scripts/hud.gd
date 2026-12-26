@@ -195,7 +195,7 @@ func _montar_loja() -> void:
 		_rotulo(col, grupo[0], 14, CLARO)
 		for id: String in grupo[1]:
 			var b := Button.new()
-			b.custom_minimum_size = Vector2(450, 44)
+			b.custom_minimum_size = Vector2(450, 40)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.add_theme_font_size_override("font_size", 16)
 			b.add_theme_stylebox_override("normal", _fundo(Color("24404e"), 7, 10))
@@ -216,7 +216,7 @@ func _montar_loja() -> void:
 			b.add_child(pr)
 			b.text = "%s  –  %s" % [grupo[1][id].nome, grupo[1][id].nota]
 			_botoes[id] = [b, pr]
-	_rotulo(v, "Cada unidade custa 5% a mais que a anterior. Esteira e tubo têm preço fixo.   [B] fecha", 13, CLARO)
+	_rotulo(v, "Cada unidade custa 5% a mais que a anterior. Esteiras e tubo têm preço fixo.   [B] fecha", 13, CLARO)
 	_loja.visible = false
 
 
@@ -449,7 +449,7 @@ func _process(dt: float) -> void:
 			var preco := Partida.preco(id)
 			_botoes[id][0].text = "%s  –  %s" % [(Dados.RACAS if Dados.RACAS.has(id) else Dados.PECAS)[id].nome, Partida.nota(id)]
 			_botoes[id][1].text = Dados.dinheiro(preco) + ("/m" if id in Dados.POR_METRO else "")
-			_botoes[id][0].disabled = not Partida.pode_pagar(preco) and not (id in Dados.POR_METRO and Partida.metros_gratis > 0)
+			_botoes[id][0].disabled = not Partida.pode_pagar(preco) and not (id in Dados.COM_METROS_GRATIS and Partida.metros_gratis > 0)
 
 
 var _estilos := {}
