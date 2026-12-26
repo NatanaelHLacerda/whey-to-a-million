@@ -31,6 +31,8 @@ var _tela: Control
 var _t_titulo: Label
 var _t_texto: Label
 var _t_botao: Button
+var _t_nova: Button
+var _antes := []               # tela para onde o "Voltar" leva
 
 
 func _ready() -> void:
@@ -48,7 +50,19 @@ func _ready() -> void:
 		avisar("Você ganhou 1 ponto de skill! Aperte [K]")
 		_pintar_skills())
 	Partida.venceu.connect(_vitoria)
-	mostrar_tela("WHEY TO A MILLION", "Fature $ 1.000.000 no menor tempo.\n\n" + _comandos(), "Começar")
+	if Partida.tempo > 0.0:
+		mostrar_tela("WHEY TO A MILLION", "Partida salva:  %s\n\n%s" % [_resumo(), _comandos()], "Continuar", true)
+	else:
+		mostrar_tela("WHEY TO A MILLION", "Fature $ 1.000.000 no menor tempo.\n\n" + _comandos(), "Começar")
+
+
+func nota_inicial(t: String) -> void:
+	_t_texto.text = t + "\n\n" + _t_texto.text
+
+
+func _resumo() -> String:
+	var fim := Partida.tempo_final > 0.0
+	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "")
 
 
 func _comandos() -> String:
@@ -284,20 +298,42 @@ func _montar_tela() -> void:
 	c.add_child(v)
 	_t_titulo = _rotulo(v, "", 48, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_t_texto = _rotulo(v, "", 18, Color("cfe6ee"), HORIZONTAL_ALIGNMENT_CENTER)
-	_t_botao = Button.new()
-	_t_botao.custom_minimum_size = Vector2(240, 56)
-	_t_botao.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_t_botao.add_theme_font_size_override("font_size", 22)
-	_t_botao.add_theme_stylebox_override("normal", _fundo(TEAL, 10, 10))
-	_t_botao.add_theme_stylebox_override("hover", _fundo(TEAL.lightened(0.15), 10, 10))
-	_t_botao.add_theme_stylebox_override("pressed", _fundo(TEAL.darkened(0.2), 10, 10))
-	_t_botao.pressed.connect(continuar)
-	v.add_child(_t_botao)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 18)
+	v.add_child(h)
+	_t_botao = _botao_grande(h, TEAL)
+	_t_botao.pressed.connect(func() -> void:
+		if _antes.is_empty():
+			continuar()
+		else:
+			_voltar())
+	_t_nova = _botao_grande(h, Color("2f4c5a"))
+	_t_nova.pressed.connect(func() -> void:
+		if _antes.is_empty():
+			_confirmar_nova()
+		else:
+			mundo.nova_partida())
+
+
+func _botao_grande(pai: Control, cor: Color) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(240, 56)
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_stylebox_override("normal", _fundo(cor, 10, 10))
+	b.add_theme_stylebox_override("hover", _fundo(cor.lightened(0.15), 10, 10))
+	b.add_theme_stylebox_override("pressed", _fundo(cor.darkened(0.2), 10, 10))
+	b.focus_mode = Control.FOCUS_NONE
+	pai.add_child(b)
+	return b
 
 
 # ------------------------------------------------------------------ telas
 
-func mostrar_tela(titulo: String, texto: String, botao: String) -> void:
+func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := false) -> void:
+	_antes = []
+	_t_nova.text = "Nova partida"
+	_t_nova.visible = com_nova
 	Partida.jogando = false
 	get_tree().paused = true
 	_loja.visible = false
@@ -310,6 +346,23 @@ func mostrar_tela(titulo: String, texto: String, botao: String) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+## Nova partida apaga a atual, então pede um segundo clique.
+func _confirmar_nova() -> void:
+	var volta := [_t_titulo.text, _t_texto.text, _t_botao.text, true]
+	mostrar_tela("NOVA PARTIDA?", "Isto apaga a partida atual:  %s\n\nNão dá para desfazer." % _resumo(), "Voltar", true)
+	_t_nova.text = "Apagar e começar"
+	_antes = volta
+
+
+func _voltar() -> void:
+	mostrar_tela.callv(_antes)
+
+
+func pausar(extra := "") -> void:
+	var salvou: bool = mundo.salvar()
+	mostrar_tela("PAUSA", "Cronômetro parado em %s\n%s%s" % [Dados.relogio(Partida.tempo), "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra], "Continuar", true)
+
+
 func continuar() -> void:
 	_tela.visible = false
 	_jogo.visible = true
@@ -319,7 +372,7 @@ func continuar() -> void:
 
 
 func _vitoria() -> void:
-	mostrar_tela("META BATIDA!", "Seu tempo: %s\n\nVocê pode continuar construindo sem cronômetro." % Dados.relogio(Partida.tempo_final), "Continuar")
+	mostrar_tela("META BATIDA!", "Seu tempo: %s\n\nVocê pode continuar construindo sem cronômetro." % Dados.relogio(Partida.tempo_final), "Continuar", true)
 
 
 func abrir_loja(abrir: bool) -> void:
@@ -352,15 +405,17 @@ func _input(e: InputEvent) -> void:
 	elif e.physical_keycode == KEY_ESCAPE:
 		if _loja.visible or _skills.visible:
 			abrir_loja(false)
+		elif not _antes.is_empty():
+			_voltar()
 		elif _tela.visible and Partida.tempo > 0.0:
 			continuar()
 		elif not _tela.visible:
-			mostrar_tela("PAUSA", "Cronômetro parado em %s\n\n%s" % [Dados.relogio(Partida.tempo), _comandos()], "Continuar")
+			pausar("\n\n" + _comandos())
 
 
 func _notification(o: int) -> void:
 	if o == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not _tela.visible and DisplayServer.get_name() != "headless":
-		mostrar_tela("PAUSA", "Cronômetro parado em " + Dados.relogio(Partida.tempo), "Continuar")
+		pausar()
 
 
 func avisar(t: String) -> void:

@@ -6,6 +6,7 @@ signal quebrou(numero: int)
 signal venceu
 signal ganhou_ponto
 signal aviso(texto: String)
+signal mudou          # compra, skill ou venda: hora de salvar
 
 var saldo: float
 var faturamento: float
@@ -18,6 +19,8 @@ var potes_vendidos: int
 var skills: Array[String] = []     # skills aprendidas, na ordem da escolha
 var pontos_ganhos: int
 var curvas: int                    # passagens por curva desde a última queda
+var versao: String                 # versão do jogo em que a partida começou
+var mudou_versao: bool             # o jogo foi atualizado no meio: não vale para o ranking
 var _produzidos: Array[float] = [] # instantes dos últimos potes, para o potes/min
 
 
@@ -37,6 +40,8 @@ func reiniciar() -> void:
 	skills.clear()
 	pontos_ganhos = 0
 	curvas = 0
+	versao = ProjectSettings.get_setting("application/config/version")
+	mudou_versao = false
 	_produzidos.clear()
 
 
@@ -79,6 +84,7 @@ func comprar(tipo: String, n := 1) -> bool:
 		metros_gratis = maxi(0, metros_gratis - n)
 	else:
 		compradas[tipo] = compradas.get(tipo, 0) + 1
+	mudou.emit()
 	return true
 
 
@@ -108,6 +114,7 @@ func vender(potes: int) -> void:
 	if antes < Dados.META and faturamento >= Dados.META:
 		tempo_final = tempo
 		venceu.emit()
+	mudou.emit()
 
 
 # ------------------------------------------------------------------ skills
@@ -135,6 +142,7 @@ func aprender(id: String) -> bool:
 	if pontos_livres() <= 0 or not liberada(id):
 		return false
 	skills.append(id)
+	mudou.emit()
 	return true
 
 

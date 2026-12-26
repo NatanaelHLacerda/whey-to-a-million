@@ -45,6 +45,7 @@ const SK_TRAVA := 2.0            # Manutenção: aguenta o dobro do tempo
 
 # Falhas ligadas às skills Esteira firme e Manutenção
 const QUEDA_A_CADA := 20         # 1 em cada 20 produtos cai ao passar por uma curva
+const SALVAR_A_CADA := 10.0        # segundos
 const TRAVA_S := 60.0            # fila seguida na entrada até a encaixotadora travar
 
 # Terreno e relógio: 1 minuto real = 1 hora no jogo

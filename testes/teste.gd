@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava
+## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava, salvamento, reabrir
 
 var _falhas := 0
 var _total := 0
@@ -11,11 +11,15 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava}
+	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir}
+	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	var pedidos := OS.get_cmdline_user_args()
 	for g: String in grupos:
 		if pedidos.is_empty() or g in pedidos:
 			await grupos[g].call()
+	if is_instance_valid(m):
+		m.free()
+	Salvo.apagar()
 	print("\n%d de %d verificações passaram" % [_total - _falhas, _total])
 	get_tree().quit(1 if _falhas else 0)
 
@@ -37,12 +41,25 @@ func passos(seg: float) -> void:
 
 
 func novo_mundo() -> void:
-	if m:
+	if is_instance_valid(m):
 		m.free()
-	m = load("res://principal.tscn").instantiate()
-	add_child(m)
+	Salvo.apagar()
+	_abrir_jogo()
 	m.hud.continuar()
 	await passos(0.1)
+
+
+func _abrir_jogo() -> void:
+	m = load("res://principal.tscn").instantiate()
+	add_child(m)
+
+
+## Fecha e abre o jogo. Ele volta em pausa, na tela inicial.
+func _reabrir(salvar := true) -> void:
+	if salvar:
+		m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	m.free()
+	_abrir_jogo()
 
 
 func _economia() -> void:
@@ -488,3 +505,215 @@ func _trava() -> void:
 	_aprender(["coleta", "firme", "manutencao"])
 	var t2: float = await _alimentar(enc, 30.0, 200.0)
 	perto(t2 - t, 60, 2, "com a Manutenção, aguenta 1 minuto a mais")
+
+
+# ------------------------------------------------------------------ salvamento
+
+## Diferenças entre duas fotografias da partida, para o teste dizer o que mudou.
+func _diferencas(a, b, onde := "") -> Array:
+	if a is Dictionary and b is Dictionary:
+		var l := []
+		for k in a.merged(b):
+			l.append_array(_diferencas(a.get(k), b.get(k), "%s.%s" % [onde, k]))
+		return l
+	if a is Array and b is Array and a.size() == b.size():
+		var l := []
+		for i in a.size():
+			l.append_array(_diferencas(a[i], b[i], "%s[%d]" % [onde, i]))
+		return l
+	return [] if typeof(a) == typeof(b) and (a.is_equal_approx(b) if a is Vector3 or a is Transform3D else a == b) else ["%s: %s -> %s" % [onde, a, b]]
+
+
+func _sem_diferencas(antes: Dictionary, nome: String) -> void:
+	var l := _diferencas(antes, Salvo.fotografar(m))
+	ok(l.is_empty(), nome + ("" if l.is_empty() else " " + str(l.slice(0, 5))))
+
+
+## Duas linhas até a encaixotadora, com curva, quatro vacas e caminhão no fim.
+func _fabrica() -> void:
+	await novo_mundo()
+	Partida.saldo = 1e6
+	m.prender_vaca(m.vacas[0], m.pecas[0])
+	m.colocar("posto", Vector2i(0, 6), 0)
+	m.colocar("esteira", Vector2i(0, -2), 0)
+	m.colocar("encaixotadora", Vector2i(0, -5), 0)
+	for z in [-6, -7]:
+		m.colocar("esteira", Vector2i(0, z), 0)
+	for x in [-4, 2, 5]:
+		m.prender_vaca(m.chegar_vaca("holandesa"), m.colocar("cercado", Vector2i(x, 10), 0))
+
+
+func _salvamento() -> void:
+	print("Salvamento")
+	await novo_mundo()
+	var grupos := {"partida": [Partida, Salvo.PARTIDA], "peca": [m.pecas[0], Salvo.PECA], "vaca": [m.vacas[0], Salvo.VACA], "produto": [m.criar_produto(false, Vector3(20, 1, 20)), Salvo.PRODUTO], "caminhao": [m.caminhao, Salvo.CAMINHAO], "jogador": [m.jogador, Salvo.JOGADOR]}
+	var esquecidas := []
+	for g: String in grupos:
+		for p: Dictionary in grupos[g][0].get_property_list():
+			if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and not p.name in grupos[g][1] and not p.name in Salvo.FORA[g]:
+				esquecidas.append(g + "." + p.name)
+	ok(esquecidas.is_empty(), "nenhuma variável do jogo ficou fora do salvamento " + str(esquecidas))
+
+	# um pouco de tudo: máquina quebrada, encaixotadora travada, pote caído, skills, ração no meio
+	await _fabrica()
+	_aprender(["pasto", "coleta"])
+	m.construir("cercado", Vector2i(20, 30), 1)
+	m.construir_reta("tubo", Vector2i(30, 30), Vector2i(34, 30), 0)
+	await passos(100)
+	var enc: Peca = m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "encaixotadora")[0]
+	for i in 3:
+		m.criar_produto(false, Vector3(0.4 + i * 0.4, 0.85, -1.6))
+	enc.ciclo = 9.0
+	await passos(0.1)
+	enc.fila = 59.9
+	await passos(0.5)
+	enc.ciclo = 9.0
+	m._quebrar(1)
+	Partida.curvas = 13
+	m.criar_produto(true, Vector3(25, 0.3, 25)).caindo = true
+	m.criar_produto(true, Vector3(1.0, 1.5, -9))
+	m.vacas[1].sem_racao = 12.5
+	m.jogador.trocar(3)
+	m.jogador.balde = 17.0
+	m.jogador.position = Vector3(7, 0.1, -20)
+	m.jogador.rotation.y = 2.0
+	m.jogador.camera.rotation.x = -0.4
+	await passos(1)
+	ok(enc.travada and enc.presos.size() > 0 and m.caminhao.caixas == 1 and m.produtos.size() > 3, "preparo: travada, quebrada e carga no caminhão")
+	m.hud.pausar()
+	var foto := Salvo.fotografar(m)
+	_reabrir()
+	_sem_diferencas(foto, "fechar e abrir: partida, fábrica e fazenda voltam iguais")
+	ok(m.hud._tela.visible and get_tree().paused and "Partida salva" in m.hud._t_texto.text, "abre em pausa, com o terreno escondido")
+	var t := Partida.tempo
+	await passos(2)
+	ok(Partida.tempo == t, "o cronômetro espera o clique")
+	enc = m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "encaixotadora")[0]
+	m.hud.continuar()
+	await passos(2)
+	ok(enc.travada and enc.presos.size() > 0, "a encaixotadora continua travada")
+	perto(Partida.tempo - t, 2, 0.05, "depois do clique o cronômetro anda")
+
+	# caminhão na estrada, e venda salva no mesmo instante
+	Salvo.apagar()
+	m.jogador.alvo = m.caminhao
+	m.caminhao.despachar()
+	await passos(0.1)
+	var fat := Partida.faturamento
+	_reabrir(false)
+	ok(fat > 0 and Partida.faturamento == fat and m.caminhao.fora and m.caminhao.caixas == 0, "venda salva na hora, sem vender duas vezes")
+	m.hud.continuar()
+	await passos(32)
+	ok(not m.caminhao.fora and m.caminhao.collision_layer == 1 and m.caminhao.position == Caminhao.VAGA, "o caminhão termina a viagem")
+
+	# compra e skill salvas na hora; o resto a cada 10 s
+	for caso in ["compra", "skill", "10 segundos"]:
+		await novo_mundo()
+		Partida.pontos_ganhos = 1
+		match caso:
+			"compra": m.construir("cercado", Vector2i(20, 20), 0)
+			"skill": Partida.aprender("pasto")
+			_: await passos(10.1)
+		await passos(0.1)
+		var pecas: int = m.pecas.size()
+		var skills := Partida.skills.duplicate()
+		_reabrir(false)
+		ok(Partida.tempo > 0.0 and m.pecas.size() == pecas and Partida.skills == skills, "salva sozinho: " + caso)
+
+	# coisas na mão
+	await novo_mundo()
+	m.jogador.pegar(m.vacas[0])
+	m.vacas[0].global_position = Vector3(0.5, 0.8, 11.5)
+	m.salvar()
+	_reabrir(false)
+	ok(m.vacas[0].cercado == m.pecas[0], "vaca na mão, em cima do cercado: entra nele")
+	await novo_mundo()
+	var pote: Produto = m.criar_produto(false, Vector3(20, 1.5, 20))
+	m.jogador.pegar(pote)
+	m.jogador.mover_peca(m.pecas[2])
+	m.salvar()
+	_reabrir(false)
+	ok(m.produtos.size() == 1 and not m.produtos[0].segurado and m.produtos[0].position.distance_to(Vector3(20, 1.5, 20)) < 0.01, "pote na mão fica solto no mesmo lugar")
+	ok(m.pecas.size() == 4 and m.chao.has(Vector2i(0, 1)) and m.chao[Vector2i(0, 1)].tipo == "maquina", "peça na mão volta para onde estava")
+	ok(m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "embaladora")[0].fontes.size() == 1, "as ligações são refeitas")
+
+	# abrir e fechar sem jogar não estraga nada
+	foto = Salvo.fotografar(m)
+	_reabrir()
+	_reabrir()
+	_sem_diferencas(foto, "abrir e fechar sem jogar não muda nada")
+
+	# arquivo estragado
+	m.hud.continuar()
+	await passos(1)
+	m.salvar()
+	var certo := Partida.tempo
+	await passos(1)
+	m.salvar()
+	var f := FileAccess.open(Salvo.arquivo, FileAccess.READ_WRITE)
+	f.seek(200)
+	f.store_32(12345)
+	f.close()
+	_reabrir(false)
+	ok(Partida.tempo == certo, "arquivo estragado: usa a cópia anterior")
+	for fim in ["", ".copia"]:
+		FileAccess.open(Salvo.arquivo + fim, FileAccess.WRITE).store_string("lixo")
+	_reabrir(false)
+	ok(Partida.tempo == 0.0 and m.pecas.size() == 4 and "defeito" in m.hud._t_texto.text, "os dois estragados: avisa e abre uma partida nova")
+	ok(FileAccess.file_exists(Salvo.arquivo + ".defeito") and not Salvo.existe(), "o arquivo com defeito é guardado à parte")
+	DirAccess.remove_absolute(Salvo.arquivo + ".defeito")
+
+	# atualização do jogo no meio da partida
+	await novo_mundo()
+	m.salvar()
+	_reabrir(false)
+	ok(not Partida.mudou_versao, "mesma versão: vale para o ranking")
+	var v: String = ProjectSettings.get_setting("application/config/version")
+	ProjectSettings.set_setting("application/config/version", "9.9.9")
+	_reabrir()
+	ok(Partida.mudou_versao and Partida.versao == v and "atualizado" in m.hud._t_texto.text, "versão nova: abre, mas fica marcada fora do ranking")
+	ProjectSettings.set_setting("application/config/version", v)
+	_reabrir()
+	ok(Partida.mudou_versao, "a marca não sai mais")
+
+	# nova partida, pelos botões
+	m.free()
+	Salvo.apagar()
+	m = load("res://principal.tscn").instantiate()
+	get_tree().root.add_child(m)
+	get_tree().current_scene = m
+	ok(not m.hud._t_nova.visible and m.hud._t_botao.text == "Começar", "sem partida salva, só aparece Começar")
+	m.hud._t_botao.pressed.emit()
+	m.colocar("cercado", Vector2i(20, 20), 0)
+	await passos(1)
+	m.hud.pausar()
+	m.hud._t_nova.pressed.emit()
+	ok(Salvo.existe() and "NOVA" in m.hud._t_titulo.text, "Nova partida pede confirmação antes de apagar")
+	m.hud._t_botao.pressed.emit()
+	ok(m.hud._t_titulo.text == "PAUSA" and Salvo.existe(), "Voltar cancela e nada é apagado")
+	m.hud._t_nova.pressed.emit()
+	m.hud._t_nova.pressed.emit()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	m = get_tree().current_scene
+	ok(not Salvo.existe() and Partida.tempo == 0.0 and m.pecas.size() == 4 and m.hud._tela.visible, "confirmar apaga e volta ao começo")
+
+
+## A mesma fábrica, com e sem fechar o jogo no meio, tem que produzir o mesmo.
+func _reabrir_e_produzir() -> void:
+	print("Reabrir e produzir")
+	var saldos := []
+	var potes := []
+	for fecha in [false, true]:
+		await _fabrica()
+		m.caminhao.recarregar(3, 0)      # para haver uma venda no meio
+		for i in 8:
+			await passos(45.3)
+			if fecha:
+				_reabrir()
+				m.hud.continuar()
+		potes.append(Partida.potes_vendidos + m.produtos.reduce(func(n: int, p: Produto) -> int: return n + p.potes, 0) + m.caminhao.potes() + m.pecas.reduce(func(n: float, p: Peca) -> float: return n + (p.estoque if p.tipo == "encaixotadora" else 0.0), 0.0))
+		saldos.append(Partida.saldo)
+	ok(Partida.potes_vendidos == 100, "a fábrica produziu e vendeu (%d potes)" % potes[0])
+	perto(potes[1], potes[0], 1, "fechar e abrir 8 vezes não muda a produção")
+	perto(saldos[1], saldos[0], 10, "nem o dinheiro")

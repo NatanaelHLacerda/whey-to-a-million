@@ -31,7 +31,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | E | Despachar o caminhão, encher o cocho |
 | B, Shift | Loja; repetir a última compra |
 | K | Skills |
-| Esc | Pausar |
+| Esc | Pausar e salvar |
 
 ## O que já funciona
 
@@ -43,6 +43,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 - Cronômetro, meta e tela de vitória
 - Árvore de skills: 8 pontos para 12 skills
 - 1 em cada 20 produtos cai nas curvas; a encaixotadora trava após 1 minuto de fila
+- Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
 
 ## O que ainda falta
 
@@ -52,7 +53,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 - Balde que derrama
 - Peças em alturas diferentes (hoje só o tubo passa no alto)
 - Pilha de 20 potes contando como 1 objeto
-- Salvamento, treino, ranking online, sons e modelos finais
+- Treino, ranking online, sons e modelos finais
 
 ## Pastas
 
@@ -65,6 +66,8 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python |
 
 Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`
+
+Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que deixa as partidas antigas fora do ranking.
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
 

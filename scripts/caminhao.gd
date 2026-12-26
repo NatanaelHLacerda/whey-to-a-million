@@ -99,14 +99,26 @@ func aceita(p: Produto) -> bool:
 
 
 func _carregar(p: Produto) -> void:
-	if p.eh_caixa():
+	_por_na_carga(p.eh_caixa())
+	mundo.produtos.erase(p)
+	p.queue_free()
+
+
+func _por_na_carga(eh_caixa: bool) -> void:
+	if eh_caixa:
 		Malhas.caixa(_carga, Vector3(0.9, 0.7, 0.9), Vector3(-3.2 + caixas * 1.0, 1.2, -0.6), Color("c99a63"))
 		caixas += 1
 	else:
 		Malhas.cilindro(_carga, 0.17, 0.42, Vector3(-3.5 + (avulsos % 10) * 0.45, 1.06, 0.35 + (avulsos / 10) * 0.45), Color("f7f7f4"))
 		avulsos += 1
-	mundo.produtos.erase(p)
-	p.queue_free()
+
+
+## Refaz a carga de uma partida salva.
+func recarregar(n_caixas: int, n_avulsos: int) -> void:
+	for i in n_caixas:
+		_por_na_carga(true)
+	for i in n_avulsos:
+		_por_na_carga(false)
 
 
 func despachar() -> bool:

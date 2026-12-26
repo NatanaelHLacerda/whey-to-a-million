@@ -14,6 +14,9 @@ var jogador: Jogador
 var ceu: Ceu
 var hud: Hud
 var _perto := {}      # posto -> vacas ao alcance
+var _sem_salvar := 0.0
+var _vai_salvar := false
+var _apagada := false       # partida descartada: não salva mais
 
 
 func _ready() -> void:
@@ -26,14 +29,22 @@ func _ready() -> void:
 	caminhao = Caminhao.new()
 	caminhao.mundo = self
 	add_child(caminhao)
-	_montar_inicio()
+	var salvo := Salvo.ler()
+	if salvo.is_empty():
+		_montar_inicio()
 	jogador = Jogador.new()
 	jogador.mundo = self
 	jogador.position = Vector3(16.5, 0.1, 48.2)
 	add_child(jogador)
+	if not salvo.is_empty():
+		Salvo.restaurar(self, salvo)
+	Partida.mudou.connect(_pedir_salvar)
 	hud = Hud.new()
 	hud.mundo = self
 	add_child(hud)
+	if salvo.is_empty() and Salvo.existe():
+		Salvo.separar_defeituoso()
+		hud.nota_inicial("O arquivo da partida salva está com defeito e não abriu. Ele foi guardado à parte.")
 	ceu.atualizar(Partida.hora())
 
 
@@ -72,7 +83,47 @@ func _physics_process(dt: float) -> void:
 	caminhao.passo(dt)
 	_recolher_perdidos()
 	ceu.atualizar(Partida.hora())
+	_sem_salvar += dt
+	if _sem_salvar >= Dados.SALVAR_A_CADA:
+		_pedir_salvar()
 
+
+# ------------------------------------------------------------------ salvamento
+
+## Salva no fim do passo, quando a compra ou a venda já terminou por inteiro.
+func _pedir_salvar() -> void:
+	if not _vai_salvar:
+		_vai_salvar = true
+		salvar.call_deferred(false)
+
+
+func salvar(agora := true) -> bool:
+	_vai_salvar = false
+	if _apagada or Partida.tempo <= 0.0:
+		return false
+	_sem_salvar = 0.0
+	Salvo.esperar()
+	if not Salvo.deu_certo:       # resultado da gravação anterior, feita em segundo plano
+		Partida.aviso.emit("Não consegui salvar. Veja se há espaço no disco")
+	Salvo.guardar(Salvo.fotografar(self), agora)
+	return not agora or Salvo.deu_certo
+
+
+## Apaga a partida atual e volta ao começo.
+func nova_partida() -> void:
+	_apagada = true
+	Salvo.apagar()
+	get_tree().reload_current_scene()
+
+
+func _notification(o: int) -> void:
+	if o == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		salvar()
+	elif o == NOTIFICATION_EXIT_TREE:
+		Salvo.esperar()
+
+
+# ------------------------------------------------------------------ esteiras e perdidos
 
 ## A esteira puxa o produto para o meio dela. Nas curvas, 1 em cada 20 escorrega e cai.
 func _centralizar_na_esteira() -> void:
@@ -230,11 +281,19 @@ func pode_colocar(tipo: String, cel: Vector2i, giro: int) -> bool:
 
 
 func colocar(tipo: String, cel: Vector2i, giro: int) -> Peca:
+	var p := por_peca(tipo, cel, giro)
+	recalcular()
+	return p
+
+
+## Põe a peça no mapa sem refazer as ligações: quem chama deve usar recalcular() no fim.
+func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	var p := Peca.criar(tipo)
 	p.mundo = self
 	add_child(p)
 	pecas.append(p)
-	fixar(p, cel, giro)
+	p.posicionar(cel, giro)
+	_marcar(p, true)
 	return p
 
 
