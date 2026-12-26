@@ -6,6 +6,7 @@ var raca := "gir"
 var leite := 0.0
 var cercado: Peca = null
 var segurado := false
+var _anima: AnimationPlayer
 var sem_racao := 0.0     # há quanto tempo o cocho está vazio
 
 
@@ -16,7 +17,7 @@ static func criar(r: String) -> Vaca:
 	v.lock_rotation = true
 	v.collision_layer = 4
 	v.collision_mask = 1 | 4 | 16
-	Malhas.vaca(v, Dados.RACAS[r].cor)
+	v._anima = Malhas.vaca(v, r)
 	Malhas.colisao(v, Vector3(0.7, 1.4, 2.0), Vector3(0, 0.72, -0.05))
 	return v
 
@@ -30,6 +31,9 @@ func produzindo() -> bool:
 
 
 func passo(dt: float) -> void:
+	var gesto := "Armature|Walk" if segurado else "Armature|Idle"
+	if _anima.current_animation != gesto:
+		_anima.play(gesto, 0.3)
 	if cercado and cercado.racao > 0.0:
 		sem_racao = 0.0
 	elif cercado:

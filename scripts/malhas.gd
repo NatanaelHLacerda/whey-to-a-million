@@ -2,6 +2,7 @@ class_name Malhas
 ## Atalhos para montar formas simples. Serão trocadas por modelos do Blender depois.
 
 static var _mat := {}
+static var _modelos := {}
 
 
 static func material(cor: Color, brilho := 0.0, sem_sombra := false) -> StandardMaterial3D:
@@ -79,19 +80,33 @@ static func colisao(corpo: CollisionObject3D, tam: Vector3, pos: Vector3) -> voi
 	corpo.add_child(c)
 
 
-## Um corpo de vaca simples, usado pelas vacas do jogo e pelas da paisagem.
-static func vaca(pai: Node3D, cor: Color) -> void:
-	var escura := cor.darkened(0.35)
-	caixa(pai, Vector3(0.62, 0.62, 1.35), Vector3(0, 0.95, 0.1), cor)
-	caixa(pai, Vector3(0.36, 0.38, 0.5), Vector3(0, 1.28, -0.8), cor)
-	caixa(pai, Vector3(0.28, 0.2, 0.16), Vector3(0, 1.18, -1.08), Color("d8a48f"))
-	for x in [-0.22, 0.22]:
-		for z in [-0.42, 0.62]:
-			caixa(pai, Vector3(0.15, 0.66, 0.15), Vector3(x, 0.33, z), escura)
-		caixa(pai, Vector3(0.18, 0.08, 0.1), Vector3(x * 1.2, 1.4, -0.7), escura)
-		cilindro(pai, 0.035, 0.22, Vector3(x * 0.7, 1.55, -0.75), Color("efe6d2"), Vector3(0, 0, -20.0 * signf(x)))
-	esfera(pai, 0.2, Vector3(0, 0.62, 0.45), Color("e7b7a4"))
-	caixa(pai, Vector3(0.05, 0.6, 0.05), Vector3(0, 0.9, 0.82), escura, Vector3(-12, 0, 0))
-	if cor.get_luminance() > 0.8:
-		caixa(pai, Vector3(0.64, 0.4, 0.4), Vector3(0, 1.06, -0.15), Color("26262a"))
-		caixa(pai, Vector3(0.64, 0.3, 0.3), Vector3(0, 0.95, 0.5), Color("26262a"))
+## Modelo de um pacote (OBJ), com cores trocadas pelo nome do material, se for preciso.
+static func modelo(caminho: String, cores := {}) -> Mesh:
+	var k := [caminho, cores]
+	if not _modelos.has(k):
+		var m: ArrayMesh = (load("res://modelos/quaternius/%s.obj" % caminho) as ArrayMesh).duplicate()
+		for i in m.get_surface_count():
+			var nome := m.surface_get_name(i)
+			var cor: Color = (m.surface_get_material(i) as StandardMaterial3D).albedo_color.linear_to_srgb()
+			m.surface_set_material(i, material(cores.get(nome, cor)))
+		_modelos[k] = m
+	return _modelos[k]
+
+
+## Vaca animada, usada no jogo e no pasto. Devolve o tocador de animações.
+static func vaca(pai: Node3D, raca: String) -> AnimationPlayer:
+	var c: Node3D = preload("res://modelos/quaternius/animais/Cow.fbx").instantiate()
+	c.scale = Vector3.ONE * 0.27
+	c.rotation_degrees.y = 180
+	pai.add_child(c)
+	var r: Dictionary = Dados.RACAS[raca]
+	var corpo: MeshInstance3D = c.find_children("*", "MeshInstance3D", true, false)[0]
+	corpo.set_surface_override_material(0, material(r.cor))
+	corpo.set_surface_override_material(1, material(r.mancha))
+	corpo.set_surface_override_material(2, material(Color("d8a48f")))
+	var a: AnimationPlayer = c.find_children("*", "AnimationPlayer", true, false)[0]
+	for n in ["Idle", "Walk"]:
+		a.get_animation("Armature|" + n).loop_mode = Animation.LOOP_LINEAR
+	a.play("Armature|Idle")
+	a.seek(randf() * 6.0)
+	return a

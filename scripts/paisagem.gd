@@ -55,6 +55,16 @@ func _multi(malha: Mesh, cor: Color, ts: Array[Transform3D]) -> MultiMeshInstanc
 	return n
 
 
+## Muitas cópias de um modelo de pacote. Sombra só onde o jogador vê de perto.
+func _copias(caminho: String, ts: Array, cores := {}, sombra := false) -> void:
+	var l: Array[Transform3D] = []
+	l.assign(ts)
+	var n := _multi(Malhas.modelo(caminho, cores), Color.WHITE, l)
+	n.material_override = null
+	if not sombra:
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func _cilindro(b: float, t: float, h: float, lados := 7) -> CylinderMesh:
 	var c := CylinderMesh.new()
 	c.bottom_radius = b
@@ -184,10 +194,10 @@ func _fazenda() -> void:
 	lago.scale = Vector3(1.4, 1, 0.8)
 	Malhas.caixa(self, Vector3(3.5, 0.05, 150), Vector3(112, -0.05, -160), Color("5fa9c6"), Vector3(0, -14, 0))
 	# vacas soltas no pasto, só de enfeite
-	var cores := [Color("a65a35"), Color("f2f2ee"), Color("8d7a6b"), Color("c98d55")]
+	var racas := ["gir", "holandesa", "pardo", "jersey"]
 	for i in 14:
 		var v := _grupo(Vector3(_r.randf_range(62, 130), -0.05, _r.randf_range(14, 80)), _r.randf_range(0, 360))
-		Malhas.vaca(v, cores[i % 4])
+		Malhas.vaca(v, racas[i % 4])
 	for x in range(-40, 50, 22):   # postes de luz
 		var p := _grupo(Vector3(x, 0, 62), 0)
 		Malhas.cilindro(p, 0.14, 8, Vector3(0, 4, 0), Color("6b5a48"))
@@ -228,34 +238,26 @@ func _ponto(rmin: float, rmax: float) -> Vector3:
 
 
 func _plantas() -> void:
-	# milho a oeste
-	var pes: Array[Transform3D] = []
-	var esp: Array[Transform3D] = []
+	# milho a oeste: pés detalhados na frente, simples atrás
+	var fileiras := {"Corn_4": [], "Corn_3": [], "Corn_2": []}
 	for i in 26:
 		for j in 44:
 			var p := Vector3(-62.0 - i * 2.4, 0, -42.0 + j * 1.9) + Vector3(_r.randf_range(-0.2, 0.2), 0, _r.randf_range(-0.2, 0.2))
-			pes.append(_em(p + Vector3(0, 1.1, 0), _r.randf_range(0.85, 1.15), _r.randf() * TAU))
-			esp.append(_em(p + Vector3(0.12, 1.7, 0)))
-	_multi(_cilindro(0.5, 0.05, 2.4, 5), Color("6f9a35"), pes)
-	_multi(_cilindro(0.1, 0.07, 0.6, 5), Color("e9c94f"), esp)
+			var nome := "Corn_4" if i < 2 else ("Corn_3" if i < 7 else "Corn_2")
+			fileiras[nome].append(_em(p, _r.randf_range(1.2, 1.5) * {"Corn_4": 1.0, "Corn_3": 1.55, "Corn_2": 3.0}[nome], _r.randf() * TAU))
+	var verde := {"Green": Color("7fa83c"), "DarkGreen2": Color("5d8a30"), "Yellow": Color("e9c94f")}
+	for nome: String in fileiras:
+		_copias("milho/" + nome, fileiras[nome], verde)
 	# ipês-amarelos perto da cerca; árvores comuns no meio
-	var tr: Array[Transform3D] = []
-	var ipe: Array[Transform3D] = []
-	var ipe2: Array[Transform3D] = []
-	var cop: Array[Transform3D] = []
-	var cop2: Array[Transform3D] = []
+	var ipe := {"Orange": Color("f2c230"), "LightOrange": Color("ffd84f")}
+	var folha := {"Green": Color("5c9a4d"), "DarkGreen": Color("3f7d3e")}
+	var grupos := {"CommonTree_Autumn_2": [], "CommonTree_Autumn_5": [], "CommonTree_2": [], "CommonTree_4": [], "CommonTree_5": [], "Willow_2": []}
 	for i in 90:
 		var p := _ponto(60, 100) if i < 22 else _ponto(95, 250)
-		var e := _r.randf_range(0.8, 1.3)
-		tr.append(_em(p + Vector3(0, 2 * e, 0), e))
-		var alvo := [ipe, ipe2] if i < 22 else [cop, cop2]
-		alvo[0].append(_em(p + Vector3(0, 5.2 * e, 0), e))
-		alvo[1].append(_em(p + Vector3(1.4 * e, 4.4 * e, 0.8 * e), e * 0.75))
-	_multi(_cilindro(0.35, 0.22, 4), Color("5e4430"), tr)
-	_multi(_bola(2.5), Color("f2c230"), ipe)
-	_multi(_bola(2.5), Color("ffd84f"), ipe2)
-	_multi(_bola(2.5), Color("3f7d3e"), cop)
-	_multi(_bola(2.5), Color("5c9a4d"), cop2)
+		var nome: String = ["CommonTree_Autumn_2", "CommonTree_Autumn_5"][i % 2] if i < 22 else ["CommonTree_2", "CommonTree_4", "CommonTree_5", "Willow_2"][i % 4]
+		grupos[nome].append(_em(p, _r.randf_range(2.2, 3.2), _r.randf() * TAU))
+	for nome: String in grupos:
+		_copias("natureza/" + nome, grupos[nome], ipe if "Autumn" in nome else folha, "Autumn" in nome)
 	# mata e araucárias ao longe
 	var mata: Array[Transform3D] = []
 	for i in 420:
@@ -271,19 +273,18 @@ func _plantas() -> void:
 			ca.append(_em(p + Vector3(0, (14.0 + k * 2.4) * e, 0), e * (1.0 - k * 0.22)))
 	_multi(_cilindro(0.55, 0.3, 18), Color("5b4632"), ta)
 	_multi(_cilindro(1.0, 6.2, 1.8, 9), Color("2f6146"), ca)
-	# capim alto e flores logo depois da cerca
-	var cap: Array[Transform3D] = []
-	var flo: Array[Transform3D] = []
-	for i in 1500:
+	# capim, flores, arbustos e pedras logo depois da cerca
+	var beira := {"Grass": [], "Grass_2": [], "Flowers": [], "Bush_2": [], "BushBerries_1": [], "Rock_2": [], "Rock_Moss_4": []}
+	for i in 900:
 		var l := _r.randi_range(0, 3)
 		var p := Vector3(_r.randf_range(-62, 62), 0, -_r.randf_range(51.2, 62)).rotated(Vector3.UP, l * PI / 2.0)
-		if p.x > 0 and absf(p.z + 9) < 4 or p.z > 0 and absf(p.x - 15) < 4:
+		if p.x > 0 and absf(p.z + 9) < 5 or p.z > 0 and absf(p.x - 15) < 5:
 			continue
-		if i % 6 == 0:
-			flo.append(_em(p + Vector3(0, 0.45, 0)))
-		cap.append(_em(p + Vector3(0, 0.35, 0), _r.randf_range(0.7, 1.4)))
-	_multi(_cilindro(0.22, 0.0, 0.9, 4), Color("a3bd5a"), cap)
-	_multi(_bola(0.12), Color("f4f0ff"), flo)
+		var nome: String = "Flowers" if i % 7 == 0 else ("Bush_2" if i % 23 == 0 else ("BushBerries_1" if i % 41 == 0 else ("Rock_2" if i % 31 == 0 else ("Rock_Moss_4" if i % 53 == 0 else ["Grass", "Grass_2"][i % 2]))))
+		beira[nome].append(_em(p, _r.randf_range(0.8, 1.3), _r.randf() * TAU))
+	var mato := {"Green": Color("8fb552"), "Cyan": Color("f4f0ff"), "Yellow": Color("ffd84f"), "Berry": Color("c8463c")}
+	for nome: String in beira:
+		_copias("natureza/" + nome, beira[nome], mato, "Bush" in nome)
 
 
 ## Colinas verdes e serra azulada, como anéis em volta da fazenda.
