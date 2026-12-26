@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas
+## Grupos: economia, manual, linha, terreno, falhas, curvas
 
 var _falhas := 0
 var _total := 0
@@ -11,7 +11,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta}
+	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas}
 	var pedidos := OS.get_cmdline_user_args()
 	for g: String in grupos:
 		if pedidos.is_empty() or g in pedidos:
@@ -170,6 +170,40 @@ func _linha_automatica() -> void:
 	m.construir_reta("tubo", Vector2i(22, 20), Vector2i(27, 20), 0)
 	ok(m2.fontes == ([r2] as Array[Peca]), "tubo liga receptor e máquina")
 	saiu += 0
+
+
+## Caixas e potes não podem cair nas curvas da esteira.
+func _curvas() -> void:
+	for lado: int in [1, -1]:
+		await novo_mundo()
+		# reta de 5 m, curva, reta de 5 m, curva, reta de 5 m
+		for i in 5:
+			m.colocar("esteira", Vector2i(20 + i * lado, 20), 1 if lado > 0 else 3)
+		for i in 5:
+			m.colocar("esteira", Vector2i(20 + 5 * lado, 20 - i), 0)
+		for i in 5:
+			m.colocar("esteira", Vector2i(20 + (5 + i) * lado, 15), 1 if lado > 0 else 3)
+		var ps: Array = []
+		for i in 6:
+			var p: Produto = m.criar_produto(i % 2 == 0, Vector3(20.5, 1.0, 20.5))
+			p.rotation.y = i * 0.5
+			ps.append(p)
+			await passos(1.5)
+		await passos(1.0)
+		var caidos := 0
+		var chegaram := 0
+		for i in 20 * 60:
+			await get_tree().physics_frame
+			for p: Produto in ps:
+				if p.freeze:
+					continue
+				var chegou := (p.global_position.x - 20.5) * lado > 8.0
+				if chegou or p.global_position.y < 0.7:
+					chegaram += int(chegou)
+					caidos += int(not chegou)
+					p.freeze = true      # recolhe, como faria a máquina no fim da esteira
+					p.global_position = Vector3(20, 9, 30 + ps.find(p) * 2)
+		ok(chegaram == 6, "6 produtos passam por 2 curvas para %s (%d caíram)" % ["a direita" if lado > 0 else "a esquerda", caidos])
 
 
 func _limites() -> void:

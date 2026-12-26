@@ -68,9 +68,23 @@ func _physics_process(dt: float) -> void:
 		v.passo(dt)
 	for p in pecas:
 		p.passo(dt)
+	_centralizar_na_esteira()
 	caminhao.passo(dt)
 	_recolher_perdidos()
 	ceu.atualizar(Partida.hora())
+
+
+## A esteira puxa o produto para o meio dela. Sem isto, ele cai nas curvas.
+func _centralizar_na_esteira() -> void:
+	for p in produtos:
+		var pos := p.global_position
+		if p.segurado or p.sleeping or pos.y < 0.65 or pos.y > 1.1:
+			continue
+		var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z)))
+		if e and e.tipo == "esteira":
+			var lado := e.frente().cross(Vector3.UP)
+			var falta := (e.global_position - pos).dot(lado)
+			p.linear_velocity += lado * (clampf(falta * 5.0, -1.2, 1.2) - p.linear_velocity.dot(lado))
 
 
 func _recolher_perdidos() -> void:
