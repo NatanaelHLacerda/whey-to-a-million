@@ -2,6 +2,8 @@ class_name Produto
 extends RigidBody3D
 ## Pote ou caixa de whey, com física.
 
+const BATE := 1 | 4 | 16
+
 var potes := 1
 var segurado := false
 var da_mao := false      # último a mover foi o jogador; esteira apaga isto
@@ -9,13 +11,15 @@ var da_mao := false      # último a mover foi o jogador; esteira apaga isto
 
 var giro_esteira := -1   # sentido da última esteira, para saber quando fez uma curva
 var queda := Vector3.ZERO   # para onde vai cair, se escorregar na curva
+var pulo := Vector3.INF     # cercado de peças na curva: cai pulando até este ponto de chão livre
+var passou: Array[int] = []   # encaixotadoras por onde já passou sem entrar
 var caindo := false      # escorregou: nem esteira nem máquina o pegam até o jogador recolher
 
 
 static func criar(eh_caixa: bool) -> Produto:
 	var p := Produto.new()
 	p.collision_layer = 4
-	p.collision_mask = 1 | 4 | 16
+	p.collision_mask = BATE
 	p.can_sleep = true
 	var c := CollisionShape3D.new()
 	if eh_caixa:

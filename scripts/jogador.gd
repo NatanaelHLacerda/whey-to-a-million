@@ -376,7 +376,7 @@ func usar(dt: float) -> void:
 		if alvo is Peca and alvo.tipo == "cercado" and not alvo.vacas.is_empty():
 			v = alvo.vacas.reduce(func(a: Vaca, b: Vaca) -> Vaca: return b if b.leite > a.leite else a)
 		if v:
-			balde += v.tirar(Dados.BALDE_L - balde)
+			balde += v.tirar(minf(Dados.BALDE_L - balde, Dados.ORDENHA_L_S * dt))
 		elif alvo is Peca and alvo.tipo == "receptor":
 			var l := minf(minf(balde, 100.0 * dt), Dados.RECEPTOR_L - alvo.estoque)
 			balde -= l

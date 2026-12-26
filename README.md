@@ -42,7 +42,9 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Cronômetro, meta e tela de vitória
 - Árvore de skills: 8 pontos para 12 skills
-- 1 em cada 20 produtos cai nas curvas; a encaixotadora trava após 1 minuto de fila
+- 1 em cada 20 produtos cai nas curvas, mesmo cercadas de peças; a encaixotadora trava após 1 minuto de fila
+- Uma esteira pode passar na frente de várias encaixotadoras: só o pote parado na entrada conta como fila
+- 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
 - Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
 
@@ -64,6 +66,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | `testes/` | Testes automáticos das regras |
 | `docs/` | Documento do jogo (GDD v0.20) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python |
+| `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
 Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`
 
@@ -71,4 +74,4 @@ Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salv
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
 
-O GDD não define quatro números que o protótipo usa: o receptor guarda até 600 L, um conserto leva 3 segundos, 1 em cada 20 produtos cai na curva e a encaixotadora trava após 1 minuto de fila.
+O GDD não define seis números que o protótipo usa: o receptor guarda até 600 L, um conserto leva 3 segundos, 1 em cada 20 produtos cai na curva, a encaixotadora trava após 1 minuto de fila, o balde enche em 2 segundos e a fábrica aceita até 400 produtos soltos (chão mais esteiras).

@@ -31,6 +31,8 @@ var luz := Luz.ESPERA
 
 var _ativo := 0.0
 var _sem_fila := 0.0
+var _sobra := 0.0           # segundos em que a fila segue contando por causa da sobra que voltou
+var _dentro: Array[Produto] = []   # potes que estavam na entrada no passo anterior
 var _lampada: MeshInstance3D
 var _simbolo: Label3D
 var _entrada: Area3D
@@ -227,15 +229,30 @@ func _na_entrada() -> Array[Produto]:
 
 
 ## Trava quando a entrada fica com potes esperando por muito tempo seguido.
+## Espera o pote parado na entrada. O que só passa na frente não conta, a não ser que já tenha
+## passado antes: é sobra dando voltas numa esteira em círculo.
 func _contar_fila(dt: float) -> void:
-	var espera := _na_entrada()
-	if espera.is_empty():
+	var agora := _na_entrada()
+	var eu := get_instance_id()
+	var espera: Array[Produto] = []
+	_sobra = maxf(0.0, _sobra - dt)
+	for p in agora:
+		if eu in p.passou:
+			_sobra = Dados.SOBRA_S
+			espera.append(p)
+		elif Vector2(p.linear_velocity.x, p.linear_velocity.z).length() < Dados.FILA_PARADO:
+			espera.append(p)
+	for p in _dentro:
+		if is_instance_valid(p) and not p.is_queued_for_deletion() and not p in agora and not eu in p.passou:
+			p.passou.append(eu)
+	_dentro = agora
+	if espera.is_empty() and _sobra <= 0.0:
 		_sem_fila += dt
 		if _sem_fila > 1.0:      # um pote saiu e o próximo ainda está chegando: a fila continua
 			fila = 0.0
 	else:
 		_sem_fila = 0.0
-	if fila > 0.0 or not espera.is_empty():
+	if fila > 0.0 or not espera.is_empty() or _sobra > 0.0:
 		fila += dt
 	if fila >= Partida.tempo_trava() and not espera.is_empty():
 		travada = true
@@ -282,6 +299,11 @@ func _mudar_luz(nova: Luz) -> void:
 	luz = nova
 	_lampada.material_override = Malhas.material(COR_LUZ[luz], 1.2)
 	_simbolo.text = SIMBOLO[luz]
+
+
+## Esteira, tubo e vaga não fazem nada a cada passo.
+func tem_passo() -> bool:
+	return not (tipo in Dados.POR_METRO or tipo == "vaga")
 
 
 ## Tubo e vaga só servem para mirar: ninguém bate neles.

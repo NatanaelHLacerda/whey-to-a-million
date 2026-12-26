@@ -5,18 +5,18 @@ class_name Salvo
 const FORMATO := 1
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
 const PARTIDA := ["saldo", "faturamento", "tempo", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao"]
-const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "travada", "fila", "_ativo", "_sem_fila"]
+const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "travada", "fila", "_ativo", "_sem_fila", "_sobra"]
 const PECA_SIMPLES := ["tipo", "celula", "giro"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
-const PRODUTO := ["potes", "da_mao", "giro_esteira", "queda", "caindo"]
+const PRODUTO := ["potes", "da_mao", "giro_esteira", "queda", "pulo", "caindo"]
 const CAMINHAO := ["caixas", "avulsos", "fora", "relogio", "position", "rotation"]
 const JOGADOR := ["ferramenta", "balde", "distancia", "giro", "ultima_compra", "position", "rotation", "velocity"]
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
 	"partida": ["jogando"],
-	"peca": ["mundo", "vacas", "presos", "fontes", "destinos", "caminhao", "luz", "_lampada", "_simbolo", "_entrada", "_nivel", "_racao_malha"],
+	"peca": ["mundo", "vacas", "presos", "fontes", "destinos", "caminhao", "luz", "_dentro", "_lampada", "_simbolo", "_entrada", "_nivel", "_racao_malha"],
 	"vaca": ["cercado", "segurado", "_anima"],
-	"produto": ["segurado"],
+	"produto": ["segurado", "passou"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
 	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_arrasto", "_orig", "_molde", "_seta", "_raio", "_modelos"],
 }
@@ -163,6 +163,8 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 	for q: Dictionary in d.produtos:
 		var o: Produto = mundo.criar_produto(q.potes > 1, q.onde.origin)
 		_por(o, PRODUTO, q)
+		if o.caindo and o.pulo != Vector3.INF:
+			o.collision_mask = 0      # salvo no meio do pulo por cima das peças
 		_mover(o, q)
 	for q: Dictionary in d.vacas:
 		var v: Vaca = mundo.chegar_vaca(q.raca)

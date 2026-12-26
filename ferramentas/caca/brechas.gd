@@ -102,21 +102,31 @@ func _x_ordenha(_a):
 	print("RES ordenha: 1 quadro (1/60 s) com o balde tirou ", j.balde, " L de uma vaca a ", snappedf(j.camera.global_position.distance_to(v.global_position), 0.1), " m")
 	for atraso: float in [0.3, 0.5, 0.8]:
 		j.balde = 0.0; rec.estoque = 0.0
-		var total := 0.0; var espera := 0; var saldo := Partida.saldo; var despeja := false
+		var total := 0.0; var espera := 0; var saldo := Partida.saldo; var despeja := false; var alvo_v: Object = null
 		for i in 3600:
+			j.alvo = alvo_v
 			if espera > 0:
 				espera -= 1
 			elif not despeja:
-				j.alvo = m.vacas.slice(1).reduce(func(a, b): return b if b.leite > a.leite else a)
+				var v2: Vaca = m.vacas.slice(1).reduce(func(a, b): return b if b.leite > a.leite else a)
+				if j.alvo != v2 and (j.alvo == rec or j.alvo == null or j.alvo.leite < 0.5):
+					espera = roundi(atraso * 60)      # troca de alvo
+					j.alvo = v2
+				elif j.alvo is Vaca:
+					pass
+				else:
+					j.alvo = v2
+				alvo_v = j.alvo
 				j.usar(DT)
-				espera = roundi(atraso * 60)
-				despeja = j.balde >= 49.9
+				if j.balde >= 49.9:
+					despeja = true
+					espera = roundi(atraso * 60)
 			else:
 				j.alvo = rec
 				j.usar(DT)
 				if j.balde <= 0.01:
-					espera = roundi(atraso * 60)
 					despeja = false
+					alvo_v = null
 			total += rec.estoque; rec.estoque = 0.0
 			await get_tree().physics_frame
 		print("RES ordenha: mirando em %.1f s, as mãos levam %d L/min = %.1f potes/min (posto: 10), ração $ %d/min; o posto pagaria mais $ %d/min de salário" % [atraso, total, total / 150.0, saldo - Partida.saldo, total / 50.0 * 5.0])
@@ -229,3 +239,20 @@ func _x_passa(caso: String):
 			if not p.eh_caixa() and p.global_position.x > 40.6:
 				sobrou += 1; m.produtos.erase(p); p.free()
 	print("RES passa: ", 3600 / cada, " potes/min passando na frente de 4 encaixotadoras por 5 min. Travaram aos (s): ", travou, "; potes recebidos por cada uma: ", encs.map(func(e): return int(e.estoque) + 20 * 0), "; caixas ", m.produtos.filter(func(p): return p.eh_caixa()).size(), "; passaram direto ", sobrou, " de ", postos)
+
+func _x_circulo(caso: String):
+	await novo_mundo()
+	_aprender(["coleta", "firme"])
+	for x in range(10, 16): m.por_peca("esteira", Vector2i(x, 30), 1)
+	for z in range(30, 34): m.por_peca("esteira", Vector2i(16, z), 2)
+	for x in range(16, 10, -1): m.por_peca("esteira", Vector2i(x, 34), 3)
+	for z in range(34, 30, -1): m.por_peca("esteira", Vector2i(10, z), 0)
+	var enc: Peca = m.por_peca("encaixotadora", Vector2i(12, 27), 0)
+	m.recalcular()
+	var cada := int(caso); var quando := -1; var postos := 0
+	for i in 60 * 300:
+		if i % cada == 0 and m._livre(Vector3(10.5, .83, 33.5), .49):
+			m.criar_produto(false, Vector3(10.5, .83, 33.5)).linear_velocity = Vector3(0, 0, -1); postos += 1
+		await get_tree().physics_frame
+		if quando < 0 and enc.travada: quando = i / 60
+	print("RES circulo: ", 3600 / cada, " potes/min numa esteira em círculo com 1 encaixotadora (20/min). Travou aos ", quando, " s; postos ", postos, "; dando voltas no fim ", m.produtos.filter(func(p): return not p.eh_caixa()).size())

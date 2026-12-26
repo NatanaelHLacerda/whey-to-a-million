@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava, salvamento, reabrir, alimentador, rapida, caminhoes
+## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava, salvamento, reabrir, alimentador, rapida, caminhoes, brechas
 
 var _falhas := 0
 var _total := 0
@@ -11,7 +11,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes}
+	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	var pedidos := OS.get_cmdline_user_args()
 	for g: String in grupos:
@@ -390,7 +390,7 @@ func _quedas() -> void:
 	m.colocar("receptor", Vector2i(23, 20), 0)
 	m.colocar("receptor", Vector2i(21, 21), 0)
 	Partida.curvas = 19
-	ok(await _passar_na_curva(1) == 0 and Partida.curvas == 20, "sem lado livre, não cai em cima de outra peça")
+	ok(await _passar_na_curva(1) == 1 and Partida.curvas == 0, "sem lado livre, cai do mesmo jeito: pula por cima das peças")
 	await _curva_em_l()
 	_aprender(["coleta", "firme"])
 	Partida.curvas = 19
@@ -891,3 +891,175 @@ func _caminhoes() -> void:
 	ok(a.celula == Vector2i(30, -7) and a.caminhao.position == a.position and m.caminhoes.size() == 3, "o caminhão vai junto com a vaga")
 	_aprender(["reguladas", "lote", "transporte"])
 	perto(Partida.preco("vaga"), roundf(15000 * 0.5 * 1.05 * 1.05), 0, "Transporte barato: metade do preço")
+
+
+# ------------------------------------------------------------------ brechas fechadas (ficha 04)
+
+func _brechas() -> void:
+	print("Brechas fechadas")
+	# 1. uma esteira passa na frente de 4 encaixotadoras e alimenta todas
+	await novo_mundo()
+	for x in range(10, 31):
+		m.por_peca("esteira", Vector2i(x, 19), 1)
+	var encs: Array[Peca] = []
+	for k in 4:
+		encs.append(m.por_peca("encaixotadora", Vector2i(14 + 4 * k, 16), 0))
+	m.recalcular()
+	var postos := 0
+	var perdidos := 0
+	for i in 60 * 150:
+		if i % 60 == 0:
+			m.criar_produto(false, Vector3(10.5, 0.83, 19.5)).linear_velocity = Vector3(1, 0, 0)
+			postos += 1
+		await get_tree().physics_frame
+		for p: Produto in m.produtos.duplicate():
+			if not p.eh_caixa() and p.global_position.x > 30.8:
+				perdidos += 1
+				m.produtos.erase(p)
+				p.free()
+	var usados: float = encs.reduce(func(n: float, e: Peca) -> float: return n + e.estoque, 0.0) + 20.0 * m.produtos.filter(func(p: Produto) -> bool: return p.eh_caixa()).size()
+	ok(not encs.any(func(e: Peca) -> bool: return e.travada), "60 potes/min passando na frente de 4 encaixotadoras: nenhuma trava")
+	ok(perdidos == 0 and usados >= postos - 12, "e todos os potes entram em alguma delas (%d de %d)" % [usados, postos])
+	# a esteira que termina na entrada de uma encaixotadora continua travando essa, e a sobra vai para o chão
+	for p: Produto in m.produtos.duplicate():
+		m.produtos.erase(p)
+		p.free()
+	m.retirar(encs[3])
+	var fim: Peca = m.colocar("encaixotadora", Vector2i(31, 18), 1)
+	var no_fim := -1.0
+	for i in 60 * 150:
+		if i % 30 == 0 and m._livre(Vector3(10.5, 0.83, 19.5), 0.49):
+			m.criar_produto(false, Vector3(10.5, 0.83, 19.5)).linear_velocity = Vector3(1, 0, 0)
+		await get_tree().physics_frame
+		if no_fim < 0.0 and fim.travada:
+			no_fim = i / 60.0
+		if no_fim > 0.0 and i / 60.0 > no_fim + 20.0:
+			break
+	ok(no_fim > 60.0, "120 potes/min para 4 encaixotadoras (80): a do fim da esteira trava (%.0f s)" % no_fim)
+	ok(m.no_chao > 10 and not encs.slice(0, 3).any(func(e: Peca) -> bool: return e.travada), "a sobra transborda para o chão (%d potes) e as outras seguem" % m.no_chao)
+	# esteira em círculo: a sobra que dá voltas conta como fila
+	await novo_mundo()
+	_aprender(["coleta", "firme"])
+	for x in range(10, 16):
+		m.por_peca("esteira", Vector2i(x, 30), 1)
+	for z in range(30, 34):
+		m.por_peca("esteira", Vector2i(16, z), 2)
+	for x in range(16, 10, -1):
+		m.por_peca("esteira", Vector2i(x, 34), 3)
+	for z in range(34, 30, -1):
+		m.por_peca("esteira", Vector2i(10, z), 0)
+	var enc: Peca = m.por_peca("encaixotadora", Vector2i(12, 27), 0)
+	m.recalcular()
+	var quando := -1.0
+	for i in 60 * 240:
+		if i % 120 == 0 and m._livre(Vector3(10.5, 0.83, 33.5), 0.49):
+			m.criar_produto(false, Vector3(10.5, 0.83, 33.5)).linear_velocity = Vector3(0, 0, -1)
+		await get_tree().physics_frame
+		if enc.travada:
+			quando = i / 60.0
+			break
+	ok(quando > 60.0, "esteira em círculo com 30 potes/min para 20: trava (%.0f s)" % quando)
+	var preso: Produto = enc.presos[0] if not enc.presos.is_empty() else null
+	if preso:
+		m.jogador.pegar(preso)
+		await passos(0.1)
+		ok(preso.passou.is_empty(), "pote recolhido pelo jogador volta a contar como novo")
+		m.jogador.largar()
+
+	# 2. curva cercada de peças: o produto cai do mesmo jeito, no chão livre mais próximo
+	for cercas: Array in [[["esteira", Vector2i(23, 20), 3], ["esteira", Vector2i(22, 21), 0]], [["maquina", Vector2i(23, 18), 0], ["receptor", Vector2i(21, 21), 0]]]:
+		for cx: bool in [false, true]:
+			await _curva_em_l()
+			for c: Array in cercas:
+				m.colocar(c[0], c[1], c[2])
+			Partida.curvas = 19
+			var p: Produto = m.criar_produto(cx, Vector3(20.5, 0.9, 20.5))
+			await passos(7)
+			var cel := Vector2i(floori(p.global_position.x), floori(p.global_position.z))
+			ok(p.caindo and p.global_position.y < 0.5 and not m.chao.has(cel) and p.collision_mask == Produto.BATE and Partida.curvas == 0, "curva cercada por %s: %s cai no chão livre, a %.1f m" % [cercas[0][0], "a caixa" if cx else "o pote", p.global_position.distance_to(Vector3(22.5, 0.2, 20.5))])
+	# junção de duas esteiras de frente uma para a outra
+	await novo_mundo()
+	for z in range(24, 15, -1):
+		m.colocar("esteira", Vector2i(23, z), 0)
+	for i in 3:
+		m.colocar("esteira", Vector2i(20 + i, 20), 1)
+		m.colocar("esteira", Vector2i(26 - i, 20), 3)
+	Partida.curvas = 19
+	var pj: Produto = m.criar_produto(false, Vector3(20.5, 0.85, 20.5))
+	await passos(7)
+	ok(pj.caindo and pj.global_position.y < 0.5, "junção dupla também derruba o 20º")
+	Partida.curvas = 19
+	_aprender(["coleta", "firme"])
+	pj = m.criar_produto(false, Vector3(20.5, 0.85, 20.5))
+	await passos(7)
+	ok(not pj.caindo and pj.global_position.z < 17.0, "com a Esteira firme, continua sem cair")
+
+	# 3. limite: 200 no chão param as embaladoras, com aviso; o que anda na esteira não conta
+	await novo_mundo()
+	var avisos: Array[String] = []
+	Partida.aviso.connect(func(t: String) -> void: avisos.append(t))
+	m.prender_vaca(m.vacas[0], m.pecas[0])
+	for x in range(-50, 50):
+		m.por_peca("esteira", Vector2i(x, 40), 1)
+	for i in 150:
+		m.criar_produto(false, Vector3(-49.7 + i * 0.46, 0.83, 40.5)).freeze = true
+	var emb: Peca = m.pecas[3]
+	emb.estoque = 100
+	await passos(9)
+	ok(m.no_chao == 2 and m.produtos.size() == 152, "150 potes nas esteiras não contam como chão, e a embaladora trabalha (%d no chão)" % m.no_chao)
+	for i in 198:
+		m.criar_produto(false, Vector3(30 + (i % 20) * 0.5, 0.22, 20 + (i / 20) * 0.5)).caindo = true
+	await passos(15)
+	ok(m.no_chao == 200 and m.produtos.size() == 350, "com 200 no chão, a embaladora para")
+	ok(avisos.any(func(t: String) -> bool: return t.begins_with("200 objetos no chão")) and m.gargalo() == "chão cheio", "e o jogador é avisado")
+	var caixa: Peca = m.colocar("encaixotadora", Vector2i(20, 0), 0)
+	caixa.estoque = 20
+	await passos(0.5)
+	ok(m.produtos.any(func(p: Produto) -> bool: return p.eh_caixa()), "a caixa pronta sai mesmo assim, e a encaixotadora não entope")
+	for i in 2:
+		var um: Produto = m.produtos[160]
+		m.produtos.erase(um)
+		um.free()
+	await passos(6)
+	ok(m.no_chao == 200 and m.produtos.size() == 350, "recolhendo objetos do chão, a embaladora volta até o limite de novo")
+	avisos.clear()
+	for i in 10:
+		var um: Produto = m.produtos[160]
+		m.produtos.erase(um)
+		um.free()
+	for i in 60:
+		m.criar_produto(false, Vector3(20.0 + i * 0.46, 0.83, 40.5)).freeze = true
+	await passos(30)
+	ok(m.no_chao == 190 and m.produtos.size() == 400 and avisos.any(func(t: String) -> bool: return t.begins_with("400 produtos soltos")), "400 produtos soltos no total também param as embaladoras (%d no chão, %d ao todo)" % [m.no_chao, m.produtos.size()])
+
+	# 4. dois receptores no mesmo tubo: 8 máquinas em cada um
+	await novo_mundo()
+	var r1: Peca = m.por_peca("receptor", Vector2i(20, 20), 0)
+	var r2: Peca = m.por_peca("receptor", Vector2i(22, 20), 0)
+	for x in range(20, 58):
+		m.por_peca("tubo", Vector2i(x, 22), 0)
+	var ms: Array[Peca] = []
+	for i in 17:
+		ms.append(m.por_peca("maquina", Vector2i(24 + 2 * i, 23), 0))
+	m.recalcular()
+	var em1: int = ms.filter(func(q: Peca) -> bool: return q.fontes == ([r1] as Array[Peca])).size()
+	var em2: int = ms.filter(func(q: Peca) -> bool: return q.fontes == ([r2] as Array[Peca])).size()
+	ok(em1 == 8 and em2 == 8, "2 receptores no mesmo tubo ligam 16 máquinas, 8 em cada (%d e %d)" % [em1, em2])
+	ok(ms[16].fontes.is_empty(), "a 17ª fica sem receptor: o limite de 8 por receptor continua")
+
+	# 5. ordenha à mão: 2 segundos por balde
+	await novo_mundo()
+	var v: Vaca = m.vacas[0]
+	m.prender_vaca(v, m.pecas[0])
+	v.leite = 50.0
+	var j: Jogador = m.jogador
+	j.ferramenta = 3
+	j.alvo = v
+	j.usar(1.0 / 60.0)
+	perto(j.balde, 25.0 / 60.0, 0.001, "1 clique rápido tira menos de meio litro")
+	var antes := Partida.saldo
+	for i in 119:
+		j.alvo = v
+		j.usar(1.0 / 60.0)
+	perto(j.balde, 50.0, 0.01, "segurando 2 segundos, o balde enche")
+	perto(antes - Partida.saldo, 2.0 * 49.58 / 50.0, 0.01, "a ração continua cobrada por litro")

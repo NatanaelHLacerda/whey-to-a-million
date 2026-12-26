@@ -3,6 +3,7 @@ extends Node3D
 
 const ENTRADA := Vector3(15, 0.2, 44)      # onde chegam as vacas e os objetos perdidos
 const EMPURRA := 0.25                       # m/s por passo, só na emenda das curvas
+const ALTURA_PULO := 3.2                    # o produto que cai cercado de peças passa por cima delas
 const VIA := Rect2i(-4, -11, 54, 4)        # rua do caminhão: não dá para construir
 
 var pecas: Array[Peca] = []
@@ -19,6 +20,9 @@ var _perto := {}      # posto -> vacas ao alcance
 var _alimentados := {}      # cercado -> alimentador que cuida dele
 var _sem_salvar := 0.0
 var _vai_salvar := false
+var no_chao := 0             # objetos fora das esteiras, contados a cada passo
+var _com_passo: Array[Peca] = []
+var _avisou_limite := -100.0
 var _apagada := false       # partida descartada: não salva mais
 
 
@@ -81,7 +85,7 @@ func _physics_process(dt: float) -> void:
 	Partida.passo(dt)
 	for v in vacas:
 		v.passo(dt)
-	for p in pecas:
+	for p in _com_passo:
 		p.passo(dt)
 	_centralizar_na_esteira()
 	for c in caminhoes:
@@ -132,11 +136,18 @@ func _notification(o: int) -> void:
 
 ## A esteira puxa o produto para o meio dela. Nas curvas, 1 em cada 20 escorrega e cai.
 func _centralizar_na_esteira() -> void:
+	var fora := 0
 	for p in produtos:
 		var pos := p.global_position
+		if p.collision_mask == 0 and (p.segurado or (p.linear_velocity.y < 0.0 and pos.y < 1.0)):
+			p.collision_mask = Produto.BATE      # fim do pulo por cima das peças
 		if p.segurado or pos.y < 0.65:
+			fora += int(not p.segurado)
 			p.giro_esteira = -1
 			p.queda = Vector3.ZERO
+			p.pulo = Vector3.INF
+			if p.segurado:
+				p.passou.clear()
 			if p.segurado and p.caindo:      # recolhido pelo jogador: volta a valer
 				p.caindo = false
 				p.linear_damp = 0.0
@@ -145,10 +156,11 @@ func _centralizar_na_esteira() -> void:
 				p.linear_damp = 2.0
 				p.angular_damp = 6.0
 			continue
-		if p.caindo or p.sleeping or pos.y > 1.1:
+		var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z))) if pos.y <= 1.1 else null
+		if p.caindo or not e or not e.tipo in Dados.ESTEIRAS:
+			fora += 1
 			continue
-		var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z)))
-		if not e or not e.tipo in Dados.ESTEIRAS:
+		if p.sleeping:
 			continue
 		if p.giro_esteira != e.giro:
 			if p.giro_esteira >= 0 and (p.giro_esteira + e.giro) % 2 == 1:
@@ -156,7 +168,11 @@ func _centralizar_na_esteira() -> void:
 			p.giro_esteira = e.giro
 		if p.queda != Vector3.ZERO:
 			if (pos - e.global_position).dot(p.queda) > -0.15:      # escorrega ao chegar no meio
-				p.linear_velocity = p.queda * 2.6 + Vector3(0, 2.2, 0)
+				if p.pulo == Vector3.INF:
+					p.linear_velocity = p.queda * 2.6 + Vector3(0, 2.2, 0)
+				else:
+					p.linear_velocity = _salto(pos, p.pulo)
+					p.collision_mask = 0
 				p.caindo = true
 			else:
 				p.linear_velocity += p.queda * (1.3 - p.linear_velocity.dot(p.queda))
@@ -172,20 +188,53 @@ func _centralizar_na_esteira() -> void:
 		var lado := frente.cross(Vector3.UP)
 		var falta := (e.global_position - pos).dot(lado)
 		p.linear_velocity += lado * (clampf(falta * 5.0, -1.2, 1.2) - p.linear_velocity.dot(lado))
+	no_chao = fora
 
 
-## Contagem igual para todos, sem sorteio. Cai para um lado livre; se não houver, a vez passa para o próximo.
+## Contagem igual para todos, sem sorteio. Cai para um lado livre da curva.
+## Se os dois lados têm peças, pula por cima delas até o chão livre mais próximo.
 func _passou_na_curva(p: Produto, e: Peca) -> void:
 	Partida.curvas += 1
 	if Partida.tem("firme") or Partida.curvas < Dados.QUEDA_A_CADA:
 		return
 	var vinha := Vector3(0, 0, -1).rotated(Vector3.UP, -p.giro_esteira * PI / 2.0)
 	for d: Vector3 in [vinha, -e.frente()]:
-		var c := e.celula + Vector2i(roundi(d.x), roundi(d.z))
-		if not chao.has(c) and Rect2i(-50, -50, 100, 100).has_point(c):
+		if _chao_livre(e.celula + Vector2i(roundi(d.x), roundi(d.z))):
 			p.queda = d
 			Partida.curvas = 0
 			return
+	for d in _por_perto():
+		if _chao_livre(e.celula + d):
+			p.queda = vinha
+			p.pulo = Vector3(e.celula.x + d.x + 0.5, 0, e.celula.y + d.y + 0.5)
+			Partida.curvas = 0
+			return
+
+
+func _chao_livre(c: Vector2i) -> bool:
+	return not chao.has(c) and Rect2i(-50, -50, 100, 100).has_point(c)
+
+
+## Células em volta, da mais próxima para a mais distante, sempre na mesma ordem.
+static func _por_perto() -> Array[Vector2i]:
+	if _perto_ordem.is_empty():
+		for x in range(-8, 9):
+			for z in range(-8, 9):
+				if x != 0 or z != 0:
+					_perto_ordem.append(Vector2i(x, z))
+		_perto_ordem.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return [a.length_squared(), a.x, a.y] < [b.length_squared(), b.x, b.y])
+	return _perto_ordem
+
+
+## Velocidade para sair de um ponto e cair em outro, passando por cima das peças.
+static func _salto(de: Vector3, ate: Vector3) -> Vector3:
+	var g: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+	var freio: float = ProjectSettings.get_setting("physics/3d/default_linear_damp")
+	var sobe := sqrt(2.0 * g * (ALTURA_PULO - de.y))
+	var t := sobe / g + sqrt(2.0 * (ALTURA_PULO - 0.25) / g)
+	var k := freio / (1.0 - exp(-freio * t)) if freio > 0.0 else 1.0 / t
+	return Vector3(ate.x - de.x, 0, ate.z - de.z) * k + Vector3(0, sobe, 0)
 
 
 func _recolher_perdidos() -> void:
@@ -274,6 +323,9 @@ func vacas_perto(posto: Peca) -> Array:
 	return _perto[posto]
 
 
+static var _perto_ordem: Array[Vector2i] = []
+
+
 ## Espaço livre entre dois retângulos do terreno.
 static func _distancia(a: Rect2, b: Rect2) -> float:
 	var dx := maxf(0.0, maxf(a.position.x - b.end.x, b.position.x - a.end.x))
@@ -353,6 +405,8 @@ func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	pecas.append(p)
 	p.posicionar(cel, giro)
 	_marcar(p, true)
+	if p.tem_passo():
+		_com_passo.append(p)
 	if tipo == "vaga":
 		p.caminhao = Caminhao.new()
 		p.caminhao.mundo = self
@@ -373,6 +427,8 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 		caminhoes.append(p.caminhao)
 	if not p in pecas:
 		pecas.append(p)
+	if p.tem_passo() and not p in _com_passo:
+		_com_passo.append(p)
 	_marcar(p, true)
 	recalcular()
 
@@ -381,6 +437,7 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 func retirar(p: Peca) -> void:
 	_marcar(p, false)
 	pecas.erase(p)
+	_com_passo.erase(p)
 	p.visible = false
 	p.collision_layer = 0
 	if p.caminhao:
@@ -471,10 +528,13 @@ func recalcular() -> void:
 			"posto":
 				p.destinos = _alcancar(p, "receptor")
 			"maquina":
+				var menos: Peca = null      # ocupa vaga em um receptor só: o que tem menos máquinas
 				for r in _alcancar(p, "receptor"):
-					if maquinas_no.get(r, 0) < 8:
-						maquinas_no[r] = maquinas_no.get(r, 0) + 1
-						p.fontes.append(r)
+					if maquinas_no.get(r, 0) < 8 and (menos == null or maquinas_no.get(r, 0) < maquinas_no.get(menos, 0)):
+						menos = r
+				if menos:
+					maquinas_no[menos] = maquinas_no.get(menos, 0) + 1
+					p.fontes.append(menos)
 			"embaladora":
 				p.fontes = _alcancar(p, "maquina")
 	_ligar_alimentadores()
@@ -519,8 +579,12 @@ func criar_produto(eh_caixa: bool, pos: Vector3) -> Produto:
 
 
 ## Sai na esteira, se houver uma na saída; senão, empilha no chão. Falso = sem espaço.
+## Com objetos demais no chão, as embaladoras param. A caixa sempre sai: ela tira 20 potes do caminho.
 func soltar_produto(p: Peca, eh_caixa: bool) -> bool:
-	if produtos.size() >= Dados.LIMITE_SOLTOS:
+	if not eh_caixa and (no_chao >= Dados.LIMITE_SOLTOS or produtos.size() >= Dados.LIMITE_TOTAL):
+		if Partida.tempo - _avisou_limite >= 15.0:
+			_avisou_limite = Partida.tempo
+			Partida.aviso.emit("%d objetos no chão: recolha para as embaladoras voltarem" % Dados.LIMITE_SOLTOS if no_chao >= Dados.LIMITE_SOLTOS else "%d produtos soltos na fábrica: as embaladoras esperam" % Dados.LIMITE_TOTAL)
 		return false
 	var s := p.saida()
 	var cel := Vector2i(floori(s.x), floori(s.z))
@@ -535,6 +599,7 @@ func soltar_produto(p: Peca, eh_caixa: bool) -> bool:
 			pos = a
 	else:
 		pos = _vaga_na_pilha(p, eh_caixa, alt)
+		no_chao += int(pos != Vector3.INF)
 	if pos == Vector3.INF:
 		return false
 	var o := criar_produto(eh_caixa, pos)
@@ -592,6 +657,8 @@ func gargalo() -> String:
 			leite += Dados.RACAS[v.raca].lps * Partida.leite() * 60.0 / Partida.litros_pote()
 	if leite <= 0.0:
 		return "vacas"
+	if no_chao >= Dados.LIMITE_SOLTOS:
+		return "chão cheio"
 	if quantas("posto") == 0:
 		return "ordenha à mão"
 	var caps := {"leite": leite, "coleta": quantas("posto") * Partida.ppm("posto"), "máquinas": quantas("maquina") * Partida.ppm("maquina"), "embaladoras": quantas("embaladora") * Partida.ppm("embaladora")}
