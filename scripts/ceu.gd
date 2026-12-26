@@ -18,7 +18,8 @@ var _mat_estrela: StandardMaterial3D
 
 func _init() -> void:
 	_sol.shadow_enabled = true
-	_sol.directional_shadow_max_distance = 90.0
+	_sol.directional_shadow_max_distance = 70.0
+	_sol.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS   # metade do custo de 4
 	_lua_luz.light_energy = 0.35
 	_lua_luz.light_color = NOITE.luz
 	_lua_luz.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY

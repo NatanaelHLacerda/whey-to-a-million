@@ -55,14 +55,20 @@ func _multi(malha: Mesh, cor: Color, ts: Array[Transform3D]) -> MultiMeshInstanc
 	return n
 
 
-## Muitas cópias de um modelo de pacote. Sombra só onde o jogador vê de perto.
-func _copias(caminho: String, ts: Array, cores := {}, sombra := false) -> void:
-	var l: Array[Transform3D] = []
-	l.assign(ts)
-	var n := _multi(Malhas.modelo(caminho, cores), Color.WHITE, l)
-	n.material_override = null
-	if not sombra:
-		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+## Muitas cópias de um modelo de pacote, em blocos: o bloco fora da tela não é desenhado
+## e o bloco distante usa a versão simples. Sombra só onde o jogador vê de perto.
+func _copias(caminho: String, ts: Array, cores := {}, sombra := false, bloco := 40.0) -> void:
+	var blocos := {}
+	for t: Transform3D in ts:
+		var k := Vector2i(floori(t.origin.x / bloco), floori(t.origin.z / bloco))
+		if not blocos.has(k):
+			blocos[k] = [] as Array[Transform3D]
+		blocos[k].append(t)
+	for k: Vector2i in blocos:
+		var n := _multi(Malhas.modelo(caminho, cores), Color.WHITE, blocos[k])
+		n.material_override = null
+		if not sombra:
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _cilindro(b: float, t: float, h: float, lados := 7) -> CylinderMesh:
@@ -238,13 +244,13 @@ func _ponto(rmin: float, rmax: float) -> Vector3:
 
 
 func _plantas() -> void:
-	# milho a oeste: pés detalhados na frente, simples atrás
-	var fileiras := {"Corn_4": [], "Corn_3": [], "Corn_2": []}
+	# milho a oeste: pés detalhados na frente, simples atrás, onde uma fileira esconde a outra
+	var fileiras := {"Corn_4": [], "Corn_3": [], "Corn_2": [], "Corn_1": []}
 	for i in 26:
 		for j in 44:
 			var p := Vector3(-62.0 - i * 2.4, 0, -42.0 + j * 1.9) + Vector3(_r.randf_range(-0.2, 0.2), 0, _r.randf_range(-0.2, 0.2))
-			var nome := "Corn_4" if i < 2 else ("Corn_3" if i < 7 else "Corn_2")
-			fileiras[nome].append(_em(p, _r.randf_range(1.2, 1.5) * {"Corn_4": 1.0, "Corn_3": 1.55, "Corn_2": 3.0}[nome], _r.randf() * TAU))
+			var nome := "Corn_4" if i < 1 else ("Corn_3" if i < 4 else ("Corn_2" if i < 9 else "Corn_1"))
+			fileiras[nome].append(_em(p, _r.randf_range(1.2, 1.5) * {"Corn_4": 1.0, "Corn_3": 1.55, "Corn_2": 3.0, "Corn_1": 4.9}[nome], _r.randf() * TAU))
 	var verde := {"Green": Color("7fa83c"), "DarkGreen2": Color("5d8a30"), "Yellow": Color("e9c94f")}
 	for nome: String in fileiras:
 		_copias("milho/" + nome, fileiras[nome], verde)
