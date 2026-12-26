@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas
+## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava
 
 var _falhas := 0
 var _total := 0
@@ -11,7 +11,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas}
+	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava}
 	var pedidos := OS.get_cmdline_user_args()
 	for g: String in grupos:
 		if pedidos.is_empty() or g in pedidos:
@@ -246,3 +246,245 @@ func _falhas_e_meta() -> void:
 	ok(Partida.faturamento >= Dados.META and is_equal_approx(Partida.tempo_final, 7500.0), "cronômetro para em $ 1.000.000")
 	ok(get_tree().paused, "tela de vitória aparece")
 	get_tree().paused = false
+
+
+func _aprender(ids: Array) -> void:
+	Partida.pontos_ganhos = 99
+	for id: String in ids:
+		if not Partida.aprender(id):
+			ok(false, "aprender " + id)
+
+
+func _skills() -> void:
+	print("Skills")
+	await novo_mundo()
+	# pontos
+	Partida.vender(38)
+	ok(Partida.pontos_ganhos == 0, "$ 4.940 ainda não dá ponto")
+	Partida.vender(1)
+	ok(Partida.pontos_livres() == 1, "$ 5 mil dão o 1º ponto")
+	Partida.vender(1)
+	ok(Partida.pontos_ganhos == 1, "o mesmo ponto não chega duas vezes")
+	var certos := true
+	for i in range(1, 8):
+		var antes := ceili((Dados.PONTOS_EM[i] - Partida.faturamento) / Dados.PRECO_POTE) - 1
+		Partida.vender(antes)
+		certos = certos and Partida.pontos_ganhos == i
+		Partida.vender(1)
+		certos = certos and Partida.pontos_ganhos == i + 1
+	ok(certos, "os outros 7 pontos chegam em 20, 50, 100, 175, 275, 400 e 550 mil")
+	Partida.vender(3000)
+	ok(Partida.pontos_ganhos == 8, "são no máximo 8 pontos")
+	# ordem
+	ok(not Partida.aprender("negociador"), "não pula a ordem do ramo")
+	ok(Partida.aprender("pasto") and Partida.aprender("negociador"), "aprende na ordem")
+	ok(not Partida.aprender("pasto"), "não aprende a mesma duas vezes")
+	for id: String in ["obra", "rebanho", "reguladas", "lote", "transporte", "maxima"]:
+		Partida.aprender(id)
+	ok(Partida.skills.size() == 8 and not Partida.aprender("coleta"), "sem ponto livre, não aprende")
+	Partida.reiniciar()
+	ok(Partida.skills.is_empty() and Partida.pontos_ganhos == 0 and Partida.preco("gir") == 800.0, "nova partida zera tudo")
+	await novo_mundo()
+	# efeito de cada uma
+	_aprender(["pasto"])
+	perto(Partida.leite(), 1.2, 0.0001, "Pasto melhor: +20% de leite")
+	var v: Vaca = m.vacas[0]
+	m.prender_vaca(v, m.pecas[0])
+	v.leite = 0.0
+	await passos(5)
+	perto(v.leite, 30, 0.6, "a Gir passa a dar 6 L por segundo")
+	_aprender(["negociador"])
+	perto(Partida.preco("holandesa"), 4650, 0, "Bom negociador: Holandesa cai de 6.200 para 4.650")
+	Partida.saldo = 1e6
+	Partida.comprar("holandesa")
+	perto(Partida.preco("holandesa"), 4883, 0, "o aumento de 5% continua valendo")
+	_aprender(["obra"])
+	perto(Partida.preco("cercado"), 1380, 0, "Obra barata: cercado cai de 2.300 para 1.380")
+	_aprender(["rebanho"])
+	perto(Partida.leite(), 1.44, 0.0001, "Rebanho forte: mais 20% sobre os 20%")
+	_aprender(["reguladas"])
+	perto(Partida.ppm("maquina"), 12.5, 0.001, "Máquinas reguladas: máquina vai de 10 para 12,5")
+	_aprender(["lote"])
+	perto(Partida.preco("maquina"), 4550, 0, "Compra em lote: máquina cai de 6.500 para 4.550")
+	perto(Partida.preco("cercado"), 1380, 0, "Compra em lote não muda o cercado")
+	_aprender(["transporte"])
+	perto(Partida.preco("esteira"), 100, 0, "Transporte barato: esteira cai de 200 para 100")
+	_aprender(["maxima"])
+	perto(Partida.ppm("embaladora"), 23.4375, 0.001, "Produção máxima: mais 25% sobre os 25%")
+	_aprender(["coleta"])
+	perto(Partida.salario(), 1, 0, "Coleta automática: salário de $ 1")
+	_aprender(["firme", "manutencao"])
+	perto(Partida.tempo_trava(), 120, 0, "Manutenção: 2 minutos até travar")
+	_aprender(["concentrado"])
+	perto(Partida.litros_pote(), 120, 0, "Whey concentrado: 120 L por pote")
+	# na fábrica de verdade: 120 L fazem 1 pote
+	var antes_de: int = m.produtos.size()
+	m.pecas[1].estoque = 120.0
+	await passos(25)
+	ok(m.produtos.size() == antes_de + 1, "120 L fazem exatamente 1 pote na fábrica")
+	ok(Partida.nota("maquina") == "15,6 potes/min", "a loja mostra a capacidade nova: " + Partida.nota("maquina"))
+	# tela
+	await novo_mundo()
+	Partida.pontos_ganhos = 1
+	m.hud.abrir_skills(true)
+	m.hud._sk_botoes["pasto"][0].pressed.emit()
+	ok(not Partida.tem("pasto"), "o primeiro clique só escolhe")
+	m.hud._sk_botoes["pasto"][0].pressed.emit()
+	ok(Partida.tem("pasto") and m.hud._sk_botoes["negociador"][0].disabled, "o segundo confirma, e sem ponto a próxima fica bloqueada")
+	var t := Partida.tempo
+	await passos(1)
+	ok(Partida.tempo > t + 0.9, "o relógio não para com a tela aberta")
+
+
+## Esteira em L: produtos passam um a um e saem de cena no fim.
+func _passar_na_curva(n: int, caixas := false) -> int:
+	var caidos := 0
+	for i in n:
+		var p: Produto = m.criar_produto(caixas, Vector3(20.5, 0.9, 20.5))
+		for k in 8 * 60:
+			await get_tree().physics_frame
+			if p.global_position.y < 0.5 or p.global_position.z < 16.4:
+				break
+		caidos += int(p.global_position.y < 0.5)
+		m.produtos.erase(p)
+		p.free()
+	return caidos
+
+
+func _curva_em_l() -> void:
+	await novo_mundo()
+	for i in 2:
+		m.colocar("esteira", Vector2i(20 + i, 20), 1)
+	for i in 5:
+		m.colocar("esteira", Vector2i(22, 20 - i), 0)
+
+
+func _quedas() -> void:
+	print("Quedas na curva")
+	await _curva_em_l()
+	var antes: int = await _passar_na_curva(19)
+	ok(antes == 0, "os 19 primeiros passam pela curva")
+	ok(await _passar_na_curva(1) == 1, "o 20º cai no chão")
+	Partida.curvas = 19
+	ok(await _passar_na_curva(1, true) == 1, "caixa também cai")
+	Partida.curvas = 0
+	ok(await _passar_na_curva(3) == 0, "depois da queda, a conta recomeça")
+	# lados ocupados: a vez passa para o próximo, sem produto preso
+	m.colocar("receptor", Vector2i(23, 20), 0)
+	m.colocar("receptor", Vector2i(21, 21), 0)
+	Partida.curvas = 19
+	ok(await _passar_na_curva(1) == 0 and Partida.curvas == 20, "sem lado livre, não cai em cima de outra peça")
+	await _curva_em_l()
+	_aprender(["coleta", "firme"])
+	Partida.curvas = 19
+	ok(await _passar_na_curva(3) == 0, "com a Esteira firme, nada cai")
+	# linha reta
+	await novo_mundo()
+	for i in 6:
+		m.colocar("esteira", Vector2i(22, 20 - i), 0)
+	Partida.curvas = 19
+	var p: Produto = m.criar_produto(false, Vector3(22.5, 0.9, 20.5))
+	await passos(4)
+	ok(p.global_position.y > 0.65 and Partida.curvas == 19, "linha reta não derruba nada")
+	# queda bem na boca da encaixotadora: só o jogador recolhe
+	await novo_mundo()
+	m.colocar("esteira", Vector2i(22, 20), 3)
+	m.colocar("esteira", Vector2i(21, 20), 0)
+	var enc: Peca = m.colocar("encaixotadora", Vector2i(20, 17), 0)
+	Partida.curvas = 19
+	var q: Produto = m.criar_produto(false, Vector3(22.5, 0.85, 20.5))
+	await passos(6)
+	ok(enc.estoque == 0.0 and is_instance_valid(q) and q.global_position.y < 0.5, "pote caído na boca da máquina fica no chão")
+	ok(q.global_position.distance_to(Vector3(21.5, 0.2, 20.5)) < 4.0, "e para perto da esteira (a %.1f m)" % q.global_position.distance_to(Vector3(21.5, 0.2, 20.5)))
+	m.jogador.pegar(q)
+	await passos(0.1)
+	m.jogador.largar()
+	q.global_position = Vector3(21.5, 0.85, 20.4)
+	q.linear_velocity = Vector3.ZERO
+	await passos(2)
+	ok(enc.estoque == 1.0, "recolhido e posto na esteira, volta a valer")
+	# em fila apertada, a queda também acontece: 60 potes, 3 quedas
+	await _curva_em_l()
+	var caidos := 0
+	for i in 60:
+		m.criar_produto(false, Vector3(20.3, 0.85, 20.5))
+		await passos(1.0)
+		for x: Produto in m.produtos.duplicate():
+			if x.global_position.y < 0.5 or x.global_position.z < 16.4:
+				caidos += int(x.global_position.y < 0.5 and x.global_position.z > 17.0)
+				m.produtos.erase(x)
+				x.free()
+	await passos(1.0)
+	ok(caidos == 2 or caidos == 3, "fila apertada: 1 em cada 20 cai (%d quedas)" % caidos)
+	# caixa alinhada batia na quina da esteira seguinte e emperrava
+	await _curva_em_l()
+	var no_prazo := 0
+	for i in 8:
+		Partida.curvas = 0
+		var c: Produto = m.criar_produto(true, Vector3(20.5, 0.9, 20.38 + i * 0.03))
+		await passos(9)
+		no_prazo += int(c.global_position.z < 16.6)
+		m.produtos.erase(c)
+		c.free()
+	ok(no_prazo == 8, "caixa alinhada não emperra na curva (%d de 8)" % no_prazo)
+
+
+## Encaixotadora com esteira de 6 m. Manda potes no ritmo pedido.
+func _alimentar(enc: Peca, por_min: float, seg: float, para := true) -> float:
+	var falta := 0.0
+	for i in roundi(seg * 60.0):
+		falta -= 1.0 / 60.0
+		if falta <= 0.0:
+			falta += 60.0 / por_min
+			if m._livre(Vector3(21.5, 0.85, 29.5), 0.4):
+				m.criar_produto(false, Vector3(21.5, 0.85, 29.5))
+		for c: Produto in m.produtos.filter(func(x: Produto) -> bool: return x.eh_caixa()):
+			m.produtos.erase(c)
+			c.free()
+		await get_tree().physics_frame
+		if para and enc.travada:
+			return i / 60.0
+	return -1.0
+
+
+func _com_encaixotadora() -> Peca:
+	await novo_mundo()
+	var enc: Peca = m.colocar("encaixotadora", Vector2i(20, 20), 0)
+	for i in 7:
+		m.colocar("esteira", Vector2i(21, 23 + i), 0)
+	return enc
+
+
+func _trava() -> void:
+	print("Máquina que trava")
+	var enc: Peca = await _com_encaixotadora()
+	ok(await _alimentar(enc, 15.0, 150.0) < 0.0, "1 embaladora (15/min) não trava a encaixotadora")
+	enc = await _com_encaixotadora()
+	var t: float = await _alimentar(enc, 30.0, 150.0)
+	ok(t > 60.0 and t < 90.0, "2 embaladoras (30/min) travam depois de 1 minuto de fila (%.0f s)" % t)
+	var antes := enc.estoque
+	await passos(5)
+	ok(enc.estoque == antes and enc.luz == Peca.Luz.PARADA, "travada, ela para e a luz fica vermelha")
+	var j: Jogador = m.jogador
+	j.ferramenta = 2
+	j.alvo = enc
+	for i in 200:
+		j.usar(1.0 / 60.0)
+	ok(enc.travada and enc.presos.size() > 0, "a chave não religa com potes na entrada (%d)" % enc.presos.size())
+	for p: Produto in enc.presos.duplicate():
+		j.pegar(p)
+		p.global_position = Vector3(30, 1, 30)
+		await passos(0.1)
+		j.largar()
+	ok(enc.presos.is_empty(), "retirar os potes libera a chave")
+	j.ferramenta = 2
+	for i in 185:
+		j.alvo = enc
+		j.usar(1.0 / 60.0)
+	ok(not enc.travada, "a chave religa a máquina")
+	await passos(8)
+	ok(enc.estoque != antes, "ela volta a trabalhar")
+	enc = await _com_encaixotadora()
+	_aprender(["coleta", "firme", "manutencao"])
+	var t2: float = await _alimentar(enc, 30.0, 200.0)
+	perto(t2 - t, 60, 2, "com a Manutenção, aguenta 1 minuto a mais")

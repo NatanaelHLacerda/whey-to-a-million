@@ -30,6 +30,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | Roda, R | Aproximar ou afastar; girar |
 | E | Despachar o caminhão, encher o cocho |
 | B, Shift | Loja; repetir a última compra |
+| K | Skills |
 | Esc | Pausar |
 
 ## O que já funciona
@@ -40,14 +41,15 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 - Saldo negativo, frete, salário, ração, cocho e quebra a cada $ 50.000
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Cronômetro, meta e tela de vitória
+- Árvore de skills: 8 pontos para 12 skills
+- 1 em cada 20 produtos cai nas curvas; a encaixotadora trava após 1 minuto de fila
 
 ## O que ainda falta
 
-- Skills
 - Alimentador automático, esteira rápida e caminhão extra
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto no cercado
-- Máquina que trava com excesso de produtos, e balde que derrama
+- Balde que derrama
 - Peças em alturas diferentes (hoje só o tubo passa no alto)
 - Pilha de 20 potes contando como 1 objeto
 - Salvamento, treino, ranking online, sons e modelos finais
@@ -59,11 +61,11 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | `scripts/` | Código do jogo. **Todos os preços e números ficam em `scripts/dados.gd`** |
 | `modelos/` | Modelos gratuitos, com autor e licença |
 | `testes/` | Testes automáticos das regras |
-| `docs/` | Documento do jogo (GDD v0.20) e inventário visual |
+| `docs/` | Documento do jogo (GDD v0.20) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python |
 
 Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
 
-O GDD não define dois números que o protótipo usa: o receptor guarda até 600 L e um conserto leva 3 segundos.
+O GDD não define quatro números que o protótipo usa: o receptor guarda até 600 L, um conserto leva 3 segundos, 1 em cada 20 produtos cai na curva e a encaixotadora trava após 1 minuto de fila.

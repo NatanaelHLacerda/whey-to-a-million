@@ -4,6 +4,7 @@ extends Node
 signal vendeu(potes: int)
 signal quebrou(numero: int)
 signal venceu
+signal ganhou_ponto
 signal aviso(texto: String)
 
 var saldo: float
@@ -14,6 +15,9 @@ var jogando: bool
 var compradas: Dictionary          # quantas unidades de cada tipo já foram compradas
 var metros_gratis: int
 var potes_vendidos: int
+var skills: Array[String] = []     # skills aprendidas, na ordem da escolha
+var pontos_ganhos: int
+var curvas: int                    # passagens por curva desde a última queda
 var _produzidos: Array[float] = [] # instantes dos últimos potes, para o potes/min
 
 
@@ -30,6 +34,9 @@ func reiniciar() -> void:
 	compradas = {}
 	metros_gratis = Dados.METROS_GRATIS
 	potes_vendidos = 0
+	skills.clear()
+	pontos_ganhos = 0
+	curvas = 0
 	_produzidos.clear()
 
 
@@ -45,6 +52,7 @@ func hora() -> float:
 
 func preco(tipo: String) -> float:
 	var base: float = Dados.RACAS[tipo].preco if Dados.RACAS.has(tipo) else Dados.PECAS[tipo].preco
+	base *= _desconto(tipo)
 	if tipo in Dados.POR_METRO:
 		return base
 	return roundf(base * pow(Dados.AUMENTO, compradas.get(tipo, 0)))
@@ -92,8 +100,80 @@ func vender(potes: int) -> void:
 	saldo += potes * Dados.PRECO_POTE - Dados.FRETE
 	potes_vendidos += potes
 	vendeu.emit(potes)
+	while pontos_ganhos < Dados.PONTOS_EM.size() and faturamento >= Dados.PONTOS_EM[pontos_ganhos]:
+		pontos_ganhos += 1
+		ganhou_ponto.emit()
 	for i in range(int(antes / Dados.QUEBRA_A_CADA) + 1, int(faturamento / Dados.QUEBRA_A_CADA) + 1):
 		quebrou.emit(i)
 	if antes < Dados.META and faturamento >= Dados.META:
 		tempo_final = tempo
 		venceu.emit()
+
+
+# ------------------------------------------------------------------ skills
+
+func pontos_livres() -> int:
+	return pontos_ganhos - skills.size()
+
+
+func tem(id: String) -> bool:
+	return id in skills
+
+
+## Só libera a próxima skill do ramo, de cima para baixo.
+func liberada(id: String) -> bool:
+	for ramo: Array in Dados.SKILLS.values():
+		for s: Dictionary in ramo:
+			if not tem(s.id):
+				if s.id == id:
+					return true
+				break
+	return false
+
+
+func aprender(id: String) -> bool:
+	if pontos_livres() <= 0 or not liberada(id):
+		return false
+	skills.append(id)
+	return true
+
+
+func leite() -> float:
+	return (Dados.SK_LEITE if tem("pasto") else 1.0) * (Dados.SK_LEITE if tem("rebanho") else 1.0)
+
+
+## Potes por minuto da peça, já com as skills.
+func ppm(tipo: String) -> float:
+	return Dados.PECAS[tipo].ppm * (Dados.SK_CAPACIDADE if tem("reguladas") else 1.0) * (Dados.SK_CAPACIDADE if tem("maxima") else 1.0)
+
+
+func litros_pote() -> float:
+	return Dados.SK_LITROS if tem("concentrado") else Dados.LITROS_POTE
+
+
+func salario() -> float:
+	return Dados.SK_SALARIO if tem("coleta") else Dados.SALARIO_50L
+
+
+func tempo_trava() -> float:
+	return Dados.TRAVA_S * (Dados.SK_TRAVA if tem("manutencao") else 1.0)
+
+
+func _desconto(tipo: String) -> float:
+	if Dados.RACAS.has(tipo):
+		return Dados.SK_VACAS if tem("negociador") else 1.0
+	if tipo == "cercado":
+		return Dados.SK_CERCADO if tem("obra") else 1.0
+	if tipo in Dados.POR_METRO:
+		return Dados.SK_TRANSPORTE if tem("transporte") else 1.0
+	return Dados.SK_EQUIPAMENTOS if tipo in Dados.EQUIPAMENTOS and tem("lote") else 1.0
+
+
+## Texto da loja com a capacidade atual.
+func nota(tipo: String) -> String:
+	if Dados.RACAS.has(tipo):
+		return Dados.RACAS[tipo].nota
+	var n: String = Dados.PECAS[tipo].nota
+	if tipo in Dados.EQUIPAMENTOS:
+		n = n.replace("%d potes/min" % Dados.PECAS[tipo].ppm, str(snappedf(ppm(tipo), 0.1)).trim_suffix(".0").replace(".", ",") + " potes/min")
+	return n

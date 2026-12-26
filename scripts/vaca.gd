@@ -39,7 +39,7 @@ func passo(dt: float) -> void:
 	elif cercado:
 		sem_racao += dt
 	if produzindo():
-		leite = minf(Dados.UBERE_L, leite + Dados.RACAS[raca].lps * dt)
+		leite = minf(Dados.UBERE_L, leite + Dados.RACAS[raca].lps * Partida.leite() * dt)
 
 
 ## Tira até 'litros' de leite e paga água + ração. Devolve quanto saiu.

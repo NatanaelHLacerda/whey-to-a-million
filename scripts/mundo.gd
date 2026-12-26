@@ -74,17 +74,54 @@ func _physics_process(dt: float) -> void:
 	ceu.atualizar(Partida.hora())
 
 
-## A esteira puxa o produto para o meio dela. Sem isto, ele cai nas curvas.
+## A esteira puxa o produto para o meio dela. Nas curvas, 1 em cada 20 escorrega e cai.
 func _centralizar_na_esteira() -> void:
 	for p in produtos:
 		var pos := p.global_position
-		if p.segurado or p.sleeping or pos.y < 0.65 or pos.y > 1.1:
+		if p.segurado or pos.y < 0.65:
+			p.giro_esteira = -1
+			p.queda = Vector3.ZERO
+			if p.segurado and p.caindo:      # recolhido pelo jogador: volta a valer
+				p.caindo = false
+				p.linear_damp = 0.0
+				p.angular_damp = 0.0
+			elif p.caindo and p.linear_damp == 0.0:      # no chão, para perto da esteira em vez de rolar
+				p.linear_damp = 2.0
+				p.angular_damp = 6.0
+			continue
+		if p.caindo or p.sleeping or pos.y > 1.1:
 			continue
 		var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z)))
-		if e and e.tipo == "esteira":
-			var lado := e.frente().cross(Vector3.UP)
-			var falta := (e.global_position - pos).dot(lado)
-			p.linear_velocity += lado * (clampf(falta * 5.0, -1.2, 1.2) - p.linear_velocity.dot(lado))
+		if not e or e.tipo != "esteira":
+			continue
+		if p.giro_esteira != e.giro:
+			if p.giro_esteira >= 0 and (p.giro_esteira + e.giro) % 2 == 1:
+				_passou_na_curva(p, e)
+			p.giro_esteira = e.giro
+		if p.queda != Vector3.ZERO:
+			if (pos - e.global_position).dot(p.queda) > -0.15:      # escorrega ao chegar no meio
+				p.linear_velocity = p.queda * 2.6 + Vector3(0, 2.2, 0)
+				p.caindo = true
+			else:
+				p.linear_velocity += p.queda * (1.3 - p.linear_velocity.dot(p.queda))
+			continue
+		var lado := e.frente().cross(Vector3.UP)
+		var falta := (e.global_position - pos).dot(lado)
+		p.linear_velocity += lado * (clampf(falta * 5.0, -1.2, 1.2) - p.linear_velocity.dot(lado))
+
+
+## Contagem igual para todos, sem sorteio. Cai para um lado livre; se não houver, a vez passa para o próximo.
+func _passou_na_curva(p: Produto, e: Peca) -> void:
+	Partida.curvas += 1
+	if Partida.tem("firme") or Partida.curvas < Dados.QUEDA_A_CADA:
+		return
+	var vinha := Vector3(0, 0, -1).rotated(Vector3.UP, -p.giro_esteira * PI / 2.0)
+	for d: Vector3 in [vinha, -e.frente()]:
+		var c := e.celula + Vector2i(roundi(d.x), roundi(d.z))
+		if not chao.has(c) and Rect2i(-50, -50, 100, 100).has_point(c):
+			p.queda = d
+			Partida.curvas = 0
+			return
 
 
 func _recolher_perdidos() -> void:
@@ -394,7 +431,7 @@ func _quebrar(numero: int) -> void:
 
 
 func quantas(tipo: String) -> int:
-	return pecas.reduce(func(n: int, p: Peca) -> int: return n + int(p.tipo == tipo and not p.quebrada), 0)
+	return pecas.reduce(func(n: int, p: Peca) -> int: return n + int(p.tipo == tipo and not p.parada()), 0)
 
 
 ## Etapa que mais limita a produção agora.
@@ -402,14 +439,14 @@ func gargalo() -> String:
 	var leite := 0.0
 	for v in vacas:
 		if v.produzindo():
-			leite += Dados.RACAS[v.raca].lps * 60.0 / Dados.LITROS_POTE
+			leite += Dados.RACAS[v.raca].lps * Partida.leite() * 60.0 / Partida.litros_pote()
 	if leite <= 0.0:
 		return "vacas"
 	if quantas("posto") == 0:
 		return "ordenha à mão"
-	var caps := {"leite": leite, "coleta": quantas("posto") * 10.0, "máquinas": quantas("maquina") * 10.0, "embaladoras": quantas("embaladora") * 15.0}
+	var caps := {"leite": leite, "coleta": quantas("posto") * Partida.ppm("posto"), "máquinas": quantas("maquina") * Partida.ppm("maquina"), "embaladoras": quantas("embaladora") * Partida.ppm("embaladora")}
 	if quantas("encaixotadora") > 0:
-		caps["encaixotadoras"] = quantas("encaixotadora") * 20.0
+		caps["encaixotadoras"] = quantas("encaixotadora") * Partida.ppm("encaixotadora")
 	var menor := "leite"
 	for k: String in caps:
 		if caps[k] < caps[menor]:

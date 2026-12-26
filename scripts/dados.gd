@@ -30,6 +30,23 @@ const QUEBRA_A_CADA := 50_000.0
 const VELOCIDADE := 5.0
 const ALCANCE_MAO := 5.0
 
+# Skills (ficha 01). Um ponto a cada faturamento da lista.
+const PONTOS_EM := [5e3, 2e4, 5e4, 1e5, 1.75e5, 2.75e5, 4e5, 5.5e5]
+const EQUIPAMENTOS := ["posto", "receptor", "maquina", "embaladora", "encaixotadora"]
+const SK_LEITE := 1.2            # Pasto melhor e Rebanho forte, uma sobre a outra
+const SK_CAPACIDADE := 1.25      # Máquinas reguladas e Produção máxima, uma sobre a outra
+const SK_VACAS := 0.75
+const SK_CERCADO := 0.6
+const SK_EQUIPAMENTOS := 0.7
+const SK_TRANSPORTE := 0.5
+const SK_SALARIO := 1.0          # salário por 50 L com a Coleta automática
+const SK_LITROS := 120.0         # litros por pote com o Whey concentrado
+const SK_TRAVA := 2.0            # Manutenção: aguenta o dobro do tempo
+
+# Falhas ligadas às skills Esteira firme e Manutenção
+const QUEDA_A_CADA := 20         # 1 em cada 20 produtos cai ao passar por uma curva
+const TRAVA_S := 60.0            # fila seguida na entrada até a encaixotadora travar
+
 # Terreno e relógio: 1 minuto real = 1 hora no jogo
 const LADO := 100
 const HORA_INICIAL := 6.0
@@ -58,6 +75,28 @@ const PECAS := {
 	"encaixotadora": {"nome": "Encaixotadora", "tam": Vector2i(2, 3), "preco": 3000.0, "ppm": 20.0, "nota": "20 potes/min"},
 	"esteira": {"nome": "Esteira", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, 1 m/s"},
 	"tubo": {"nome": "Tubo", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, passa no alto"},
+}
+
+## Em cada ramo, a ordem é de cima para baixo.
+const SKILLS := {
+	"FAZENDA": [
+		{"id": "pasto", "nome": "Pasto melhor", "nota": "+20% de leite"},
+		{"id": "negociador", "nome": "Bom negociador", "nota": "Vacas 25% mais baratas"},
+		{"id": "obra", "nome": "Obra barata", "nota": "Cercados 40% mais baratos"},
+		{"id": "rebanho", "nome": "Rebanho forte", "nota": "Mais 20% de leite"},
+	],
+	"FÁBRICA": [
+		{"id": "reguladas", "nome": "Máquinas reguladas", "nota": "+25% de capacidade"},
+		{"id": "lote", "nome": "Compra em lote", "nota": "Equipamentos 30% mais baratos"},
+		{"id": "transporte", "nome": "Transporte barato", "nota": "Esteira e tubo pela metade"},
+		{"id": "maxima", "nome": "Produção máxima", "nota": "Mais 25% de capacidade"},
+	],
+	"OPERAÇÃO": [
+		{"id": "coleta", "nome": "Coleta automática", "nota": "Salário cai de $ 5 para $ 1"},
+		{"id": "firme", "nome": "Esteira firme", "nota": "Nada cai nas curvas"},
+		{"id": "manutencao", "nome": "Manutenção", "nota": "Aguenta o dobro sem travar"},
+		{"id": "concentrado", "nome": "Whey concentrado", "nota": "Pote usa 120 L, e não 150 L"},
+	],
 }
 
 const POR_METRO := ["esteira", "tubo"]

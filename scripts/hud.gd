@@ -22,6 +22,11 @@ var _slots: Array[PanelContainer] = []
 var _balde: Label
 var _loja: Control
 var _botoes := {}
+var _skills: Control
+var _sk_botoes := {}
+var _sk_topo: Label
+var _sk_escolha := ""          # skill clicada uma vez, à espera da confirmação
+var _pontos: Label
 var _tela: Control
 var _t_titulo: Label
 var _t_texto: Label
@@ -35,15 +40,19 @@ func _ready() -> void:
 	add_child(_jogo)
 	_montar_jogo()
 	_montar_loja()
+	_montar_skills()
 	_montar_tela()
 	Partida.aviso.connect(avisar)
 	Partida.vendeu.connect(func(n: int) -> void: avisar("Venda: %d %s por %s" % [n, "pote" if n == 1 else "potes", Dados.dinheiro(n * Dados.PRECO_POTE)]))
+	Partida.ganhou_ponto.connect(func() -> void:
+		avisar("Você ganhou 1 ponto de skill! Aperte [K]")
+		_pintar_skills())
 	Partida.venceu.connect(_vitoria)
 	mostrar_tela("WHEY TO A MILLION", "Fature $ 1.000.000 no menor tempo.\n\n" + _comandos(), "Começar")
 
 
 func _comandos() -> String:
-	return "W A S D  andar        ESPAÇO  pular        1 2 3  ferramentas\nBotão esquerdo  segurar ou usar        Botão direito  fixar ou lançar\nRODA  aproximar        R  girar        E  interagir\nB  loja        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: carregue a vaca até o cercado, ordenhe com o balde [3],\ndespeje no receptor e leve os potes até o caminhão."
+	return "W A S D  andar        ESPAÇO  pular        1 2 3  ferramentas\nBotão esquerdo  segurar ou usar        Botão direito  fixar ou lançar\nRODA  aproximar        R  girar        E  interagir\nB  loja        K  skills        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: carregue a vaca até o cercado, ordenhe com o balde [3],\ndespeje no receptor e leve os potes até o caminhão."
 
 
 # ------------------------------------------------------------------ montagem
@@ -111,6 +120,7 @@ func _montar_jogo() -> void:
 	var d := _painel(_jogo, Control.PRESET_TOP_RIGHT, Vector2(-288, 18), Vector2(270, 0))
 	_prod = _linha(d, "PRODUÇÃO", 20)
 	_garg = _linha(d, "GARGALO", 16, Color("ffc46b"))
+	_pontos = _linha(d, "SKILLS [K]", 16)
 	# ferramentas
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
@@ -196,6 +206,71 @@ func _montar_loja() -> void:
 	_loja.visible = false
 
 
+func _montar_skills() -> void:
+	_skills = CenterContainer.new()
+	_skills.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_skills)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _fundo(Color(NAVY, 0.96), 12, 22))
+	_skills.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+	_rotulo(v, "SKILLS", 24)
+	_sk_topo = _rotulo(v, "", 16, Color("ffc46b"))
+	var g := HBoxContainer.new()
+	g.add_theme_constant_override("separation", 18)
+	v.add_child(g)
+	for ramo: String in Dados.SKILLS:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 8)
+		g.add_child(col)
+		_rotulo(col, ramo, 14, CLARO)
+		for s: Dictionary in Dados.SKILLS[ramo]:
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(300, 78)
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.add_theme_font_size_override("font_size", 16)
+			b.add_theme_stylebox_override("hover", _fundo(TEAL, 7, 10))
+			b.add_theme_stylebox_override("pressed", _fundo(TEAL.darkened(0.2), 7, 10))
+			b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+			b.pressed.connect(func() -> void: _clicar_skill(s.id))
+			col.add_child(b)
+			_sk_botoes[s.id] = [b, s]
+	_rotulo(v, "Em cada ramo, a ordem é de cima para baixo. A escolha não se desfaz.   [K] fecha", 13, CLARO)
+	_skills.visible = false
+
+
+## Primeiro clique escolhe, segundo confirma: a escolha não tem volta.
+func _clicar_skill(id: String) -> void:
+	if _sk_escolha != id:
+		_sk_escolha = id
+	elif Partida.aprender(id):
+		_sk_escolha = ""
+		avisar("Skill aprendida: " + _sk_botoes[id][1].nome)
+	_pintar_skills()
+
+
+func _pintar_skills() -> void:
+	var livres := Partida.pontos_livres()
+	var falta := "" if Partida.pontos_ganhos >= Dados.PONTOS_EM.size() else "      Próximo ponto ao faturar " + Dados.dinheiro(Dados.PONTOS_EM[Partida.pontos_ganhos])
+	_sk_topo.text = _texto_pontos(livres) + falta
+	for id: String in _sk_botoes:
+		var b: Button = _sk_botoes[id][0]
+		var s: Dictionary = _sk_botoes[id][1]
+		var tem := Partida.tem(id)
+		var pode := livres > 0 and Partida.liberada(id)
+		b.disabled = not pode
+		b.text = s.nome + ("   (aprendida)" if tem else "") + "\n" + ("Clique de novo para confirmar" if pode and _sk_escolha == id else s.nota)
+		b.add_theme_stylebox_override("normal", _fundo(Color("b9791a") if _sk_escolha == id else Color("24404e"), 7, 10))
+		b.add_theme_stylebox_override("disabled", _fundo(TEAL.darkened(0.25) if tem else Color("1c323d"), 7, 10))
+		b.add_theme_color_override("font_disabled_color", Color.WHITE if tem else Color("8ba3ad"))
+
+
+func _texto_pontos(n: int) -> String:
+	return "%d %s" % [n, "ponto livre" if n == 1 else "pontos livres"]
+
+
 func _montar_tela() -> void:
 	_tela = ColorRect.new()
 	(_tela as ColorRect).color = NAVY       # esconde o terreno durante a pausa
@@ -226,6 +301,7 @@ func mostrar_tela(titulo: String, texto: String, botao: String) -> void:
 	Partida.jogando = false
 	get_tree().paused = true
 	_loja.visible = false
+	_skills.visible = false
 	_t_titulo.text = titulo
 	_t_texto.text = texto
 	_t_botao.text = botao
@@ -247,10 +323,22 @@ func _vitoria() -> void:
 
 
 func abrir_loja(abrir: bool) -> void:
+	_abrir(_loja, abrir)
+
+
+func abrir_skills(abrir: bool) -> void:
+	_sk_escolha = ""
+	_pintar_skills()
+	_abrir(_skills, abrir)
+
+
+## A loja e as skills não param o relógio.
+func _abrir(painel: Control, abrir: bool) -> void:
 	if abrir:
 		mundo.jogador.largar()
 		mundo.jogador.cancelar()
-	_loja.visible = abrir
+	_loja.visible = abrir and painel == _loja
+	_skills.visible = abrir and painel == _skills
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if abrir else Input.MOUSE_MODE_CAPTURED
 
 
@@ -259,8 +347,10 @@ func _input(e: InputEvent) -> void:
 		return
 	if e.physical_keycode == KEY_B and not _tela.visible:
 		abrir_loja(not _loja.visible)
+	elif e.physical_keycode == KEY_K and not _tela.visible:
+		abrir_skills(not _skills.visible)
 	elif e.physical_keycode == KEY_ESCAPE:
-		if _loja.visible:
+		if _loja.visible or _skills.visible:
 			abrir_loja(false)
 		elif _tela.visible and Partida.tempo > 0.0:
 			continuar()
@@ -290,16 +380,19 @@ func _process(dt: float) -> void:
 	_hora.text = "%02d:%02d na fazenda" % [int(h), int(fmod(h, 1.0) * 60.0)]
 	_prod.text = "%d potes/min" % Partida.potes_por_minuto()
 	_garg.text = mundo.gargalo()
+	_pontos.text = _texto_pontos(Partida.pontos_livres())
+	_pontos.add_theme_color_override("font_color", Color("ffc46b") if Partida.pontos_livres() > 0 else Color.WHITE)
 	_balde.text = "3  Balde %d L" % roundi(mundo.jogador.balde)
 	for i in _slots.size():
 		_slots[i].add_theme_stylebox_override("panel", _estilo_slot(mundo.jogador.ferramenta == i + 1))
 	_dica.text = mundo.jogador.dica()
-	_dica.visible = _dica.text != "" and not _loja.visible
+	_dica.visible = _dica.text != "" and not _loja.visible and not _skills.visible
 	_aviso_t -= dt
 	_aviso.visible = _aviso_t > 0.0
 	if _loja.visible:
 		for id: String in _botoes:
 			var preco := Partida.preco(id)
+			_botoes[id][0].text = "%s  –  %s" % [(Dados.RACAS if Dados.RACAS.has(id) else Dados.PECAS)[id].nome, Partida.nota(id)]
 			_botoes[id][1].text = Dados.dinheiro(preco) + ("/m" if id in Dados.POR_METRO else "")
 			_botoes[id][0].disabled = not Partida.pode_pagar(preco) and not (id in Dados.POR_METRO and Partida.metros_gratis > 0)
 

@@ -23,9 +23,13 @@ var fontes: Array[Peca] = []   # de onde esta peça puxa
 var destinos: Array[Peca] = [] # para onde o posto manda o leite
 var quebrada := false
 var conserto := 0.0
+var travada := false           # só encaixotadora: recebeu mais potes do que aguenta
+var fila := 0.0                # há quantos segundos há potes esperando na entrada
+var presos: Array[Produto] = []   # potes que o jogador precisa retirar para religar
 var luz := Luz.ESPERA
 
 var _ativo := 0.0
+var _sem_fila := 0.0
 var _lampada: MeshInstance3D
 var _simbolo: Label3D
 var _entrada: Area3D
@@ -77,6 +81,8 @@ func nome() -> String:
 func descricao() -> String:
 	if quebrada:
 		return nome() + ": quebrada. Use a chave inglesa [2]"
+	if travada:
+		return nome() + (": travada. Retire %d %s da entrada" % [presos.size(), "pote vermelho" if presos.size() == 1 else "potes vermelhos"] if presos.size() > 0 else ": travada. Religue com a chave inglesa [2]")
 	match tipo:
 		"cercado":
 			return "%s: %s, ração para %d min" % [nome(), "vazio" if vacas.is_empty() else vacas[0].nome(), ceili(racao / 60.0)]
@@ -107,7 +113,9 @@ func vagas_para(raca: String) -> int:
 
 func passo(dt: float) -> void:
 	var fez := false
-	if not quebrada:
+	if travada:
+		_soltar_presos()
+	if not parada():
 		match tipo:
 			"cercado":
 				if not vacas.is_empty():
@@ -123,11 +131,11 @@ func passo(dt: float) -> void:
 	elif tipo == "cercado":
 		_racao_malha.scale.y = maxf(0.03, racao / Dados.COCHO_S)
 	if _lampada:
-		_mudar_luz(Luz.PARADA if quebrada else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
+		_mudar_luz(Luz.PARADA if parada() else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
 
 
 func _litros_por_s() -> float:
-	return Dados.PECAS[tipo].ppm * Dados.LITROS_POTE / 60.0
+	return Partida.ppm(tipo) * Partida.litros_pote() / 60.0
 
 
 func _passo_posto(dt: float) -> bool:
@@ -139,7 +147,7 @@ func _passo_posto(dt: float) -> bool:
 			if l > 0.0:
 				r.estoque += l
 				resta -= l
-				Partida.gastar(l / 50.0 * Dados.SALARIO_50L)
+				Partida.gastar(l / 50.0 * Partida.salario())
 				fez = true
 			if resta <= 0.0:
 				return fez
@@ -156,7 +164,7 @@ func _passo_maquina(dt: float) -> bool:
 		if l > 0.0:
 			r.estoque -= l
 			resta -= l
-			estoque += l / Dados.LITROS_POTE
+			estoque += l / Partida.litros_pote()
 			fez = true
 	return fez
 
@@ -168,7 +176,7 @@ func _passo_embaladora(dt: float) -> bool:
 			m.estoque = 0.0
 	if ciclo <= 0.0 and estoque >= 0.9999:
 		estoque -= 1.0
-		ciclo = 60.0 / Dados.PECAS[tipo].ppm
+		ciclo = 60.0 / Partida.ppm(tipo)
 	if ciclo <= 0.0:
 		return false
 	ciclo -= dt
@@ -181,16 +189,77 @@ func _passo_embaladora(dt: float) -> bool:
 func _passo_encaixotadora(dt: float) -> bool:
 	ciclo = maxf(0.0, ciclo - dt)
 	if ciclo <= 0.0 and estoque < Dados.POTES_CAIXA:
-		for c in _entrada.get_overlapping_bodies():
-			if c is Produto and not c.eh_caixa() and not c.segurado and not c.is_queued_for_deletion():
-				c.queue_free()
-				mundo.produtos.erase(c)
-				estoque += 1.0
-				ciclo = 60.0 / Dados.PECAS[tipo].ppm
-				break
+		var chegou := _na_entrada()
+		if not chegou.is_empty():
+			chegou[0].queue_free()
+			mundo.produtos.erase(chegou[0])
+			estoque += 1.0
+			ciclo = 60.0 / Partida.ppm(tipo)
 	if estoque >= Dados.POTES_CAIXA and ciclo <= 0.0 and mundo.soltar_produto(self, true):
 		estoque = 0.0
+	_contar_fila(dt)
 	return ciclo > 0.0
+
+
+func parada() -> bool:
+	return quebrada or travada
+
+
+## Potes com o centro em frente à boca. Quem ainda passa ao lado, ou está caindo, não conta.
+func _na_entrada() -> Array[Produto]:
+	var l: Array[Produto] = []
+	for c in _entrada.get_overlapping_bodies():
+		if c is Produto and not c.eh_caixa() and not c.segurado and not c.is_queued_for_deletion() and not c.caindo and c.queda == Vector3.ZERO and absf(to_local(c.global_position).x) < 0.95:
+			l.append(c)
+	return l
+
+
+## Trava quando a entrada fica com potes esperando por muito tempo seguido.
+func _contar_fila(dt: float) -> void:
+	var espera := _na_entrada()
+	if espera.is_empty():
+		_sem_fila += dt
+		if _sem_fila > 1.0:      # um pote saiu e o próximo ainda está chegando: a fila continua
+			fila = 0.0
+	else:
+		_sem_fila = 0.0
+	if fila > 0.0 or not espera.is_empty():
+		fila += dt
+	if fila >= Partida.tempo_trava() and not espera.is_empty():
+		travada = true
+		conserto = 0.0
+		presos = espera
+		for p in presos:
+			p.destacar(true)
+		Partida.aviso.emit("Encaixotadora travou! Retire os potes vermelhos e use a chave [2]")
+
+
+func _soltar_presos() -> void:
+	var ficam: Array[Produto] = []
+	for p in presos:
+		if is_instance_valid(p) and not p.is_queued_for_deletion():
+			if p.segurado or p.global_position.distance_to(_entrada.global_position) > 2.5:
+				p.destacar(false)
+			else:
+				ficam.append(p)
+	presos = ficam
+
+
+## A chave inglesa conserta a quebra ou religa a máquina travada.
+func usar_chave(dt: float) -> void:
+	if not quebrada and presos.size() > 0:
+		return
+	conserto += dt
+	if conserto < Dados.CONSERTO_S:
+		return
+	conserto = 0.0
+	if quebrada:
+		quebrada = false
+		Partida.aviso.emit(nome() + " consertada")
+	else:
+		travada = false
+		fila = 0.0
+		Partida.aviso.emit(nome() + " religada")
 
 
 # ------------------------------------------------------------------ aparência
@@ -226,7 +295,18 @@ func _montar() -> void:
 				Malhas.caixa(self, Vector3(0.07, 0.45, 0.07), Vector3(x, 0.22, 0), navy)
 			for s in [-0.18, 0.18]:   # seta mostrando o sentido
 				Malhas.caixa(self, Vector3(0.09, 0.012, 0.42), Vector3(s * 0.75, 0.604, 0), Color("ffc46b"), Vector3(0, 45.0 * signf(s), 0))
-			Malhas.colisao(self, Vector3(1, a, 1), Vector3(0, a / 2, 0))
+			# bordas chanfradas: sem isto, a caixa bate na quina da esteira seguinte e emperra
+			var forma := ConvexPolygonShape3D.new()
+			var pts := PackedVector3Array()
+			for x in [-1, 1]:
+				for z in [-1, 1]:
+					pts.append(Vector3(x * 0.5, 0, z * 0.5))
+					pts.append(Vector3(x * 0.5, a - 0.05, z * 0.5))
+					pts.append(Vector3(x * 0.35, a, z * 0.35))
+			forma.points = pts
+			var col := CollisionShape3D.new()
+			col.shape = forma
+			add_child(col)
 			physics_material_override = PhysicsMaterial.new()
 			physics_material_override.friction = 1.0
 			var cima := _area(Vector3(0.9, 0.3, 0.9), Vector3(0, 0.75, 0))

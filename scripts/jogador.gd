@@ -356,11 +356,8 @@ func _process(_dt: float) -> void:
 
 ## Botão esquerdo segurado com a chave ou o balde.
 func usar(dt: float) -> void:
-	if ferramenta == 2 and alvo is Peca and alvo.quebrada:
-		alvo.conserto += dt
-		if alvo.conserto >= Dados.CONSERTO_S:
-			alvo.quebrada = false
-			Partida.aviso.emit(alvo.nome() + " consertada")
+	if ferramenta == 2 and alvo is Peca and alvo.parada():
+		alvo.usar_chave(dt)
 	elif ferramenta == 3:
 		var v: Vaca = alvo if alvo is Vaca else null
 		if alvo is Peca and alvo.tipo == "cercado" and not alvo.vacas.is_empty():
@@ -423,7 +420,7 @@ func dica() -> String:
 	if alvo is Peca:
 		if ferramenta == 3 and alvo.tipo == "receptor" and balde > 0.0:
 			return "Segure o botão esquerdo para despejar o leite"
-		if ferramenta == 2 and alvo.quebrada:
+		if ferramenta == 2 and alvo.parada() and alvo.conserto > 0.0:
 			return "Consertando: %d%%" % int(alvo.conserto / Dados.CONSERTO_S * 100.0)
 		return alvo.descricao() + ("   •   [E] encher o cocho" if alvo.tipo == "cercado" else "")
 	return ""

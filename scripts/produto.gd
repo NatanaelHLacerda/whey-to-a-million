@@ -7,6 +7,11 @@ var segurado := false
 var da_mao := false      # último a mover foi o jogador; esteira apaga isto
 
 
+var giro_esteira := -1   # sentido da última esteira, para saber quando fez uma curva
+var queda := Vector3.ZERO   # para onde vai cair, se escorregar na curva
+var caindo := false      # escorregou: nem esteira nem máquina o pegam até o jogador recolher
+
+
 static func criar(eh_caixa: bool) -> Produto:
 	var p := Produto.new()
 	p.collision_layer = 4
@@ -40,3 +45,10 @@ func eh_caixa() -> bool:
 
 func nome() -> String:
 	return "Caixa com 20 potes" if eh_caixa() else "Pote de whey"
+
+
+## Pinta de vermelho o pote que está travando a máquina.
+func destacar(sim: bool) -> void:
+	for n in get_children():
+		if n is MeshInstance3D:
+			n.material_overlay = Malhas.material(Color(0.95, 0.15, 0.1, 0.6), 1.0, true) if sim else null
