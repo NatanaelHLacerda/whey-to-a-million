@@ -1,0 +1,78 @@
+class_name Dados
+## Todos os números do jogo ficam aqui (GDD v0.20).
+## Para mudar o balanceamento, altere só este arquivo.
+
+const META := 1_000_000.0
+const SALDO_INICIAL := 7000.0
+const METROS_GRATIS := 20
+
+# Produto e venda
+const PRECO_POTE := 130.0
+const LITROS_POTE := 150.0
+const POTES_CAIXA := 20
+const CAIXAS_CAMINHAO := 5
+const AVULSOS_CAMINHAO := 20
+const FRETE := 100.0
+const VOLTA_CAMINHAO := 30.0
+const SALARIO_50L := 5.0
+
+# Regras gerais
+const AUMENTO := 1.05            # cada unidade custa 5% a mais que a anterior
+const BALDE_L := 50.0
+const UBERE_L := 50.0            # leite que a vaca guarda para o balde
+const COCHO_S := 1200.0          # cocho cheio: 20 minutos reais
+const ALCANCE_POSTO := 5.0
+const LIMITE_SOLTOS := 200
+const PILHA := 20
+const QUEBRA_A_CADA := 50_000.0
+
+# Jogador
+const VELOCIDADE := 5.0
+const ALCANCE_MAO := 5.0
+
+# Terreno e relógio: 1 minuto real = 1 hora no jogo
+const LADO := 100
+const HORA_INICIAL := 6.0
+const SEGUNDOS_POR_HORA := 60.0
+
+# Escolhas do protótipo: o GDD não define estes valores
+const RECEPTOR_L := 600.0        # leite que cabe parado em um receptor
+const CONSERTO_S := 3.0          # tempo segurando a chave inglesa
+
+## racao: custo de água + ração a cada 50 L. extra_s: tempo que produz com o cocho vazio.
+const RACAS := {
+	"gir": {"nome": "Gir Leiteiro", "lps": 5.0, "preco": 800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("a65a35"), "nota": "A mais barata"},
+	"girolando": {"nome": "Girolando", "lps": 7.5, "preco": 1900.0, "racao": 1.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("3b2f2a"), "nota": "Come metade"},
+	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("c98d55"), "nota": "Cabem 2 por cercado"},
+	"pardo": {"nome": "Pardo-Suíço", "lps": 12.5, "preco": 4800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 600.0, "cor": Color("8d7a6b"), "nota": "10 min com cocho vazio"},
+	"holandesa": {"nome": "Holandesa", "lps": 15.0, "preco": 6200.0, "racao": 3.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("f2f2ee"), "nota": "A que dá mais leite"},
+}
+
+## tam: largura x profundidade em metros. ppm: potes por minuto.
+const PECAS := {
+	"cercado": {"nome": "Cercado", "tam": Vector2i(3, 3), "preco": 2300.0, "ppm": 0.0, "nota": "1 vaca"},
+	"posto": {"nome": "Posto de coleta", "tam": Vector2i(1, 2), "preco": 3000.0, "ppm": 10.0, "nota": "10 potes/min, alcance 5 m"},
+	"receptor": {"nome": "Receptor", "tam": Vector2i(2, 2), "preco": 3000.0, "ppm": 80.0, "nota": "80 potes/min, até 8 máquinas"},
+	"maquina": {"nome": "Máquina de whey", "tam": Vector2i(2, 3), "preco": 6500.0, "ppm": 10.0, "nota": "10 potes/min"},
+	"embaladora": {"nome": "Embaladora", "tam": Vector2i(2, 2), "preco": 4500.0, "ppm": 15.0, "nota": "15 potes/min"},
+	"encaixotadora": {"nome": "Encaixotadora", "tam": Vector2i(2, 3), "preco": 3000.0, "ppm": 20.0, "nota": "20 potes/min"},
+	"esteira": {"nome": "Esteira", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, 1 m/s"},
+	"tubo": {"nome": "Tubo", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, passa no alto"},
+}
+
+const POR_METRO := ["esteira", "tubo"]
+const QUEBRAM := ["posto", "maquina", "embaladora", "encaixotadora"]
+
+
+static func dinheiro(v: float) -> String:
+	var n := str(absi(roundi(v)))
+	var s := ""
+	while n.length() > 3:
+		s = "." + n.right(3) + s
+		n = n.left(-3)
+	return ("-" if roundi(v) < 0 else "") + "$ " + n + s
+
+
+static func relogio(seg: float) -> String:
+	var t := int(seg)
+	return "%d:%02d:%02d" % [t / 3600, t / 60 % 60, t % 60]

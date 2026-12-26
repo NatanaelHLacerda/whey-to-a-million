@@ -1,0 +1,9 @@
+#!/bin/sh
+# Roda os grupos de teste ao mesmo tempo. Uso: GODOT=/caminho/do/godot sh testes/rodar.sh
+cd "$(dirname "$0")/.." || exit 1
+G="${GODOT:-godot}"; T=$(mktemp -d); R=0; PS=""
+for g in economia manual linha terreno falhas; do
+  "$G" --headless --fixed-fps 60 --quit-after 40000 res://testes/teste.tscn -- $g > "$T/$g" 2>&1 & PS="$PS $!"
+done
+for p in $PS; do wait "$p" || R=1; done
+grep -hvE '^Godot Engine|^\s*$' "$T"/*; rm -rf "$T"; exit $R

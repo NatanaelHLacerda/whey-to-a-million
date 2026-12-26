@@ -1,1 +1,68 @@
-# whey-to-a-million
+# Whey to a Million
+
+Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao caminhão, e fature $ 1.000.000 no menor tempo.
+
+![Fábrica no protótipo](docs/imagens/fabrica.jpg)
+
+Este é o **protótipo 0.1**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais.
+
+## Como jogar
+
+1. Baixe o Godot 4.7.2: [Windows](https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip) ou [Mac](https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_macos.universal.zip). É grátis e não precisa instalar: extraia e abra.
+2. Neste repositório, clique em **Code → Download ZIP** e extraia a pasta.
+3. Abra o Godot, clique em **Importar** e escolha o arquivo `project.godot`.
+4. Aperte **F5**.
+
+## Primeiros passos no jogo
+
+1. Segure a vaca com o botão esquerdo e leve até o cercado.
+2. Aperte **3** e ordenhe com o balde. Despeje no receptor. São 3 baldes por pote.
+3. Aperte **1**, pegue o pote e solte sobre o caminhão.
+4. Aperte **E** no caminhão para vender.
+5. Aperte **B** para abrir a loja e crescer.
+
+| Comando | Função |
+|---|---|
+| W A S D, espaço | Andar e pular |
+| 1, 2, 3 | Manuseio, chave inglesa, balde |
+| Botão esquerdo | Segurar ou usar a ferramenta |
+| Botão direito | Fixar a peça ou lançar o produto. Esteira e tubo: arrastar |
+| Roda, R | Aproximar ou afastar; girar |
+| E | Despachar o caminhão, encher o cocho |
+| B, Shift | Loja; repetir a última compra |
+| Esc | Pausar |
+
+## O que já funciona
+
+- Ciclo completo: vaca, balde ou posto, receptor, máquina, embaladora, encaixotadora e caminhão
+- As 5 raças, os preços do GDD e o aumento de 5% por unidade
+- Construção livre em grade de 1 m; peças encostadas se ligam sozinhas; esteiras com física
+- Saldo negativo, frete, salário, ração, cocho e quebra a cada $ 50.000
+- Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
+- Cronômetro, meta e tela de vitória
+
+## O que ainda falta
+
+- Skills
+- Alimentador automático, esteira rápida e caminhão extra
+- Níveis 2 e 3 do manuseio
+- Troca de raça direto no cercado
+- Máquina que trava com excesso de produtos, e balde que derrama
+- Peças em alturas diferentes (hoje só o tubo passa no alto)
+- Pilha de 20 potes contando como 1 objeto
+- Salvamento, treino, ranking online, sons e modelos finais
+
+## Pastas
+
+| Pasta | Conteúdo |
+|---|---|
+| `scripts/` | Código do jogo. **Todos os preços e números ficam em `scripts/dados.gd`** |
+| `testes/` | Testes automáticos das regras |
+| `docs/` | Documento do jogo (GDD v0.20) |
+| `ferramentas/simulador/` | Simulador de balanceamento, em Python |
+
+Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`
+
+Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
+
+O GDD não define dois números que o protótipo usa: o receptor guarda até 600 L e um conserto leva 3 segundos.
