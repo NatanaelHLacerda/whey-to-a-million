@@ -1,0 +1,115 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Whey to a Million: ranking mundial e metricas. Apagar esta pilha apaga tudo.'
+Parameters:
+  Senha:
+    Type: String
+    NoEcho: true
+    MinLength: 10
+    MaxLength: 60
+    Description: Senha da pagina de metricas, com 10 letras ou mais. Use uma senha nova, so para isto.
+  Email:
+    Type: String
+    AllowedPattern: '[^@\s]+@[^@\s]+\.[^@\s]+'
+    Description: E-mail que recebe o aviso de gasto.
+  AvisoDeGasto:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    Description: Avisar quando o gasto do mes na conta passar deste valor, em dolares.
+Resources:
+  Tabela:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      TimeToLiveSpecification: {AttributeName: expira, Enabled: true}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+  Permissao:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}
+      Policies:
+        - PolicyName: so-esta-tabela
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchWriteItem']
+                Resource: !GetAtt Tabela.Arn
+              - Effect: Allow
+                Action: ['logs:CreateLogStream', 'logs:PutLogEvents']
+                Resource: !GetAtt Registros.Arn
+  Registros:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties: {RetentionInDays: 14}
+  Funcao:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 10
+      Role: !GetAtt Permissao.Arn
+      LoggingConfig: {LogGroup: !Ref Registros, LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: WARN}
+      Environment:
+        Variables: {TABELA: !Ref Tabela, SENHA: !Ref Senha}
+      Code:
+        ZipFile: |
+@@CODIGO@@
+  Porta:
+    Type: AWS::ApiGatewayV2::Api
+    Properties: {Name: whey-to-a-million, ProtocolType: HTTP}
+  Ligacao:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Porta
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Funcao.Arn
+      PayloadFormatVersion: '2.0'
+  Rota:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: {ApiId: !Ref Porta, RouteKey: $default, Target: !Sub 'integrations/${Ligacao}'}
+  Palco:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Porta
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings: {ThrottlingRateLimit: 20, ThrottlingBurstLimit: 60}
+  PodeChamar:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Funcao
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Porta}/*'
+  Gasto:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref AvisoDeGasto, Unit: USD}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref Email}]
+Outputs:
+  Servidor:
+    Description: Endereco do servidor. E este que o jogo usa.
+    Value: !GetAtt Porta.ApiEndpoint
+  Metricas:
+    Description: Pagina de metricas. Abra no celular e entre com a senha.
+    Value: !Sub '${Porta.ApiEndpoint}/painel'

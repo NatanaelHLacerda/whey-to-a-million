@@ -47,6 +47,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 - 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
 - Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
+- Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. Desligado até o servidor entrar no ar
 
 ## O que ainda falta
 
@@ -55,7 +56,8 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 - Balde que derrama
 - Peças em alturas diferentes (hoje só o tubo passa no alto)
 - Pilha de 20 potes contando como 1 objeto
-- Treino, ranking online, sons e modelos finais
+- Ligar o ranking mundial: falta pôr o servidor na AWS (`servidor/LEIA-ME.md`)
+- Treino, sons e modelos finais
 
 ## Pastas
 
@@ -64,11 +66,12 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | `scripts/` | Código do jogo. **Todos os preços e números ficam em `scripts/dados.gd`** |
 | `modelos/` | Modelos gratuitos, com autor e licença |
 | `testes/` | Testes automáticos das regras |
+| `servidor/` | Servidor do ranking e das métricas, e o passo a passo da AWS |
 | `docs/` | Documento do jogo (GDD v0.20) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
-Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`
+Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. O grupo do ranking sobe um servidor local e precisa de Python com `boto3` e `moto` (variável `PYTHON`)
 
 Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que deixa as partidas antigas fora do ranking.
 

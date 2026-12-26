@@ -55,6 +55,11 @@ const QUEDA_A_CADA := 20         # 1 em cada 20 produtos cai ao passar por uma c
 const SALVAR_A_CADA := 10.0        # segundos
 const TRAVA_S := 60.0            # fila seguida na entrada até a encaixotadora travar
 
+# Ranking mundial (ficha 05). Vazio = desligado: o jogo não usa a internet e não pergunta nada.
+const SERVIDOR := ""
+const SINAL_S := 60.0            # um sinal por minuto
+const SINAL_DE_NOVO_S := 20.0    # se o anterior não chegou
+
 # Terreno e relógio: 1 minuto real = 1 hora no jogo
 const LADO := 100
 const HORA_INICIAL := 6.0

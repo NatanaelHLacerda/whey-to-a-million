@@ -2,7 +2,8 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava, salvamento, reabrir, alimentador, rapida, caminhoes, brechas
+## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, trava, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, ranking
+## O grupo ranking sobe o servidor local: precisa de Python com boto3 e moto (variável PYTHON, se não for python3).
 
 var _falhas := 0
 var _total := 0
@@ -11,8 +12,12 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas}
+	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "ranking": _ranking}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
+	Rede.servidor = ""
+	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
+	Rede.pasta = "user://teste_%d_enviar" % OS.get_process_id()
+	Rede.carregar()
 	var pedidos := OS.get_cmdline_user_args()
 	for g: String in grupos:
 		if pedidos.is_empty() or g in pedidos:
@@ -1063,3 +1068,250 @@ func _brechas() -> void:
 		j.usar(1.0 / 60.0)
 	perto(j.balde, 50.0, 0.01, "segurando 2 segundos, o balde enche")
 	perto(antes - Partida.saldo, 2.0 * 49.58 / 50.0, 0.01, "a ração continua cobrada por litro")
+
+
+# ------------------------------------------------------------------ ranking mundial (ficha 05)
+
+var _pulo := 0.0
+
+## O relógio do servidor anda junto com o do teste, que é mais rápido que o de verdade.
+func _relogio() -> float:
+	return 1.8e9 + Engine.get_physics_frames() / 60.0 + _pulo
+
+
+## Anda a partida em saltos de 4 segundos, esperando cada sinal chegar.
+func _avancar(seg: float, por_s := 0.0) -> void:
+	var ate := Partida.tempo + seg
+	while Partida.tempo < ate:
+		var s := minf(4.0, ate - Partida.tempo)
+		Partida.tempo += s
+		_pulo += s
+		Partida.faturamento += roundf(por_s * s / 130.0) * 130.0
+		await get_tree().process_frame
+		while Rede._ocupado:
+			await get_tree().process_frame
+
+
+func _sinal_agora() -> void:
+	while Rede._ocupado:
+		await get_tree().process_frame
+	Rede._espera = 0.0
+	for i in 3:
+		await get_tree().process_frame
+	while Rede._ocupado:
+		await get_tree().process_frame
+
+
+func _tecla(k: Key) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.pressed = true
+	m.hud._input(e)
+
+
+func _ranking() -> void:
+	print("Ranking mundial")
+	# desligado: o jogo é o mesmo de antes
+	await novo_mundo()
+	ok(not m.hud._jogador.visible and not m.hud._t_dados.visible and not Rede._envia(), "sem servidor, o jogo não pergunta nada e não usa a internet")
+	_tecla(KEY_TAB)
+	ok(m.hud._ranking.visible and "não está ligado" in m.hud._ranking._estado.text, "TAB abre o ranking e avisa que ele está desligado")
+	var t := Partida.tempo
+	await passos(1)
+	perto(Partida.tempo - t, 1.0, 0.05, "com o ranking aberto, o relógio continua")
+	_tecla(KEY_TAB)
+	ok(not m.hud._ranking.visible, "TAB de novo fecha")
+
+	var livre := TCPServer.new()
+	livre.listen(0, "127.0.0.1")
+	var porta := livre.get_local_port()
+	livre.stop()
+	var py := OS.get_environment("PYTHON") if OS.has_environment("PYTHON") else "python3"
+	var pid := OS.create_process(py, [ProjectSettings.globalize_path("res://servidor/local.py"), str(porta)])
+	Rede.relogio = _relogio
+	Rede.limite = 0.0
+	Rede.servidor = "http://127.0.0.1:%d" % porta
+	var de_pe := false
+	for i in 200:
+		if not (await Rede.ranking()).is_empty():
+			de_pe = true
+			break
+		OS.delay_msec(100)
+	ok(de_pe, "servidor local de pé" + ("" if de_pe else ": falta Python com boto3 e moto? (variável PYTHON)"))
+	if de_pe:
+		await _ranking_com_servidor(porta)
+	OS.kill(pid)
+	Rede.servidor = ""
+	for f in DirAccess.get_files_at(Rede.pasta) if DirAccess.dir_exists_absolute(Rede.pasta) else PackedStringArray():
+		DirAccess.remove_absolute(Rede.pasta.path_join(f))
+	DirAccess.remove_absolute(Rede.pasta)
+	DirAccess.remove_absolute(Rede.arquivo)
+
+
+func _ranking_com_servidor(porta: int) -> void:
+	# primeira vez
+	m.free()
+	Salvo.apagar()
+	_abrir_jogo()
+	var tj: TelaJogador = m.hud._jogador
+	ok(tj.visible and not tj._aceito.button_pressed, "na primeira vez, o jogo pergunta; a caixa dos dados vem desmarcada")
+	_tecla(KEY_ESCAPE)
+	ok(tj.visible, "a pergunta não some sem resposta")
+	tj._nome.text = "a!"
+	await tj._confirmar()
+	ok(tj.visible and "3 a 16" in tj._erro.text, "nome inválido: explica o motivo")
+	tj._nome.text = "Zé do Whey"
+	tj._aceito.button_pressed = true
+	await tj._confirmar()
+	ok(not tj.visible and Rede.nome == "Zé do Whey" and Rede.metrica, "nome aceito")
+	Rede.carregar()
+	ok(Rede.nome == "Zé do Whey" and Rede.respondeu and Rede.chave.length() == 64, "nome e chave ficam no computador, fora da partida")
+
+	# partida inteira: 2h20, com skills e uma fábrica de verdade
+	await _fabrica()
+	ok(not m.hud._jogador.visible, "na segunda vez, não pergunta mais")
+	_aprender([])
+	var ordem := ["pasto", "reguladas", "coleta", "lote"]
+	for i in 4:
+		await _avancar(1500, 6.0)
+		if Partida.pontos_livres() == 0:
+			Partida.pontos_ganhos += 1
+		Partida.aprender(ordem[i])
+	ok(Partida.fora == "", "um sinal por minuto, e a partida vale")
+	await _avancar(8400 - Partida.tempo, (999_000.0 - Partida.faturamento) / (8400 - Partida.tempo))
+	Partida.faturamento = 999_960.0
+	var fabrica: Array = m.planta()
+	Partida.vender(1)
+	var final := Partida.tempo_final
+	ok(m.hud._tela.visible and "Enviando" in m.hud._t_texto.text, "ao bater a meta, avisa que está enviando")
+	while Rede._enviando or "Enviando" in Rede.resultado:
+		await get_tree().process_frame
+	ok("1º lugar no mundo" in m.hud._t_texto.text, "e mostra o lugar no mundo")
+	var r := await Rede.ranking()
+	perto(r.lista[0].tempo / 1000.0, final, 0.001, "o tempo no ranking é o do cronômetro")
+	var reg := await Rede.registro(r.lista[0].reg)
+	ok(reg.skills == ordem, "skills na ordem em que foram escolhidas")
+	ok(reg.planta.map(func(n: float) -> int: return int(n)) == fabrica and fabrica.size() == m.pecas.size() * 4, "a planta é igual à fábrica (%d peças)" % m.pecas.size())
+	var v: Dictionary = (await Rede._pedir("/painel/dados", {"senha": "senha-de-teste"})).dados.versoes[0].soma
+	ok(v.comecou >= 1 and v.terminou == 1 and v.s_lote == 1 and v.keys().any(func(k: String) -> bool: return k in ["f0", "f1", "f2"]), "as métricas chegam à página do dono do jogo")
+
+	# a tela
+	m.hud.continuar()
+	_tecla(KEY_TAB)
+	for i in 600:
+		await get_tree().process_frame
+		if not m.hud._ranking._planta._pecas.is_empty():
+			break
+	var tr: TelaRanking = m.hud._ranking
+	ok(tr._lista.get_child_count() == 1 and tr._planta._pecas.size() == m.pecas.size() and "Pasto melhor  >  Máquinas reguladas" in tr._skills.text, "TAB mostra a lista, a planta e as skills")
+	ok(Dados.relogio(final) in tr._meu.text, "e o seu melhor tempo")
+	_tecla(KEY_ESCAPE)
+	ok(not tr.visible, "ESC fecha o ranking")
+
+	# nova partida não apaga o ranking; arquivo alterado e volta no tempo
+	await novo_mundo()
+	ok((await Rede.ranking()).lista.size() == 1, "nova partida não apaga o tempo")
+	await _avancar(600)
+	m.salvar()
+	var antigo := FileAccess.get_file_as_bytes(Salvo.arquivo)
+	await passos(9)
+	await _sinal_agora()
+	_reabrir(false)
+	m.hud.continuar()
+	await _sinal_agora()
+	ok(Partida.fora == "" and Rede.resultado == "", "queda de luz: volta 9 segundos e continua valendo")
+	await _avancar(120)
+	await _sinal_agora()
+	var numero := Partida.numero
+	_reabrir()
+	ok(Partida.numero == numero, "fechar e abrir mantém a mesma partida")
+	m.free()
+	var d: Dictionary = bytes_to_var(antigo.slice(32))
+	d.partida.faturamento = 999_000.0
+	var h := HashingContext.new()
+	h.start(HashingContext.HASH_SHA256)
+	h.update(var_to_bytes(d))
+	for fim: String in ["", ".copia"]:
+		var f := FileAccess.open(Salvo.arquivo + fim, FileAccess.WRITE)
+		f.store_buffer(h.finish() if fim == "" else antigo.slice(0, 32))
+		f.store_buffer(var_to_bytes(d))
+		f.close()
+	_abrir_jogo()
+	ok(Partida.faturamento == 0.0 and Partida.tempo == 0.0, "arquivo alterado por fora não abre")
+	m.free()
+	Salvo.apagar()
+	var f2 := FileAccess.open(Salvo.arquivo, FileAccess.WRITE)
+	f2.store_buffer(antigo)
+	f2.close()
+	var avisos: Array[String] = []
+	var ouvir := func(x: String) -> void: avisos.append(x)
+	Partida.aviso.connect(ouvir)
+	_abrir_jogo()
+	m.hud.continuar()
+	await _sinal_agora()
+	ok(Partida.fora == "voltou" and avisos.any(func(x: String) -> bool: return "voltou no tempo" in x), "arquivo antigo copiado de volta: abre, avisa e sai do ranking")
+	var t := Partida.tempo
+	await passos(1)
+	ok(Partida.tempo > t, "e a partida continua")
+	_reabrir()
+	ok(Partida.fora == "voltou" and "fora do ranking" in m.hud._t_texto.text, "a marca fica salva")
+
+	# internet que cai
+	await novo_mundo()
+	await _avancar(3000, 30.0)
+	await _avancar(2000, 120.0)
+	await _avancar(2000, 300.0)
+	Rede.servidor = "http://127.0.0.1:1"
+	avisos.clear()
+	await _avancar(300, 60.0)
+	ok(avisos.filter(func(x: String) -> bool: return "Sem internet" in x).size() == 1 and Partida.fora == "", "sem internet: avisa uma vez e a partida segue")
+	Partida.faturamento = 999_960.0
+	Partida.vender(1)
+	for i in 30:
+		await get_tree().process_frame
+	while Rede._enviando:
+		await get_tree().process_frame
+	ok("guardado" in m.hud._t_texto.text and DirAccess.get_files_at(Rede.pasta).size() == 1, "bater a meta sem internet guarda o tempo")
+	var caminho: String = Rede.pasta.path_join(DirAccess.get_files_at(Rede.pasta)[0])
+	var melhor := Partida.tempo_final
+	await novo_mundo()
+	Rede.servidor = "http://127.0.0.1:%d" % porta
+	_pulo += 3600.0
+	Rede._espera_envio = 0.0
+	for i in 5:
+		await get_tree().process_frame
+	while Rede._enviando:
+		await get_tree().process_frame
+	r = await Rede.ranking()
+	ok(not FileAccess.file_exists(caminho) and r.lista.size() == 1 and absf(r.lista[0].tempo / 1000.0 - melhor) < 0.001, "a internet volta e o tempo é enviado, mesmo com outra partida aberta")
+	DirAccess.make_dir_recursive_absolute(Rede.pasta)
+	var falso := FileAccess.open(Rede.pasta.path_join("x"), FileAccess.WRITE)
+	falso.store_buffer(var_to_bytes({"chave": Rede.chave, "tempo": 1}))
+	falso.close()
+	await Rede._enviar_guardados()
+	ok(DirAccess.get_files_at(Rede.pasta).is_empty(), "um tempo guardado e alterado por fora é jogado fora")
+
+	# servidor que aceita a ligação e nunca responde
+	var mudo := TCPServer.new()
+	mudo.listen(0, "127.0.0.1")
+	Rede.servidor = "http://127.0.0.1:%d" % mudo.get_local_port()
+	Rede._espera = 0.0
+	var pior := 0
+	t = Partida.tempo
+	for i in 600:
+		var a := Time.get_ticks_usec()
+		await get_tree().process_frame
+		pior = maxi(pior, Time.get_ticks_usec() - a)
+	ok(Rede._ocupado and Partida.tempo - t > 9.0 and pior < 60_000, "servidor mudo não segura o jogo (pior imagem: %d ms)" % (pior / 1000))
+	mudo.stop()
+	while Rede._ocupado:
+		await get_tree().process_frame
+	Rede.servidor = "http://127.0.0.1:%d" % porta
+
+	# quem não quer
+	ok(await Rede.apagar_dados() == "" and Rede.nome == "" and (await Rede.ranking()).lista.is_empty(), "apagar meus dados tira tudo do ranking")
+	Rede.sem_ranking(false)
+	await novo_mundo()
+	await _avancar(200)
+	ok(not Rede._envia() and Rede._salto == false and Rede._espera <= 0.0, "sem nome e sem aceitar os dados, nada é enviado")
+	Partida.aviso.disconnect(ouvir)

@@ -1,0 +1,244 @@
+"""Testes do servidor. Uso: pip install "moto>=5" boto3; python3 testar.py
+Com AWS_ENDPOINT_URL_DYNAMODB, usa um DynamoDB local em vez do simulado."""
+import json
+import os
+import re
+import secrets
+import threading
+
+import local  # noqa: F401  (prepara o banco)
+import funcao as f
+import montar
+import tabela
+
+T = [1_800_000_000.0]
+f.agora = lambda: T[0]
+certos = erros = 0
+
+
+def ok(c, nome):
+    global certos, erros
+    certos, erros = certos + bool(c), erros + (not c)
+    print("  ok     " if c else "  FALHOU ", nome, sep="")
+
+
+def pedir(caminho, corpo=None, metodo="POST", ip="1.1.1.1", **q):
+    r = f.handler({"requestContext": {"http": {"method": metodo, "sourceIp": ip}}, "rawPath": caminho, "queryStringParameters": q or None, "body": json.dumps(corpo) if corpo is not None else None})
+    return r["statusCode"], json.loads(r["body"]) if "json" in r["headers"]["content-type"] else r["body"]
+
+
+PLANTA = [0, -1, 10, 0, 3, 0, 4, 0, 4, 0, 1, 0, 5, 0, -1, 0, 7, 0, -2, 1]
+SK = ["pasto", "reguladas", "coleta", "lote", "negociador", "transporte", "obra", "maxima"]
+
+
+class Jogo:
+    """Um jogador que fatura no ritmo de uma partida simulada e manda um sinal por minuto."""
+
+    def __init__(s, minutos=150, chave=None, metrica=None):
+        s.chave, s.partida, s.dura = chave or secrets.token_hex(32), secrets.token_hex(16), minutos * 60.0
+        s.t, s.metrica, s.pausado, s.versao, s.r = 0.0, metrica, 0, "0.2.0", None
+
+    def fat(s):
+        return min(1e6, 1e6 * (s.t / s.dura) ** 3) // 130 * 130 + (130 if s.t >= s.dura else 0)
+
+    def corpo(s, **k):
+        d = dict(chave=s.chave, partida=s.partida, versao=s.versao, tempo=round(s.t * 1000), fat=s.fat(), pausado=round(s.pausado * 1000), salto=False)
+        if s.metrica is not None:
+            d["metrica"] = {"gargalo": "leite", "fps": 58.5, "produtos": 120, "skills": SK[:sum(s.fat() >= p for p in f.PONTOS_EM)], **s.metrica}
+        return {**d, **k}
+
+    def sinal(s, **k):
+        c, s.r = pedir("/sinal", s.corpo(**k))
+        s.pausado = 0
+        return s.r
+
+    def andar(s, seg, real=None):
+        s.t += seg
+        T[0] += seg if real is None else real
+
+    def ate(s, seg):
+        while s.t < seg:
+            s.andar(min(60, seg - s.t))
+            s.sinal()
+        return s
+
+    def fim(s, **k):
+        c, s.r = pedir("/fim", s.corpo(skills=SK, planta=PLANTA, **k))
+        return c, s.r
+
+    def nome(s, n):
+        return pedir("/nome", {"chave": s.chave, "nome": n})
+
+    def inteira(s):
+        s.sinal()
+        s.ate(s.dura - 1)
+        s.andar(1)
+        return s.fim()
+
+
+def limpar():
+    tabela.criar()
+
+
+def ranking():
+    print("Ranking")
+    limpar()
+    a, b, c = Jogo(150), Jogo(130), Jogo(150)
+    ok([x.nome(n)[0] for x, n in ((a, "Ana"), (b, "João-Zé"), (c, "Caio"))] == [200] * 3, "três jogadores escolhem nome")
+    ok(a.inteira() == (200, {"vale": True, "melhor": True, "tempo": 9_000_000, "posicao": 1}), "partida de 2h30 entra em 1º")
+    ok(b.inteira()[1]["posicao"] == 1 and c.inteira()[1]["posicao"] == 3, "2h10 passa à frente; no empate, fica atrás de quem fez primeiro")
+    l = pedir("/ranking", metodo="GET", versao="0.2.0", jogador=f.quem({"chave": a.chave}))[1]
+    ok([i["nome"] for i in l["lista"]] == ["João-Zé", "Ana", "Caio"] and l["meu"]["tempo"] == 9_000_000, "a lista vem em ordem, com o meu melhor tempo")
+    r = pedir("/registro", metodo="GET", reg=l["lista"][1]["reg"])[1]
+    ok(r == {"skills": SK, "planta": PLANTA}, "o registro traz as skills em ordem e a planta igual")
+    ok(a.fim()[1]["posicao"] == 2 and len(pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"]) == 3, "enviar de novo a mesma partida não duplica")
+    a2 = Jogo(120, a.chave)
+    ok(a2.inteira()[1]["posicao"] == 1, "um tempo melhor substitui o anterior")
+    a3 = Jogo(160, a.chave)
+    x = a3.inteira()[1]
+    ok(x["vale"] and not x["melhor"] and x["tempo"] == 7_200_000, "um tempo pior não muda nada")
+    l = pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"]
+    ok([i["nome"] for i in l] == ["Ana", "João-Zé", "Caio"] and pedir("/registro", metodo="GET", reg=r and f"{f.quem({'chave': a.chave})}.{a.partida}")[0] == 404, "só o melhor de cada jogador fica guardado")
+    d = Jogo(140)
+    d.versao = "0.3.0"
+    d.nome("Duda")
+    ok(d.inteira()[1]["posicao"] == 1 and len(pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"]) == 3, "cada versão tem a sua lista")
+    e = Jogo(140)
+    ok(e.inteira()[1] == {"vale": False, "motivo": "nome"}, "sem nome, o tempo espera")
+    e.nome("Eva")
+    ok(e.fim()[1]["posicao"] == 3, "ao escolher o nome, o tempo entra")
+
+
+def falsos():
+    print("Tempo falso")
+    limpar()
+    j = Jogo().ate(3600)
+    j.t -= 9
+    ok(j.sinal(salto=True)["vale"], "queda de luz (9 s atrás) continua valendo")
+    j.andar(60)
+    j.t -= 95
+    ok(j.sinal(salto=True) == {"vale": False, "motivo": "voltou"}, "arquivo antigo copiado de volta sai do ranking")
+    j.ate(j.dura - 1)
+    j.andar(1)
+    ok(j.fim()[1] == {"vale": False, "motivo": "voltou"}, "e não volta a valer no fim")
+    j = Jogo()
+    j.sinal()
+    j.andar(540)
+    ok(j.sinal()["vale"], "9 minutos sem internet continuam valendo")
+    j.andar(60)
+    j.sinal()
+    j.andar(180)
+    ok(j.sinal()["motivo"] == "internet", "mais de 10 minutos somados, não")
+    j = Jogo()
+    j.t = 700
+    ok(j.sinal()["motivo"] == "internet", "partida que só aparece depois de 10 minutos não vale")
+    j = Jogo().ate(3600)
+    for _ in range(60):
+        j.andar(30, 60)
+        j.sinal()
+    ok(j.r["motivo"] == "relogio", "jogo em câmera lenta não vale")
+    j = Jogo().ate(3600)
+    j.andar(0, 7200)
+    j.pausado = 7200
+    ok(j.sinal()["vale"], "duas horas em pausa não contam contra")
+    j.andar(0, 86400)
+    ok(j.sinal(salto=True)["vale"], "fechar o jogo e voltar no dia seguinte também não")
+    j.andar(300, 10)
+    ok(j.sinal()["motivo"] == "relogio", "tempo que anda mais que o relógio não vale")
+    j = Jogo().ate(1200)
+    j.andar(60)
+    ok(j.sinal(fat=300_000)["motivo"] == "faturamento", "$ 300 mil em 21 minutos é impossível")
+    ok(Jogo(100).inteira()[1]["motivo"] == "nome", "uma partida de 1h40, melhor que qualquer uma simulada, não é acusada")
+    j = Jogo().ate(600)
+    j.versao = "0.2.1"
+    j.andar(60)
+    ok(j.sinal()["motivo"] == "versao", "trocar de versão no meio não vale")
+    j = Jogo().ate(600)
+    ok(j.fim()[0] == 400, "terminar sem bater a meta é recusado")
+    b = Jogo().corpo(skills=SK, planta=PLANTA)
+    ruins = [{"chave": "x"}, {"partida": "../a"}, {"versao": "1"}, {"tempo": -1}, {"tempo": True}, {"fat": "1"}]
+    ok(all(pedir("/sinal", {**b, **r})[0] == 400 for r in ruins), "campos inválidos são recusados")
+    ruins = [{"skills": ["obra"]}, {"skills": SK + ["firme"]}, {"skills": ["pasto", "pasto"]}, {"skills": "pasto"}, {"skills": [{}]}, {"planta": []}, {"planta": [99, 0, 0, 0]}, {"planta": [0, 50, 0, 0]}, {"planta": [0, 0, 0]}, {"planta": [True, 0, 0, 0]}]
+    ok(all(pedir("/fim", {**b, "fat": 1_000_090, **r})[0] == 400 for r in ruins), "skills fora de ordem e planta impossível são recusadas")
+    ok(f.handler({"requestContext": {"http": {"method": "POST"}}, "rawPath": "/sinal", "body": "[1"})["statusCode"] == 400 and pedir("/outro", {})[0] == 404, "pedido estragado não derruba o servidor")
+
+
+def nomes():
+    print("Nome e dados do jogador")
+    limpar()
+    a, b = Jogo(), Jogo(140)
+    ok(a.nome("  Zé   da Vaca ")[1] == {"nome": "Zé da Vaca"}, "o nome aceita acento e espaço")
+    ok(a.nome("Zé da Vaca")[0] == 200 and b.nome("ze-da vaca")[0] == 409, "o mesmo nome só para o dono")
+    ok(all(b.nome(n)[0] == 400 for n in ("ab", "x" * 17, "<b>oi</b>", "...", 5, "a\nbcd!")), "nomes inválidos são recusados")
+    b.nome("Bia")
+    b.inteira()
+    ok(b.nome("Beatriz")[0] == 200 and pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"][0]["nome"] == "Beatriz", "trocar o nome muda a lista")
+    ok(a.nome("Bia")[0] == 200, "o nome antigo fica livre")
+    ok(pedir("/apagar", {"chave": b.chave})[1]["apagados"] == 3, "o jogador apaga os próprios dados")
+    sobra = [i for i in f.tabela.scan()["Items"] if f.quem({"chave": b.chave}) in json.dumps(i, default=str)]
+    ok(not sobra and pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"] == [], "e não sobra nada dele no banco")
+    ok(b.chave not in json.dumps(f.tabela.scan()["Items"], default=str), "a chave do jogador nunca é guardada")
+
+
+def metricas():
+    print("Métricas")
+    limpar()
+    Jogo(150).inteira()
+    ok(pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["versoes"] == [], "quem recusou não entra em nenhuma soma")
+    a = Jogo(150, metrica={})
+    a.nome("Ana")
+    a.inteira()
+    Jogo(150, metrica={"gargalo": "máquinas", "fps": 41, "produtos": 350}).ate(3000)
+    Jogo(150, metrica={"gargalo": "<script>", "fps": "x", "skills": ["obra"]}).ate(120)
+    v = pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["versoes"][0]
+    s = v["soma"]
+    ok((s["comecou"], s["terminou"], s["t_final"]) == (3, 1, 9000), "começadas, terminadas e tempo")
+    ok(s["p0_n"] == 2 and s["p7_n"] == 1 and s["p0_t"] == 2 * 1560, "faturamento de cada ponto e quanto levou")
+    ok((s["s_pasto"], s["s_maxima"], s["g_leite"], s["g_máquinas"], s["f2"], s["c1"]) == (2, 1, 152, 50, 152, 50), "skills, gargalo e velocidade")
+    ok(not any("script" in k for k in s) and v["ranking"][0]["nome"] == "Ana", "texto inventado é ignorado")
+    ident = [i for i in f.tabela.scan()["Items"] if i["pk"].startswith("MET#")]
+    ok(not re.search(r"[0-9a-f]{24}", json.dumps(ident, default=str)), "as somas não apontam para nenhum jogador")
+    ok(pedir("/painel", metodo="GET")[1].startswith("<!doctype html>"), "a página abre")
+    reg = v["ranking"][0]["reg"]
+    ok(pedir("/painel/remover", {"senha": "errada", "versao": "0.2.0", "reg": reg})[0] == 403, "sem a senha, ninguém remove")
+    pedir("/painel/remover", {"senha": "senha-de-teste", "versao": "0.2.0", "reg": reg, "so_nome": True})
+    n = pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"][0]["nome"]
+    ok(n.startswith("Fazendeiro ") and Jogo().nome("Ana")[0] == 409, "trocar nome ofensivo por um neutro, e ninguém mais o usa")
+    ok(pedir("/painel/remover", {"senha": "senha-de-teste", "versao": "0.2.0", "reg": reg})[1] == {"removido": True} and pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"] == [], "remover um tempo")
+    ok(a.fim()[1]["motivo"] == "removido", "e ele não volta se o jogo enviar de novo")
+    for _ in range(10):
+        pedir("/painel/dados", {"senha": "chute"}, ip="6.6.6.6")
+    ok(pedir("/painel/dados", {"senha": "senha-de-teste"}, ip="6.6.6.6")[0] == 429 and pedir("/painel/dados", {"senha": "senha-de-teste"})[0] == 200, "10 senhas erradas bloqueiam só aquele endereço")
+    T[0] += 601
+    ok(pedir("/painel/dados", {"senha": "senha-de-teste"}, ip="6.6.6.6")[0] == 200, "depois de 10 minutos, libera")
+
+
+def juntos():
+    print("Ao mesmo tempo")
+    limpar()
+    j = Jogo(150, metrica={})
+    r = []
+    ts = [threading.Thread(target=lambda: r.append(pedir("/sinal", j.corpo())[0])) for _ in range(8)]
+    [t.start() for t in ts], [t.join() for t in ts]
+    ok(set(r) <= {200, 503} and pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["versoes"][0]["soma"]["comecou"] == 1, "8 sinais repetidos ao mesmo tempo contam uma partida")
+    js, r = [Jogo() for _ in range(8)], []
+    ts = [threading.Thread(target=lambda x=x: r.append(x.nome("Disputado")[0])) for x in js]
+    [t.start() for t in ts], [t.join() for t in ts]
+    ok(sorted(r) == [200] + [409] * 7, "8 pessoas pedindo o mesmo nome: só uma leva")
+
+
+def iguais_ao_jogo():
+    print("Mesmos números do jogo")
+    g = open("../scripts/dados.gd", encoding="utf-8").read()
+    ok([float(x) for x in re.search(r"PONTOS_EM := \[(.*?)\]", g)[1].split(",")] == f.PONTOS_EM and f"PRECO_POTE := {f.POTE}.0" in g and f"SALDO_INICIAL := {f.CAPITAL}.0" in g, "meta, pote, saldo e pontos")
+    ok(re.findall(r'\{"id": "(\w+)"', g) == f.SKILLS, "skills")
+    ok(re.findall(r'^\t"(\w+)": \{"nome": "[^"]+", "tam"', g, re.M) == f.PECAS, "peças")
+    m = re.search(r"^func gargalo.*?(?=^func|\Z)", open("../scripts/mundo.gd", encoding="utf-8").read(), re.S | re.M)[0]
+    ok(all(f'"{x}"' in m for x in f.GARGALOS), "gargalos")
+    ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
+
+
+for t in (ranking, falsos, nomes, metricas, juntos, iguais_ao_jogo):
+    t()
+print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
+raise SystemExit(bool(erros))

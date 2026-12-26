@@ -1,0 +1,272 @@
+extends Node
+## Ranking mundial e métricas (ficha 05). Conversa com o servidor sem nunca segurar o jogo:
+## sem internet, ou com o servidor fora do ar, a partida segue igual.
+
+signal mudou          # nome, lista ou resultado do envio
+
+const MOTIVOS := {
+	"voltou": "a partida voltou no tempo",
+	"internet": "ficou mais de 10 minutos sem internet",
+	"relogio": "o tempo da partida não bate com o relógio do servidor",
+	"versao": "o jogo foi atualizado no meio dela",
+	"faturamento": "o faturamento não bate com a fábrica",
+	"removido": "o tempo foi removido do ranking",
+}
+
+var servidor := Dados.SERVIDOR
+var arquivo := "user://jogador.cfg"      # fica fora da partida salva: vale para todas
+var pasta := "user://enviar"             # partidas terminadas que ainda não chegaram ao servidor
+var chave: String                        # só quem tem esta chave usa o nome
+var nome: String
+var metrica: bool                        # aceitou enviar dados de jogo
+var respondeu: bool                      # já escolheu entre jogar com ou sem ranking
+var resultado := ""                      # o que aconteceu com o último tempo enviado
+var relogio := Time.get_unix_time_from_system      # os testes trocam
+var limite := 10.0                       # segundos à espera de uma resposta
+var mundo: Node3D
+
+var _antes := 0.0
+var _espera := 0.0         # até o próximo sinal
+var _espera_envio := 0.0
+var _pausado := 0.0        # tempo parado desde o último sinal que chegou
+var _salto := true         # o jogo acabou de abrir
+var _ocupado := false
+var _enviando := false
+var _caiu := false
+var _quadros := 0
+var _quadros_s := 0.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Partida.venceu.connect(_venceu)
+	carregar()
+
+
+func ligada() -> bool:
+	return servidor != ""
+
+
+# ------------------------------------------------------------------ jogador
+
+func carregar() -> void:
+	var c := ConfigFile.new()
+	c.load(arquivo)
+	chave = c.get_value("jogador", "chave", "")
+	nome = c.get_value("jogador", "nome", "")
+	metrica = c.get_value("jogador", "metrica", false)
+	respondeu = c.get_value("jogador", "respondeu", false)
+	if chave.length() != 64:
+		chave = Crypto.new().generate_random_bytes(32).hex_encode()
+
+
+func gravar() -> void:
+	var c := ConfigFile.new()
+	for k: String in ["chave", "nome", "metrica", "respondeu"]:
+		c.set_value("jogador", k, get(k))
+	c.save(arquivo)
+	mudou.emit()
+
+
+## O número público do jogador, que o servidor também calcula a partir da chave.
+func jogador() -> String:
+	return chave.sha256_text().left(24)
+
+
+## Texto do erro, ou vazio se deu certo.
+func escolher(novo_nome: String, aceita: bool) -> String:
+	if novo_nome != nome:
+		var r := await _pedir("/nome", {"chave": chave, "nome": novo_nome})
+		if r.codigo != 200:
+			return r.dados.get("erro", "Sem internet: não consegui guardar o nome")
+		nome = r.dados.nome
+	metrica = aceita
+	respondeu = true
+	gravar()
+	_espera_envio = 0.0      # um tempo que esperava pelo nome pode ir agora
+	return ""
+
+
+func sem_ranking(aceita: bool) -> void:
+	metrica = aceita
+	respondeu = true
+	gravar()
+
+
+func apagar_dados() -> String:
+	var r := await _pedir("/apagar", {"chave": chave})
+	if r.codigo != 200:
+		return r.dados.get("erro", "Sem internet: não consegui apagar")
+	for f in DirAccess.get_files_at(pasta) if DirAccess.dir_exists_absolute(pasta) else PackedStringArray():
+		DirAccess.remove_absolute(pasta.path_join(f))
+	chave = Crypto.new().generate_random_bytes(32).hex_encode()
+	nome = ""
+	metrica = false
+	gravar()
+	return ""
+
+
+# ------------------------------------------------------------------ partida em andamento
+
+func abriu(m: Node3D, salva: bool) -> void:
+	mundo = m
+	_salto = salva
+	_pausado = 0.0
+	_espera = 0.0
+	_caiu = false
+	resultado = ""
+
+
+## Com nome, vale para o ranking. Sem nome, só envia algo quem aceitou as métricas.
+func _envia() -> bool:
+	return ligada() and respondeu and not Partida.mudou_versao and (metrica or (nome != "" and Partida.fora == ""))
+
+
+func _process(_dt: float) -> void:
+	var agora: float = relogio.call()
+	var d := maxf(0.0, agora - _antes) if _antes > 0.0 else 0.0
+	_antes = agora
+	if not ligada():
+		return
+	_espera_envio -= d
+	if _espera_envio <= 0.0:
+		_espera_envio = Dados.SINAL_S
+		_enviar_guardados()
+	if not Partida.jogando or d > 5.0:       # em pausa, ou o computador dormiu
+		_pausado += d
+		return
+	_quadros += 1
+	_quadros_s += d
+	_espera -= d
+	if _espera <= 0.0 and not _ocupado and Partida.tempo_final <= 0.0 and _envia():
+		_sinal()
+
+
+func _corpo() -> Dictionary:
+	var c := {"chave": chave, "partida": Partida.numero, "versao": Partida.versao, "tempo": roundi(Partida.tempo * 1000.0), "fat": roundi(Partida.faturamento), "pausado": roundi(_pausado * 1000.0), "salto": _salto}
+	if metrica:
+		c.metrica = {"gargalo": mundo.gargalo(), "produtos": mundo.produtos.size(), "skills": Partida.skills.duplicate()}
+		if _quadros_s > 1.0:
+			c.metrica.fps = snappedf(_quadros / _quadros_s, 0.1)
+	return c
+
+
+func _sinal() -> void:
+	_ocupado = true
+	var c := _corpo()
+	var parado := _pausado
+	var r := await _pedir("/sinal", c)
+	_ocupado = false
+	if c.partida != Partida.numero:
+		return
+	_espera = Dados.SINAL_S if r.codigo == 200 else Dados.SINAL_DE_NOVO_S
+	if r.codigo == 200:
+		_pausado -= parado
+		_salto = false
+		_quadros = 0
+		_quadros_s = 0.0
+		_caiu = false
+		if not r.dados.get("vale", true) and Partida.fora == "":
+			Partida.fora = r.dados.motivo
+			if nome != "":
+				Partida.aviso.emit("Esta partida saiu do ranking: " + MOTIVOS.get(Partida.fora, "") + ". Ela continua normalmente")
+	elif not _caiu:
+		_caiu = true
+		if nome != "":
+			Partida.aviso.emit("Sem internet. Até 10 minutos assim ainda valem para o ranking")
+
+
+# ------------------------------------------------------------------ fim da partida
+
+func _venceu() -> void:
+	if not _envia():
+		return
+	var c := _corpo()
+	c.tempo = roundi(Partida.tempo_final * 1000.0)
+	c.merge({"skills": Partida.skills.duplicate(), "planta": mundo.planta()})
+	# guardado primeiro, e assinado: se a internet cair agora, segue depois
+	DirAccess.make_dir_recursive_absolute(pasta)
+	var f := FileAccess.open(pasta.path_join(Partida.numero), FileAccess.WRITE)
+	if f:
+		f.store_buffer(Salvo.selar(c.merged({"salto": true}, true)))
+		f.close()
+	if Partida.fora == "" and nome != "":
+		resultado = "Enviando o seu tempo para o ranking mundial..."
+	while _enviando:
+		await get_tree().process_frame
+	await _enviar(pasta.path_join(Partida.numero), c)
+
+
+func _enviar_guardados() -> void:
+	if _enviando or not DirAccess.dir_exists_absolute(pasta):
+		return
+	for n in DirAccess.get_files_at(pasta):
+		var c := Salvo.abrir_selo(FileAccess.get_file_as_bytes(pasta.path_join(n)))
+		if c.is_empty():
+			DirAccess.remove_absolute(pasta.path_join(n))
+		elif not _enviando:
+			await _enviar(pasta.path_join(n), c)
+
+
+func _enviar(caminho: String, c: Dictionary) -> void:
+	_enviando = true
+	var r := await _pedir("/fim", c)
+	_enviando = false
+	var motivo: String = r.dados.get("motivo", "")
+	if (r.codigo == 200 and motivo != "nome") or (r.codigo >= 400 and r.codigo < 429):
+		DirAccess.remove_absolute(caminho)
+	if nome != "":
+		resultado = _texto_resultado(r, motivo)
+	mudou.emit()
+
+
+func _texto_resultado(r: Dictionary, motivo: String) -> String:
+	if r.codigo == 200 and r.dados.vale:
+		var lugar: int = r.dados.posicao
+		if not r.dados.melhor:
+			return "O seu melhor tempo no ranking continua sendo %s" % Dados.relogio(r.dados.tempo / 1000.0)
+		return ("Você está em %dº lugar no mundo!" % lugar if lugar > 0 else "Tempo guardado no ranking mundial, fora dos 100 primeiros") + "   Veja com [TAB]"
+	if r.codigo == 200:
+		return "Este tempo não entrou no ranking: " + MOTIVOS.get(motivo, motivo)
+	if r.codigo >= 400 and r.codigo < 429:
+		return "O servidor não aceitou este tempo"
+	return "Sem internet agora. O seu tempo está guardado e será enviado depois"
+
+
+# ------------------------------------------------------------------ consulta
+
+## Os 100 melhores desta versão. Vazio se não deu para abrir.
+func ranking() -> Dictionary:
+	var r := await _pedir("/ranking?versao=%s&jogador=%s" % [ProjectSettings.get_setting("application/config/version"), jogador()])
+	return r.dados if r.codigo == 200 else {}
+
+
+func registro(reg: String) -> Dictionary:
+	var r := await _pedir("/registro?reg=" + reg)
+	return r.dados if r.codigo == 200 else {}
+
+
+## Codigo 0 = não chegou ao servidor.
+func _pedir(rota: String, corpo = null) -> Dictionary:
+	var nada := {"codigo": 0, "dados": {}}
+	if not ligada():
+		return nada
+	var h := HTTPRequest.new()
+	h.timeout = limite
+	h.use_threads = true
+	h.max_redirects = 0
+	h.body_size_limit = 4_000_000
+	add_child(h)
+	var cab := PackedStringArray(["Content-Type: application/json"])
+	if relogio.get_object() != Time:
+		cab.append("X-Agora: %.3f" % relogio.call())
+	var r := nada
+	if h.request(servidor + rota, cab, HTTPClient.METHOD_GET if corpo == null else HTTPClient.METHOD_POST, "" if corpo == null else JSON.stringify(corpo)) == OK:
+		var v: Array = await h.request_completed
+		if v[0] == HTTPRequest.RESULT_SUCCESS:
+			# o que não é resposta do servidor (página de login de um Wi-Fi, por exemplo) vale como sem internet
+			var j := JSON.new()
+			if j.parse((v[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary:
+				r = {"codigo": v[1], "dados": j.data}
+	h.queue_free()
+	return r

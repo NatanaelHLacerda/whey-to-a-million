@@ -54,6 +54,7 @@ func _ready() -> void:
 		Salvo.separar_defeituoso()
 		hud.nota_inicial("O arquivo da partida salva está com defeito e não abriu. Ele foi guardado à parte.")
 	ceu.atualizar(Partida.hora())
+	Rede.abriu(self, not salvo.is_empty())
 
 
 func _montar_terreno() -> void:
@@ -130,6 +131,15 @@ func _notification(o: int) -> void:
 		salvar()
 	elif o == NOTIFICATION_EXIT_TREE:
 		Salvo.esperar()
+
+
+## A fábrica em uma lista corrida: tipo, x, z e giro de cada peça.
+func planta() -> Array:
+	var l := []
+	var tipos := Dados.PECAS.keys()
+	for p in pecas:
+		l.append_array([tipos.find(p.tipo), p.celula.x, p.celula.y, posmod(p.giro, 4)])
+	return l
 
 
 # ------------------------------------------------------------------ esteiras e perdidos

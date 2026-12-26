@@ -2,9 +2,11 @@ class_name Salvo
 ## Salvamento único e automático. O arquivo novo só substitui o anterior depois de pronto,
 ## e o anterior fica como cópia para o caso de o principal estragar.
 
-const FORMATO := 1
+const FORMATO := 2
+# Assinatura: um arquivo alterado por fora não abre. Só atrapalha: quem desmontar o jogo acha a chave.
+const SELO := "4b4fc1669edb040790f885f576f4c51faed7243d4274da3447b5d927356742ec"
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
-const PARTIDA := ["saldo", "faturamento", "tempo", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao"]
+const PARTIDA := ["saldo", "faturamento", "tempo", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora"]
 const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "travada", "fila", "_ativo", "_sem_fila", "_sobra"]
 const PECA_SIMPLES := ["tipo", "celula", "giro"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
@@ -45,13 +47,11 @@ static func esperar() -> void:
 
 static func _gravar(dados: Dictionary) -> void:
 	deu_certo = false
-	var bytes := var_to_bytes(dados)
 	var novo := arquivo + ".novo"
 	var f := FileAccess.open(novo, FileAccess.WRITE)
 	if not f:
 		return
-	f.store_buffer(_resumo(bytes))
-	f.store_buffer(bytes)
+	f.store_buffer(selar(dados))
 	f.flush()
 	var erro := f.get_error()
 	f.close()
@@ -62,20 +62,31 @@ static func _gravar(dados: Dictionary) -> void:
 	deu_certo = DirAccess.rename_absolute(novo, arquivo) == OK
 
 
-static func _resumo(bytes: PackedByteArray) -> PackedByteArray:
-	var h := HashingContext.new()
-	h.start(HashingContext.HASH_SHA256)
+static func _assinatura(bytes: PackedByteArray) -> PackedByteArray:
+	var h := HMACContext.new()
+	h.start(HashingContext.HASH_SHA256, SELO.hex_decode())
 	h.update(bytes)
 	return h.finish()
 
 
-## Vazio se o arquivo não existe, está incompleto ou foi alterado.
-static func _abrir(caminho: String) -> Dictionary:
-	var tudo := FileAccess.get_file_as_bytes(caminho) if FileAccess.file_exists(caminho) else PackedByteArray()
-	if tudo.size() <= 32 or _resumo(tudo.slice(32)) != tudo.slice(0, 32):
+## Os dados com a assinatura na frente.
+static func selar(dados: Dictionary) -> PackedByteArray:
+	var bytes := var_to_bytes(dados)
+	return _assinatura(bytes) + bytes
+
+
+## Vazio se o conteúdo está incompleto ou foi alterado.
+static func abrir_selo(tudo: PackedByteArray) -> Dictionary:
+	if tudo.size() <= 32 or _assinatura(tudo.slice(32)) != tudo.slice(0, 32):
 		return {}
 	var d = bytes_to_var(tudo.slice(32))
-	return d if d is Dictionary and d.get("formato", 0) == FORMATO else {}
+	return d if d is Dictionary else {}
+
+
+## Vazio se o arquivo não existe, está incompleto ou foi alterado.
+static func _abrir(caminho: String) -> Dictionary:
+	var d := abrir_selo(FileAccess.get_file_as_bytes(caminho)) if FileAccess.file_exists(caminho) else {}
+	return d if d.get("formato", 0) == FORMATO else {}
 
 
 ## A partida salva, ou vazio. Usa a cópia anterior se o arquivo principal estragou.

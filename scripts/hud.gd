@@ -32,6 +32,10 @@ var _t_titulo: Label
 var _t_texto: Label
 var _t_botao: Button
 var _t_nova: Button
+var _t_dados: Button
+var _ranking: TelaRanking
+var _jogador: TelaJogador
+var _na_vitoria := false
 var _antes := []               # tela para onde o "Voltar" leva
 
 
@@ -43,7 +47,12 @@ func _ready() -> void:
 	_montar_jogo()
 	_montar_loja()
 	_montar_skills()
+	_ranking = TelaRanking.new(self)
+	add_child(_ranking)
 	_montar_tela()
+	_jogador = TelaJogador.new(self)
+	add_child(_jogador)
+	Rede.mudou.connect(_pintar_vitoria)
 	Partida.aviso.connect(avisar)
 	Partida.vendeu.connect(func(n: int) -> void: avisar("Venda: %d %s por %s" % [n, "pote" if n == 1 else "potes", Dados.dinheiro(n * Dados.PRECO_POTE)]))
 	Partida.ganhou_ponto.connect(func() -> void:
@@ -54,6 +63,8 @@ func _ready() -> void:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  %s\n\n%s" % [_resumo(), _comandos()], "Continuar", true)
 	else:
 		mostrar_tela("WHEY TO A MILLION", "Fature $ 1.000.000 no menor tempo.\n\n" + _comandos(), "Começar")
+	if Rede.ligada() and not Rede.respondeu:
+		_jogador.abrir()
 
 
 func nota_inicial(t: String) -> void:
@@ -62,11 +73,11 @@ func nota_inicial(t: String) -> void:
 
 func _resumo() -> String:
 	var fim := Partida.tempo_final > 0.0
-	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "")
+	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
 func _comandos() -> String:
-	return "W A S D  andar        ESPAÇO  pular        1 2 3  ferramentas\nBotão esquerdo  segurar ou usar        Botão direito  fixar ou lançar\nRODA  aproximar        R  girar        E  interagir\nB  loja        K  skills        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: carregue a vaca até o cercado, ordenhe com o balde [3],\ndespeje no receptor e leve os potes até o caminhão."
+	return "W A S D  andar        ESPAÇO  pular        1 2 3  ferramentas\nBotão esquerdo  segurar ou usar        Botão direito  fixar ou lançar\nRODA  aproximar        R  girar        E  interagir\nB  loja        K  skills        TAB  ranking        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: carregue a vaca até o cercado, ordenhe com o balde [3],\ndespeje no receptor e leve os potes até o caminhão."
 
 
 # ------------------------------------------------------------------ montagem
@@ -314,6 +325,9 @@ func _montar_tela() -> void:
 			_confirmar_nova()
 		else:
 			mundo.nova_partida())
+	_t_dados = _botao_grande(h, Color("2f4c5a"))
+	_t_dados.text = "Ranking e dados"
+	_t_dados.pressed.connect(func() -> void: _jogador.abrir())
 
 
 func _botao_grande(pai: Control, cor: Color) -> Button:
@@ -334,10 +348,13 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_antes = []
 	_t_nova.text = "Nova partida"
 	_t_nova.visible = com_nova
+	_t_dados.visible = Rede.ligada()
+	_na_vitoria = false
 	Partida.jogando = false
 	get_tree().paused = true
 	_loja.visible = false
 	_skills.visible = false
+	_ranking.visible = false
 	_t_titulo.text = titulo
 	_t_texto.text = texto
 	_t_botao.text = botao
@@ -351,6 +368,7 @@ func _confirmar_nova() -> void:
 	var volta := [_t_titulo.text, _t_texto.text, _t_botao.text, true]
 	mostrar_tela("NOVA PARTIDA?", "Isto apaga a partida atual:  %s\n\nNão dá para desfazer." % _resumo(), "Voltar", true)
 	_t_nova.text = "Apagar e começar"
+	_t_dados.visible = false
 	_antes = volta
 
 
@@ -372,7 +390,16 @@ func continuar() -> void:
 
 
 func _vitoria() -> void:
-	mostrar_tela("META BATIDA!", "Seu tempo: %s\n\nVocê pode continuar construindo sem cronômetro." % Dados.relogio(Partida.tempo_final), "Continuar", true)
+	mostrar_tela("META BATIDA!", "", "Continuar", true)
+	_na_vitoria = true
+	_pintar_vitoria()
+
+
+## O resultado do envio chega depois, com a tela já aberta.
+func _pintar_vitoria() -> void:
+	if _na_vitoria and _antes.is_empty():
+		var fora := "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else ""
+		_t_texto.text = "Seu tempo: %s\n%s\nVocê pode continuar construindo sem cronômetro." % [Dados.relogio(Partida.tempo_final), "\n" + Rede.resultado + "\n" if Rede.resultado != "" and fora == "" else fora + "\n" if fora != "" else ""]
 
 
 func abrir_loja(abrir: bool) -> void:
@@ -385,25 +412,39 @@ func abrir_skills(abrir: bool) -> void:
 	_abrir(_skills, abrir)
 
 
-## A loja e as skills não param o relógio.
+func abrir_ranking(abrir: bool) -> void:
+	_abrir(_ranking, abrir)
+	if abrir:
+		_ranking.abrir()
+
+
+## A loja, as skills e o ranking não param o relógio.
 func _abrir(painel: Control, abrir: bool) -> void:
 	if abrir:
 		mundo.jogador.largar()
 		mundo.jogador.cancelar()
 	_loja.visible = abrir and painel == _loja
 	_skills.visible = abrir and painel == _skills
+	_ranking.visible = abrir and painel == _ranking
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if abrir else Input.MOUSE_MODE_CAPTURED
 
 
 func _input(e: InputEvent) -> void:
 	if not (e is InputEventKey and e.pressed and not e.echo):
 		return
-	if e.physical_keycode == KEY_B and not _tela.visible:
+	if _jogador.visible:
+		if e.physical_keycode == KEY_ESCAPE and Rede.respondeu:
+			_jogador.fechar()
+		return
+	if e.physical_keycode == KEY_TAB and not _tela.visible:
+		abrir_ranking(not _ranking.visible)
+		get_viewport().set_input_as_handled()
+	elif e.physical_keycode == KEY_B and not _tela.visible:
 		abrir_loja(not _loja.visible)
 	elif e.physical_keycode == KEY_K and not _tela.visible:
 		abrir_skills(not _skills.visible)
 	elif e.physical_keycode == KEY_ESCAPE:
-		if _loja.visible or _skills.visible:
+		if _loja.visible or _skills.visible or _ranking.visible:
 			abrir_loja(false)
 		elif not _antes.is_empty():
 			_voltar()
@@ -441,7 +482,7 @@ func _process(dt: float) -> void:
 	for i in _slots.size():
 		_slots[i].add_theme_stylebox_override("panel", _estilo_slot(mundo.jogador.ferramenta == i + 1))
 	_dica.text = mundo.jogador.dica()
-	_dica.visible = _dica.text != "" and not _loja.visible and not _skills.visible
+	_dica.visible = _dica.text != "" and not _loja.visible and not _skills.visible and not _ranking.visible
 	_aviso_t -= dt
 	_aviso.visible = _aviso_t > 0.0
 	if _loja.visible:

@@ -21,6 +21,8 @@ var pontos_ganhos: int
 var curvas: int                    # passagens por curva desde a última queda
 var versao: String                 # versão do jogo em que a partida começou
 var mudou_versao: bool             # o jogo foi atualizado no meio: não vale para o ranking
+var numero: String                 # identifica a partida no servidor do ranking
+var fora: String                   # motivo por que saiu do ranking, se saiu
 var _produzidos: Array[float] = [] # instantes dos últimos potes, para o potes/min
 
 
@@ -42,6 +44,8 @@ func reiniciar() -> void:
 	curvas = 0
 	versao = ProjectSettings.get_setting("application/config/version")
 	mudou_versao = false
+	numero = Crypto.new().generate_random_bytes(16).hex_encode()
+	fora = ""
 	_produzidos.clear()
 
 

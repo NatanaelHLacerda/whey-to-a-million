@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Whey to a Million: métricas</title>
+<style>
+:root{--fundo:#f2f6f6;--cartao:#fff;--texto:#142b38;--fraco:#536b76;--linha:#d5e0e2;--barra:#0b7e86;--trilho:#e3ecec;--perigo:#b3362b}
+@media(prefers-color-scheme:dark){:root{--fundo:#0f1e27;--cartao:#182d39;--texto:#eef5f5;--fraco:#a3bac2;--linha:#2a4350;--barra:#35b3b3;--trilho:#26404d;--perigo:#ff9c8f}}
+*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:18px 16px 60px}h1{font-size:20px;margin:4px 0 16px}h2{font-size:16px;margin:0 0 4px}
+section{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:16px;margin:0 0 14px}
+.nota{color:var(--fraco);font-size:14px;margin:0 0 12px}.num{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.num b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.num span{color:var(--fraco);font-size:13px}
+.l{display:grid;grid-template-columns:minmax(96px,34%) 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:14px}.l i{display:block;height:12px;border-radius:4px;background:var(--trilho);overflow:hidden}.l i u{display:block;height:100%;background:var(--barra)}.l em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;min-width:52px}.funil .l{grid-template-columns:84px 1fr 122px}
+input,select,button{font:inherit;min-height:44px;border-radius:9px;border:1px solid var(--linha);padding:8px 12px;background:var(--cartao);color:var(--texto);width:100%}
+button{background:var(--barra);color:#fff;border:0;font-weight:600}label{display:block;font-size:14px;margin:0 0 6px;color:var(--fraco)}form button{margin-top:12px}
+@media(prefers-color-scheme:dark){button{color:#0f1e27}}
+.t{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;border-top:1px solid var(--linha);padding:8px 0}.t:first-of-type{border:0}.t div{overflow-wrap:anywhere}.t small{color:var(--fraco)}
+details{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}
+#erro{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}
+</style>
+<main><h1>Whey to a Million: métricas</h1>
+<form id="entrar"><section><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><button>Entrar</button><p id="erro" role="alert"></p></section></form>
+<div id="tudo" hidden><section><label for="versao">Versão do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>
+<script>
+const $=i=>document.getElementById(i);let D,senha=''
+const NOMES={pasto:'Pasto melhor',negociador:'Bom negociador',obra:'Obra barata',rebanho:'Rebanho forte',reguladas:'Máquinas reguladas',lote:'Compra em lote',transporte:'Transporte barato',maxima:'Produção máxima',coleta:'Coleta automática',firme:'Esteira firme',manutencao:'Manutenção',concentrado:'Whey concentrado'}
+const n=v=>v.toLocaleString('pt-BR'),relogio=s=>Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(Math.floor(s)%60).padStart(2,'0'),pc=(a,b)=>b?Math.round(100*a/b)+'%':'0%'
+function el(tag,txt,pai,classe){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(classe)e.className=classe;if(pai)pai.append(e);return e}
+async function pedir(rota,extra){const r=await fetch(rota,{method:'POST',body:JSON.stringify({senha,...extra})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||'O servidor não respondeu');return j}
+function bloco(t,nota){const s=el('section',null,$('corpo'));el('h2',t,s);el('p',nota,s,'nota');return s}
+function barra(pai,nome,v,max,rotulo){const l=el('div',null,pai,'l');el('span',nome,l);const u=el('u',null,el('i',null,l));u.style.width=(max?100*v/max:0)+'%';el('em',rotulo,l)}
+function lista(pai,pares,total){pares=pares.filter(p=>p[1]).sort((a,b)=>b[1]-a[1]);if(!pares.length)return el('p','Ainda sem dados.',pai,'nota');for(const[k,v]of pares)barra(pai,k,v,pares[0][1],pc(v,total))}
+function mostrar(){const V=D.versoes[$('versao').value],c=$('corpo');c.textContent='';if(!V)return el('p','Ainda ninguém jogou.',c,'nota')
+const s=V.soma,x=k=>s[k]||0,ini=x('comecou')
+let b=bloco('Partidas','Só de quem aceitou enviar os dados de jogo.'),g=el('div',null,b,'num');for(const[a,t]of[[n(ini),'começadas'],[n(x('terminou')),'terminadas'],[x('terminou')?relogio(x('t_final')/x('terminou')):'–','tempo médio']]){const d=el('div',null,g);el('b',a,d);el('span',t,d)}
+b=bloco('Até onde as pessoas chegam','Faturamento de cada ponto de skill. A queda entre uma linha e a seguinte é quem parou ali ou ainda está jogando. O tempo ao lado é a média até chegar ali.');b.className='funil';barra(b,'Começo',ini,ini,n(ini))
+D.pontos.forEach((p,i)=>barra(b,'$ '+n(p),x(`p${i}_n`),ini,pc(x(`p${i}_n`),ini)+(x(`p${i}_n`)?' • '+relogio(x(`p${i}_t`)/x(`p${i}_n`)):'')));barra(b,'$ 1.000.000',x('terminou'),ini,pc(x('terminou'),ini))
+const g2=Object.entries(s).filter(([k])=>k.startsWith('g_')).map(([k,v])=>[k.slice(2),v]);b=bloco('Gargalo','Parte do tempo de jogo em que cada um segurou a produção.');lista(b,g2,g2.reduce((a,p)=>a+p[1],0))
+b=bloco('Skills','De cada 100 partidas começadas, quantas escolheram.');lista(b,Object.entries(NOMES).map(([k,v])=>[v,x('s_'+k)]),ini)
+b=bloco('Velocidade no computador dos jogadores','Imagens por segundo. O jogo fica bom a partir de 50.');for(const[k,t]of[['f','Fábrica com menos de 300 produtos soltos'],['c','Fábrica com 300 ou mais']]){const tot=x(k+0)+x(k+1)+x(k+2);el('p',t,b,'nota').style.margin='10px 0 2px';if(!tot){el('p','Ainda sem dados.',b,'nota');continue}['Menos de 30','De 30 a 50','50 ou mais'].forEach((q,i)=>barra(b,q,x(k+i),tot,pc(x(k+i),tot)))}
+b=bloco('Ranking','Os 100 melhores desta versão.');if(!V.ranking.length)el('p','Ainda ninguém bateu a meta.',b,'nota')
+V.ranking.forEach((r,i)=>{const t=el('div',null,b,'t');el('small',i+1+'º',t);const d=el('div',r.nome,t);el('br',null,d);el('small',new Date(r.quando).toLocaleString('pt-BR'),d);el('b',relogio(r.tempo/1000),t);const m=el('details',null,t);el('summary','Remover',m)
+for(const[txt,so]of[['Tirar este tempo do ranking',false],['Trocar o nome por um neutro',true]])el('button',txt,m).onclick=async()=>{if(!confirm(txt+': '+r.nome+'?'))return;try{await pedir('/painel/remover',{versao:V.versao,reg:r.reg,so_nome:so});await carregar()}catch(e){alert(e.message)}}})}
+async function carregar(){const antes=$('versao').value;D=await pedir('/painel/dados');$('versao').textContent='';D.versoes.forEach((v,i)=>{el('option',v.versao,$('versao')).value=i});if(antes&&D.versoes[antes])$('versao').value=antes;$('entrar').hidden=true;$('tudo').hidden=false;mostrar()}
+$('versao').onchange=mostrar;$('entrar').onsubmit=async e=>{e.preventDefault();senha=$('senha').value;$('erro').textContent='';try{await carregar()}catch(x){$('erro').textContent=x.message}}
+</script></html>
