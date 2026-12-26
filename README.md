@@ -4,7 +4,7 @@ Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao cami
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.1**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais.
+Este é o **protótipo 0.1**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius; veja `modelos/LEIA-ME.md`.
 
 ## Como jogar
 
@@ -57,6 +57,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | Pasta | Conteúdo |
 |---|---|
 | `scripts/` | Código do jogo. **Todos os preços e números ficam em `scripts/dados.gd`** |
+| `modelos/` | Modelos gratuitos, com autor e licença |
 | `testes/` | Testes automáticos das regras |
 | `docs/` | Documento do jogo (GDD v0.20) e inventário visual |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python |
