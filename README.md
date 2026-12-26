@@ -58,7 +58,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 |---|---|
 | `scripts/` | Código do jogo. **Todos os preços e números ficam em `scripts/dados.gd`** |
 | `testes/` | Testes automáticos das regras |
-| `docs/` | Documento do jogo (GDD v0.20) |
+| `docs/` | Documento do jogo (GDD v0.20) e inventário visual |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python |
 
 Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`
