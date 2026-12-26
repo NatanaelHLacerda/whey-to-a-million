@@ -2,27 +2,46 @@
 
 Um arquivo só, `modelo.yaml`, monta tudo na AWS: o servidor, o banco de dados, o limite de pedidos e o aviso de gasto.
 
-## Pôr na sua conta (uma vez)
+## Pôr na sua conta pelo GitHub (uma vez)
 
-Os nomes dos botões podem mudar um pouco. No celular, use o navegador na versão para computador.
+Tudo na região **South America (São Paulo)**. Os nomes dos botões podem mudar um pouco.
 
-1. Entre em https://console.aws.amazon.com. Se ainda não fez, ligue a verificação em duas etapas da conta (MFA).
-2. No canto de cima, escolha a região **América do Sul (São Paulo)**.
-3. Procure **CloudFormation** e toque em **Criar pilha** > **Com novos recursos**.
-4. Escolha **Fazer upload de um arquivo de modelo**, envie `modelo.yaml` e avance.
-5. Nome da pilha: `whey-ranking`. Preencha:
-   - **Senha:** uma senha nova, com 10 letras ou mais. É a da página de métricas. Não a envie para ninguém.
-   - **Email:** o que vai receber o aviso de gasto.
-   - **AvisoDeGasto:** 5.
-6. Avance até o fim, marque a caixa que autoriza criar recursos do **IAM** e toque em **Enviar**.
-7. Espere aparecer **CREATE_COMPLETE** (poucos minutos). Abra a aba **Saídas**:
-   - **Servidor:** o endereço que o jogo vai usar. Pode ser enviado no chat, não é segredo.
-   - **Metricas:** a sua página. Abra no celular e entre com a senha.
+**1. Permissão para criar o servidor.** Em **IAM** > **Roles** > **Create role**: escolha **AWS service**, em **Use case** escolha **CloudFormation**, **Next**. Marque **AdministratorAccess**, **Next**. Nome: `whey-cria`. **Create role**.
+
+**2. Ligação com o GitHub.** Em **CloudFormation** > **Create stack** > **With new resources** > **Sync from Git** > **Next**, toque em **add a new connection**. Escolha **GitHub**, nome `github`, **Connect to GitHub**, autorize, **Install a new app**, escolha só o repositório `whey-to-a-million`, **Install** e **Connect**.
+
+**3. A pilha.** De volta à página do Sync from Git:
+
+| Campo | O que colocar |
+|---|---|
+| Stack name | `whey-ranking` |
+| Deployment file creation | **I am providing my own file in my repository** |
+| Connection | `github` |
+| Repository | `whey-to-a-million` |
+| Branch | `main` |
+| Deployment file path | `aws/whey-ranking.yaml` |
+| IAM role | **Create default role**, nome `whey-sync` |
+| Template file path, se aparecer | `aws/modelo.yaml` |
+
+**Next**. Em **Permissions**, escolha `whey-cria`. Marque a caixa do IAM, se aparecer. **Next** e **Submit**.
+
+**4. Pull request.** Se a AWS abrir um no repositório, aceite (**Merge pull request**).
+
+**5. Resultado.** Espere **CREATE_COMPLETE** e abra **Outputs**:
+- **Servidor:** o endereço que o jogo vai usar. Não é segredo.
+- **Metricas:** só seu, porque permite trocar a senha. Abra e crie a senha da página de métricas.
+
+**6. Aviso de gasto.** Em **Billing and Cost Management** > **Budgets** > **Create budget**, use o modelo **Monthly cost budget**, com 5 dólares e o seu e-mail.
+
+**7. Fechar a porta.** Quem publica no repositório pode mudar o servidor e, com a permissão `whey-cria`, o resto da conta. Com o servidor pronto, apague `whey-cria` em **IAM** > **Roles**. O servidor continua funcionando. Para atualizar ou excluir a pilha depois, crie a permissão de novo com o mesmo nome.
+
+Outro jeito, num computador: em **Create stack**, **Upload a template file** e enviar `modelo.yaml`. Com o campo **Email** preenchido, o aviso de gasto é criado junto.
 
 ## Bom saber
 
 - O aviso de gasto olha a conta inteira da AWS, não só o jogo. Ele avisa, mas não desliga nada, e pode levar algumas horas.
-- **Atualizar:** na pilha, **Atualizar** > substituir o modelo pelo `modelo.yaml` novo. Os tempos continuam lá.
+- **Atualizar:** a AWS só olha a pasta `aws/`. Copiar `servidor/modelo.yaml` para `aws/modelo.yaml` no `main` atualiza o servidor. Os tempos continuam lá.
+- **Esqueceu a senha:** abra de novo o endereço **Metricas** e crie outra.
 - **Apagar tudo:** na pilha, **Excluir**. Some o servidor, o ranking e as métricas, sem volta.
 - **Ligar no jogo:** o endereço vai em `SERVIDOR`, em `scripts/dados.gd`. Vazio, o ranking fica desligado.
 

@@ -67,6 +67,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | `modelos/` | Modelos gratuitos, com autor e licença |
 | `testes/` | Testes automáticos das regras |
 | `servidor/` | Servidor do ranking e das métricas, e o passo a passo da AWS |
+| `aws/` | O que está no ar: a AWS lê esta pasta. Só mude para atualizar o servidor |
 | `docs/` | Documento do jogo (GDD v0.20) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |

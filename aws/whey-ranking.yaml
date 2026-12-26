@@ -1,0 +1,3 @@
+template-file-path: aws/modelo.yaml
+parameters:
+  AvisoDeGasto: '5'

@@ -14,10 +14,11 @@ button{background:var(--barra);color:#fff;border:0;font-weight:600}label{display
 @media(prefers-color-scheme:dark){button{color:#0f1e27}}
 .t{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;border-top:1px solid var(--linha);padding:8px 0}.t:first-of-type{border:0}.t div{overflow-wrap:anywhere}.t small{color:var(--fraco)}
 details{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}
-#erro{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}
+#erro,#erro2{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}
 </style>
 <main><h1>Whey to a Million: métricas</h1>
 <form id="entrar"><section><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><button>Entrar</button><p id="erro" role="alert"></p></section></form>
+<form id="criar" hidden><section><h2>Crie a sua senha</h2><p class="nota">É ela que abre esta página. Guarde bem. Se esquecer, volte por este mesmo endereço.</p><label for="nova">Senha nova, com 10 letras ou mais</label><input id="nova" type="password" autocomplete="new-password" minlength="10" maxlength="60" required><label for="nova2" style="margin-top:12px">Repita a senha</label><input id="nova2" type="password" autocomplete="new-password" required><button>Guardar e entrar</button><p id="erro2" role="alert"></p></section></form>
 <div id="tudo" hidden><section><label for="versao">Versão do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>
 <script>
 const $=i=>document.getElementById(i);let D,senha=''
@@ -40,5 +41,7 @@ b=bloco('Ranking','Os 100 melhores desta versão.');if(!V.ranking.length)el('p',
 V.ranking.forEach((r,i)=>{const t=el('div',null,b,'t');el('small',i+1+'º',t);const d=el('div',r.nome,t);el('br',null,d);el('small',new Date(r.quando).toLocaleString('pt-BR'),d);el('b',relogio(r.tempo/1000),t);const m=el('details',null,t);el('summary','Remover',m)
 for(const[txt,so]of[['Tirar este tempo do ranking',false],['Trocar o nome por um neutro',true]])el('button',txt,m).onclick=async()=>{if(!confirm(txt+': '+r.nome+'?'))return;try{await pedir('/painel/remover',{versao:V.versao,reg:r.reg,so_nome:so});await carregar()}catch(e){alert(e.message)}}})}
 async function carregar(){const antes=$('versao').value;D=await pedir('/painel/dados');$('versao').textContent='';D.versoes.forEach((v,i)=>{el('option',v.versao,$('versao')).value=i});if(antes&&D.versoes[antes])$('versao').value=antes;$('entrar').hidden=true;$('tudo').hidden=false;mostrar()}
+const codigo=location.hash.slice(1);if(codigo){$('entrar').hidden=true;$('criar').hidden=false}
+$('criar').onsubmit=async e=>{e.preventDefault();const s=$('nova').value;if(s!==$('nova2').value){$('erro2').textContent='As duas senhas não são iguais.';return}$('erro2').textContent='';try{await pedir('/painel/senha',{codigo,nova:s});senha=s;history.replaceState(null,'','/painel');$('criar').hidden=true;$('entrar').hidden=false;await carregar()}catch(x){$('erro2').textContent=x.message;$('erro').textContent=x.message}}
 $('versao').onchange=mostrar;$('entrar').onsubmit=async e=>{e.preventDefault();senha=$('senha').value;$('erro').textContent='';try{await carregar()}catch(x){$('erro').textContent=x.message}}
 </script></html>

@@ -78,6 +78,7 @@ class Jogo:
 
 def limpar():
     tabela.criar()
+    f.criar_senha({"nova": "senha-de-teste"})
 
 
 def ranking():
@@ -206,6 +207,13 @@ def metricas():
     ok(n.startswith("Fazendeiro ") and Jogo().nome("Ana")[0] == 409, "trocar nome ofensivo por um neutro, e ninguém mais o usa")
     ok(pedir("/painel/remover", {"senha": "senha-de-teste", "versao": "0.2.0", "reg": reg})[1] == {"removido": True} and pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"] == [], "remover um tempo")
     ok(a.fim()[1]["motivo"] == "removido", "e ele não volta se o jogo enviar de novo")
+    ok(pedir("/painel/senha", {"codigo": "chute", "nova": "invasor-invasor"}, ip="5.5.5.5")[0] == 403 and pedir("/painel/senha", {"nova": "invasor-invasor"}, ip="5.5.5.5")[0] == 403 and pedir("/painel/dados", {"senha": "senha-de-teste"})[0] == 200, "sem o código da AWS, ninguém troca a senha")
+    ok(pedir("/painel/senha", {"codigo": "codigo-de-teste", "nova": "curta"})[0] == 400, "senha curta é recusada")
+    ok(pedir("/painel/senha", {"codigo": "codigo-de-teste", "nova": "outra senha é"})[0] == 200 and pedir("/painel/dados", {"senha": "senha-de-teste"})[0] == 403 and pedir("/painel/dados", {"senha": "outra senha é"})[0] == 200, "com o código, a senha é trocada")
+    ok("outra senha" not in json.dumps(f.tabela.scan()["Items"], default=str, ensure_ascii=False), "a senha nunca é guardada como foi escrita")
+    f.tabela.delete_item(Key={"pk": "SENHA", "sk": "A"})
+    ok(pedir("/painel/dados", {"senha": ""})[0] == 409 and pedir("/painel/dados", {"senha": "senha-de-teste"})[0] == 409, "antes de criar a senha, ninguém entra")
+    f.criar_senha({"nova": "senha-de-teste"})
     for _ in range(10):
         pedir("/painel/dados", {"senha": "chute"}, ip="6.6.6.6")
     ok(pedir("/painel/dados", {"senha": "senha-de-teste"}, ip="6.6.6.6")[0] == 429 and pedir("/painel/dados", {"senha": "senha-de-teste"})[0] == 200, "10 senhas erradas bloqueiam só aquele endereço")

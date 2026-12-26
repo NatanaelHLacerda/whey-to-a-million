@@ -1,21 +1,18 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: 'Whey to a Million: ranking mundial e metricas. Apagar esta pilha apaga tudo.'
 Parameters:
-  Senha:
-    Type: String
-    NoEcho: true
-    MinLength: 10
-    MaxLength: 60
-    Description: Senha da pagina de metricas, com 10 letras ou mais. Use uma senha nova, so para isto.
   Email:
     Type: String
-    AllowedPattern: '[^@\s]+@[^@\s]+\.[^@\s]+'
-    Description: E-mail que recebe o aviso de gasto.
+    Default: ''
+    AllowedPattern: '|[^@\s]+@[^@\s]+\.[^@\s]+'
+    Description: E-mail que recebe o aviso de gasto. Vazio, o aviso nao e criado.
   AvisoDeGasto:
     Type: Number
     Default: 5
     MinValue: 1
     Description: Avisar quando o gasto do mes na conta passar deste valor, em dolares.
+Conditions:
+  TemEmail: !Not [!Equals [!Ref Email, '']]
 Resources:
   Tabela:
     Type: AWS::DynamoDB::Table
@@ -65,7 +62,7 @@ Resources:
       Role: !GetAtt Permissao.Arn
       LoggingConfig: {LogGroup: !Ref Registros, LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: WARN}
       Environment:
-        Variables: {TABELA: !Ref Tabela, SENHA: !Ref Senha}
+        Variables: {TABELA: !Ref Tabela, CODIGO: !Select [2, !Split ['/', !Ref 'AWS::StackId']]}
       Code:
         ZipFile: |
           """Servidor do ranking mundial e das métricas (ficha 05). Roda na AWS Lambda, com uma tabela DynamoDB.
@@ -80,6 +77,7 @@ Resources:
             RANK#<versão> / <tempo...>     a lista em ordem de tempo
             REG#<registro>/ A              skills e planta da fábrica
             MET#<versão>  / A e B          somas das métricas, sem ligação com o jogador
+            SENHA         / A              a senha da página de métricas, embaralhada
           """
           import base64
           import hashlib
@@ -95,7 +93,7 @@ Resources:
           from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder, Key
           from botocore.exceptions import ClientError
 
-          PAINEL = '<!doctype html>\n<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">\n<title>Whey to a Million: m\xe9tricas</title>\n<style>\n:root{--fundo:#f2f6f6;--cartao:#fff;--texto:#142b38;--fraco:#536b76;--linha:#d5e0e2;--barra:#0b7e86;--trilho:#e3ecec;--perigo:#b3362b}\n@media(prefers-color-scheme:dark){:root{--fundo:#0f1e27;--cartao:#182d39;--texto:#eef5f5;--fraco:#a3bac2;--linha:#2a4350;--barra:#35b3b3;--trilho:#26404d;--perigo:#ff9c8f}}\n*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}\nmain{max-width:720px;margin:0 auto;padding:18px 16px 60px}h1{font-size:20px;margin:4px 0 16px}h2{font-size:16px;margin:0 0 4px}\nsection{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:16px;margin:0 0 14px}\n.nota{color:var(--fraco);font-size:14px;margin:0 0 12px}.num{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.num b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.num span{color:var(--fraco);font-size:13px}\n.l{display:grid;grid-template-columns:minmax(96px,34%) 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:14px}.l i{display:block;height:12px;border-radius:4px;background:var(--trilho);overflow:hidden}.l i u{display:block;height:100%;background:var(--barra)}.l em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;min-width:52px}.funil .l{grid-template-columns:84px 1fr 122px}\ninput,select,button{font:inherit;min-height:44px;border-radius:9px;border:1px solid var(--linha);padding:8px 12px;background:var(--cartao);color:var(--texto);width:100%}\nbutton{background:var(--barra);color:#fff;border:0;font-weight:600}label{display:block;font-size:14px;margin:0 0 6px;color:var(--fraco)}form button{margin-top:12px}\n@media(prefers-color-scheme:dark){button{color:#0f1e27}}\n.t{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;border-top:1px solid var(--linha);padding:8px 0}.t:first-of-type{border:0}.t div{overflow-wrap:anywhere}.t small{color:var(--fraco)}\ndetails{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}\n#erro{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}\n</style>\n<main><h1>Whey to a Million: m\xe9tricas</h1>\n<form id="entrar"><section><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><button>Entrar</button><p id="erro" role="alert"></p></section></form>\n<div id="tudo" hidden><section><label for="versao">Vers\xe3o do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>\n<script>\nconst $=i=>document.getElementById(i);let D,senha=\'\'\nconst NOMES={pasto:\'Pasto melhor\',negociador:\'Bom negociador\',obra:\'Obra barata\',rebanho:\'Rebanho forte\',reguladas:\'M\xe1quinas reguladas\',lote:\'Compra em lote\',transporte:\'Transporte barato\',maxima:\'Produ\xe7\xe3o m\xe1xima\',coleta:\'Coleta autom\xe1tica\',firme:\'Esteira firme\',manutencao:\'Manuten\xe7\xe3o\',concentrado:\'Whey concentrado\'}\nconst n=v=>v.toLocaleString(\'pt-BR\'),relogio=s=>Math.floor(s/3600)+\':\'+String(Math.floor(s/60)%60).padStart(2,\'0\')+\':\'+String(Math.floor(s)%60).padStart(2,\'0\'),pc=(a,b)=>b?Math.round(100*a/b)+\'%\':\'0%\'\nfunction el(tag,txt,pai,classe){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(classe)e.className=classe;if(pai)pai.append(e);return e}\nasync function pedir(rota,extra){const r=await fetch(rota,{method:\'POST\',body:JSON.stringify({senha,...extra})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||\'O servidor n\xe3o respondeu\');return j}\nfunction bloco(t,nota){const s=el(\'section\',null,$(\'corpo\'));el(\'h2\',t,s);el(\'p\',nota,s,\'nota\');return s}\nfunction barra(pai,nome,v,max,rotulo){const l=el(\'div\',null,pai,\'l\');el(\'span\',nome,l);const u=el(\'u\',null,el(\'i\',null,l));u.style.width=(max?100*v/max:0)+\'%\';el(\'em\',rotulo,l)}\nfunction lista(pai,pares,total){pares=pares.filter(p=>p[1]).sort((a,b)=>b[1]-a[1]);if(!pares.length)return el(\'p\',\'Ainda sem dados.\',pai,\'nota\');for(const[k,v]of pares)barra(pai,k,v,pares[0][1],pc(v,total))}\nfunction mostrar(){const V=D.versoes[$(\'versao\').value],c=$(\'corpo\');c.textContent=\'\';if(!V)return el(\'p\',\'Ainda ningu\xe9m jogou.\',c,\'nota\')\nconst s=V.soma,x=k=>s[k]||0,ini=x(\'comecou\')\nlet b=bloco(\'Partidas\',\'S\xf3 de quem aceitou enviar os dados de jogo.\'),g=el(\'div\',null,b,\'num\');for(const[a,t]of[[n(ini),\'come\xe7adas\'],[n(x(\'terminou\')),\'terminadas\'],[x(\'terminou\')?relogio(x(\'t_final\')/x(\'terminou\')):\'\u2013\',\'tempo m\xe9dio\']]){const d=el(\'div\',null,g);el(\'b\',a,d);el(\'span\',t,d)}\nb=bloco(\'At\xe9 onde as pessoas chegam\',\'Faturamento de cada ponto de skill. A queda entre uma linha e a seguinte \xe9 quem parou ali ou ainda est\xe1 jogando. O tempo ao lado \xe9 a m\xe9dia at\xe9 chegar ali.\');b.className=\'funil\';barra(b,\'Come\xe7o\',ini,ini,n(ini))\nD.pontos.forEach((p,i)=>barra(b,\'$ \'+n(p),x(`p${i}_n`),ini,pc(x(`p${i}_n`),ini)+(x(`p${i}_n`)?\' \u2022 \'+relogio(x(`p${i}_t`)/x(`p${i}_n`)):\'\')));barra(b,\'$ 1.000.000\',x(\'terminou\'),ini,pc(x(\'terminou\'),ini))\nconst g2=Object.entries(s).filter(([k])=>k.startsWith(\'g_\')).map(([k,v])=>[k.slice(2),v]);b=bloco(\'Gargalo\',\'Parte do tempo de jogo em que cada um segurou a produ\xe7\xe3o.\');lista(b,g2,g2.reduce((a,p)=>a+p[1],0))\nb=bloco(\'Skills\',\'De cada 100 partidas come\xe7adas, quantas escolheram.\');lista(b,Object.entries(NOMES).map(([k,v])=>[v,x(\'s_\'+k)]),ini)\nb=bloco(\'Velocidade no computador dos jogadores\',\'Imagens por segundo. O jogo fica bom a partir de 50.\');for(const[k,t]of[[\'f\',\'F\xe1brica com menos de 300 produtos soltos\'],[\'c\',\'F\xe1brica com 300 ou mais\']]){const tot=x(k+0)+x(k+1)+x(k+2);el(\'p\',t,b,\'nota\').style.margin=\'10px 0 2px\';if(!tot){el(\'p\',\'Ainda sem dados.\',b,\'nota\');continue}[\'Menos de 30\',\'De 30 a 50\',\'50 ou mais\'].forEach((q,i)=>barra(b,q,x(k+i),tot,pc(x(k+i),tot)))}\nb=bloco(\'Ranking\',\'Os 100 melhores desta vers\xe3o.\');if(!V.ranking.length)el(\'p\',\'Ainda ningu\xe9m bateu a meta.\',b,\'nota\')\nV.ranking.forEach((r,i)=>{const t=el(\'div\',null,b,\'t\');el(\'small\',i+1+\'\xba\',t);const d=el(\'div\',r.nome,t);el(\'br\',null,d);el(\'small\',new Date(r.quando).toLocaleString(\'pt-BR\'),d);el(\'b\',relogio(r.tempo/1000),t);const m=el(\'details\',null,t);el(\'summary\',\'Remover\',m)\nfor(const[txt,so]of[[\'Tirar este tempo do ranking\',false],[\'Trocar o nome por um neutro\',true]])el(\'button\',txt,m).onclick=async()=>{if(!confirm(txt+\': \'+r.nome+\'?\'))return;try{await pedir(\'/painel/remover\',{versao:V.versao,reg:r.reg,so_nome:so});await carregar()}catch(e){alert(e.message)}}})}\nasync function carregar(){const antes=$(\'versao\').value;D=await pedir(\'/painel/dados\');$(\'versao\').textContent=\'\';D.versoes.forEach((v,i)=>{el(\'option\',v.versao,$(\'versao\')).value=i});if(antes&&D.versoes[antes])$(\'versao\').value=antes;$(\'entrar\').hidden=true;$(\'tudo\').hidden=false;mostrar()}\n$(\'versao\').onchange=mostrar;$(\'entrar\').onsubmit=async e=>{e.preventDefault();senha=$(\'senha\').value;$(\'erro\').textContent=\'\';try{await carregar()}catch(x){$(\'erro\').textContent=x.message}}\n</script></html>\n'
+          PAINEL = '<!doctype html>\n<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">\n<title>Whey to a Million: m\xe9tricas</title>\n<style>\n:root{--fundo:#f2f6f6;--cartao:#fff;--texto:#142b38;--fraco:#536b76;--linha:#d5e0e2;--barra:#0b7e86;--trilho:#e3ecec;--perigo:#b3362b}\n@media(prefers-color-scheme:dark){:root{--fundo:#0f1e27;--cartao:#182d39;--texto:#eef5f5;--fraco:#a3bac2;--linha:#2a4350;--barra:#35b3b3;--trilho:#26404d;--perigo:#ff9c8f}}\n*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}\nmain{max-width:720px;margin:0 auto;padding:18px 16px 60px}h1{font-size:20px;margin:4px 0 16px}h2{font-size:16px;margin:0 0 4px}\nsection{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:16px;margin:0 0 14px}\n.nota{color:var(--fraco);font-size:14px;margin:0 0 12px}.num{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.num b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.num span{color:var(--fraco);font-size:13px}\n.l{display:grid;grid-template-columns:minmax(96px,34%) 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:14px}.l i{display:block;height:12px;border-radius:4px;background:var(--trilho);overflow:hidden}.l i u{display:block;height:100%;background:var(--barra)}.l em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;min-width:52px}.funil .l{grid-template-columns:84px 1fr 122px}\ninput,select,button{font:inherit;min-height:44px;border-radius:9px;border:1px solid var(--linha);padding:8px 12px;background:var(--cartao);color:var(--texto);width:100%}\nbutton{background:var(--barra);color:#fff;border:0;font-weight:600}label{display:block;font-size:14px;margin:0 0 6px;color:var(--fraco)}form button{margin-top:12px}\n@media(prefers-color-scheme:dark){button{color:#0f1e27}}\n.t{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;border-top:1px solid var(--linha);padding:8px 0}.t:first-of-type{border:0}.t div{overflow-wrap:anywhere}.t small{color:var(--fraco)}\ndetails{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}\n#erro,#erro2{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}\n</style>\n<main><h1>Whey to a Million: m\xe9tricas</h1>\n<form id="entrar"><section><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><button>Entrar</button><p id="erro" role="alert"></p></section></form>\n<form id="criar" hidden><section><h2>Crie a sua senha</h2><p class="nota">\xc9 ela que abre esta p\xe1gina. Guarde bem. Se esquecer, volte por este mesmo endere\xe7o.</p><label for="nova">Senha nova, com 10 letras ou mais</label><input id="nova" type="password" autocomplete="new-password" minlength="10" maxlength="60" required><label for="nova2" style="margin-top:12px">Repita a senha</label><input id="nova2" type="password" autocomplete="new-password" required><button>Guardar e entrar</button><p id="erro2" role="alert"></p></section></form>\n<div id="tudo" hidden><section><label for="versao">Vers\xe3o do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>\n<script>\nconst $=i=>document.getElementById(i);let D,senha=\'\'\nconst NOMES={pasto:\'Pasto melhor\',negociador:\'Bom negociador\',obra:\'Obra barata\',rebanho:\'Rebanho forte\',reguladas:\'M\xe1quinas reguladas\',lote:\'Compra em lote\',transporte:\'Transporte barato\',maxima:\'Produ\xe7\xe3o m\xe1xima\',coleta:\'Coleta autom\xe1tica\',firme:\'Esteira firme\',manutencao:\'Manuten\xe7\xe3o\',concentrado:\'Whey concentrado\'}\nconst n=v=>v.toLocaleString(\'pt-BR\'),relogio=s=>Math.floor(s/3600)+\':\'+String(Math.floor(s/60)%60).padStart(2,\'0\')+\':\'+String(Math.floor(s)%60).padStart(2,\'0\'),pc=(a,b)=>b?Math.round(100*a/b)+\'%\':\'0%\'\nfunction el(tag,txt,pai,classe){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(classe)e.className=classe;if(pai)pai.append(e);return e}\nasync function pedir(rota,extra){const r=await fetch(rota,{method:\'POST\',body:JSON.stringify({senha,...extra})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||\'O servidor n\xe3o respondeu\');return j}\nfunction bloco(t,nota){const s=el(\'section\',null,$(\'corpo\'));el(\'h2\',t,s);el(\'p\',nota,s,\'nota\');return s}\nfunction barra(pai,nome,v,max,rotulo){const l=el(\'div\',null,pai,\'l\');el(\'span\',nome,l);const u=el(\'u\',null,el(\'i\',null,l));u.style.width=(max?100*v/max:0)+\'%\';el(\'em\',rotulo,l)}\nfunction lista(pai,pares,total){pares=pares.filter(p=>p[1]).sort((a,b)=>b[1]-a[1]);if(!pares.length)return el(\'p\',\'Ainda sem dados.\',pai,\'nota\');for(const[k,v]of pares)barra(pai,k,v,pares[0][1],pc(v,total))}\nfunction mostrar(){const V=D.versoes[$(\'versao\').value],c=$(\'corpo\');c.textContent=\'\';if(!V)return el(\'p\',\'Ainda ningu\xe9m jogou.\',c,\'nota\')\nconst s=V.soma,x=k=>s[k]||0,ini=x(\'comecou\')\nlet b=bloco(\'Partidas\',\'S\xf3 de quem aceitou enviar os dados de jogo.\'),g=el(\'div\',null,b,\'num\');for(const[a,t]of[[n(ini),\'come\xe7adas\'],[n(x(\'terminou\')),\'terminadas\'],[x(\'terminou\')?relogio(x(\'t_final\')/x(\'terminou\')):\'\u2013\',\'tempo m\xe9dio\']]){const d=el(\'div\',null,g);el(\'b\',a,d);el(\'span\',t,d)}\nb=bloco(\'At\xe9 onde as pessoas chegam\',\'Faturamento de cada ponto de skill. A queda entre uma linha e a seguinte \xe9 quem parou ali ou ainda est\xe1 jogando. O tempo ao lado \xe9 a m\xe9dia at\xe9 chegar ali.\');b.className=\'funil\';barra(b,\'Come\xe7o\',ini,ini,n(ini))\nD.pontos.forEach((p,i)=>barra(b,\'$ \'+n(p),x(`p${i}_n`),ini,pc(x(`p${i}_n`),ini)+(x(`p${i}_n`)?\' \u2022 \'+relogio(x(`p${i}_t`)/x(`p${i}_n`)):\'\')));barra(b,\'$ 1.000.000\',x(\'terminou\'),ini,pc(x(\'terminou\'),ini))\nconst g2=Object.entries(s).filter(([k])=>k.startsWith(\'g_\')).map(([k,v])=>[k.slice(2),v]);b=bloco(\'Gargalo\',\'Parte do tempo de jogo em que cada um segurou a produ\xe7\xe3o.\');lista(b,g2,g2.reduce((a,p)=>a+p[1],0))\nb=bloco(\'Skills\',\'De cada 100 partidas come\xe7adas, quantas escolheram.\');lista(b,Object.entries(NOMES).map(([k,v])=>[v,x(\'s_\'+k)]),ini)\nb=bloco(\'Velocidade no computador dos jogadores\',\'Imagens por segundo. O jogo fica bom a partir de 50.\');for(const[k,t]of[[\'f\',\'F\xe1brica com menos de 300 produtos soltos\'],[\'c\',\'F\xe1brica com 300 ou mais\']]){const tot=x(k+0)+x(k+1)+x(k+2);el(\'p\',t,b,\'nota\').style.margin=\'10px 0 2px\';if(!tot){el(\'p\',\'Ainda sem dados.\',b,\'nota\');continue}[\'Menos de 30\',\'De 30 a 50\',\'50 ou mais\'].forEach((q,i)=>barra(b,q,x(k+i),tot,pc(x(k+i),tot)))}\nb=bloco(\'Ranking\',\'Os 100 melhores desta vers\xe3o.\');if(!V.ranking.length)el(\'p\',\'Ainda ningu\xe9m bateu a meta.\',b,\'nota\')\nV.ranking.forEach((r,i)=>{const t=el(\'div\',null,b,\'t\');el(\'small\',i+1+\'\xba\',t);const d=el(\'div\',r.nome,t);el(\'br\',null,d);el(\'small\',new Date(r.quando).toLocaleString(\'pt-BR\'),d);el(\'b\',relogio(r.tempo/1000),t);const m=el(\'details\',null,t);el(\'summary\',\'Remover\',m)\nfor(const[txt,so]of[[\'Tirar este tempo do ranking\',false],[\'Trocar o nome por um neutro\',true]])el(\'button\',txt,m).onclick=async()=>{if(!confirm(txt+\': \'+r.nome+\'?\'))return;try{await pedir(\'/painel/remover\',{versao:V.versao,reg:r.reg,so_nome:so});await carregar()}catch(e){alert(e.message)}}})}\nasync function carregar(){const antes=$(\'versao\').value;D=await pedir(\'/painel/dados\');$(\'versao\').textContent=\'\';D.versoes.forEach((v,i)=>{el(\'option\',v.versao,$(\'versao\')).value=i});if(antes&&D.versoes[antes])$(\'versao\').value=antes;$(\'entrar\').hidden=true;$(\'tudo\').hidden=false;mostrar()}\nconst codigo=location.hash.slice(1);if(codigo){$(\'entrar\').hidden=true;$(\'criar\').hidden=false}\n$(\'criar\').onsubmit=async e=>{e.preventDefault();const s=$(\'nova\').value;if(s!==$(\'nova2\').value){$(\'erro2\').textContent=\'As duas senhas n\xe3o s\xe3o iguais.\';return}$(\'erro2\').textContent=\'\';try{await pedir(\'/painel/senha\',{codigo,nova:s});senha=s;history.replaceState(null,\'\',\'/painel\');$(\'criar\').hidden=true;$(\'entrar\').hidden=false;await carregar()}catch(x){$(\'erro2\').textContent=x.message;$(\'erro\').textContent=x.message}}\n$(\'versao\').onchange=mostrar;$(\'entrar\').onsubmit=async e=>{e.preventDefault();senha=$(\'senha\').value;$(\'erro\').textContent=\'\';try{await carregar()}catch(x){$(\'erro\').textContent=x.message}}\n</script></html>\n'
 
           META = 1_000_000
           POTE = 130
@@ -461,17 +459,42 @@ Resources:
 
           # ------------------------------------------------------------------ página do dono do jogo
 
-          def entrar(d, ip):
-              """Depois de 10 senhas erradas, o endereço espera 10 minutos."""
+          def embaralhar(senha, sal):
+              return hashlib.scrypt(senha.encode(), salt=sal, n=2 ** 14, r=8, p=1, dklen=32)
+
+
+          def criar_senha(d):
+              """Só abre com o código da pilha, que aparece no endereço Metricas, na conta da AWS do dono do jogo."""
+              nova = d.get("nova")
+              if not isinstance(nova, str) or not 10 <= len(nova) <= 60:
+                  raise Erro(400, "A senha precisa ter de 10 a 60 letras")
+              sal = os.urandom(16)
+              tabela.put_item(Item={"pk": "SENHA", "sk": "A", "sal": sal.hex(), "resumo": embaralhar(nova, sal).hex()})
+              return {"criada": True}
+
+
+          def confere(d, campo):
+              dado = d.get(campo)
+              if not isinstance(dado, str) or len(dado) > 100:
+                  return False
+              if campo == "codigo":
+                  return hmac.compare_digest(dado.encode(), os.environ["CODIGO"].encode())
+              i = pegar("SENHA")
+              if not i:
+                  raise Erro(409, "A senha ainda não foi criada. Abra o endereço Metricas que aparece na AWS")
+              return hmac.compare_digest(embaralhar(dado, bytes.fromhex(i["sal"])).hex(), i["resumo"])
+
+
+          def entrar(d, ip, campo):
+              """Depois de 10 erros, o endereço espera 10 minutos."""
               chave = {"pk": "IP#" + hashlib.sha256(ip.encode()).hexdigest()[:24], "sk": "A"}
               i = pegar(chave["pk"])
               vivo = i and int(i["expira"]) > agora()
               if vivo and int(i["erros"]) >= 10:
                   raise Erro(429, "Muitas tentativas. Espere 10 minutos")
-              senha = d.get("senha")
-              if not isinstance(senha, str) or not hmac.compare_digest(senha.encode(), os.environ["SENHA"].encode()):
+              if not confere(d, campo):
                   tabela.put_item(Item={**chave, "erros": int(i["erros"]) + 1 if vivo else 1, "expira": int(agora()) + 600})
-                  raise Erro(403, "Senha errada")
+                  raise Erro(403, "Senha errada" if campo == "senha" else "Este endereço não vale. Copie de novo o Metricas que aparece na AWS")
 
 
           def painel_dados(d):
@@ -521,7 +544,7 @@ Resources:
                   if caminho == "/registro":
                       return registro(q)
                   raise Erro(404, "não existe")
-              acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/painel/dados": painel_dados, "/painel/remover": painel_remover}.get(caminho)
+              acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
               if metodo != "POST" or not acao:
                   raise Erro(404, "não existe")
               if len(corpo) > 700_000:
@@ -533,7 +556,7 @@ Resources:
               if not isinstance(d, dict):
                   raise Erro(400, "pedido inválido")
               if caminho.startswith("/painel/"):
-                  entrar(d, ip)
+                  entrar(d, ip, "codigo" if caminho == "/painel/senha" else "senha")
               return acao(d)
 
 
@@ -581,6 +604,7 @@ Resources:
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Porta}/*'
   Gasto:
     Type: AWS::Budgets::Budget
+    Condition: TemEmail
     Properties:
       Budget:
         BudgetType: COST
@@ -594,5 +618,5 @@ Outputs:
     Description: Endereco do servidor. E este que o jogo usa.
     Value: !GetAtt Porta.ApiEndpoint
   Metricas:
-    Description: Pagina de metricas. Abra no celular e entre com a senha.
-    Value: !Sub '${Porta.ApiEndpoint}/painel'
+    Description: So seu, nao mande para ninguem. Abra para criar a senha da pagina de metricas.
+    Value: !Sub ['${Porta.ApiEndpoint}/painel#${Codigo}', {Codigo: !Select [2, !Split ['/', !Ref 'AWS::StackId']]}]

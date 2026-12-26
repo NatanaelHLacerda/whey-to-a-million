@@ -1,5 +1,6 @@
 """O mesmo servidor rodando neste computador, para testar o jogo sem a AWS. Nada fica guardado.
 Uso: pip install "moto>=5" boto3; python3 local.py [porta]       senha da página de métricas: senha-de-teste
+Para trocar a senha: /painel#codigo-de-teste
 Com AWS_ENDPOINT_URL_DYNAMODB, usa um DynamoDB local em vez do simulado."""
 import os
 import sys
@@ -8,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
 
-os.environ.update({"TABELA": os.environ.get("TABELA", "local"), "SENHA": "senha-de-teste", "AWS_DEFAULT_REGION": "sa-east-1", "AWS_ACCESS_KEY_ID": "teste", "AWS_SECRET_ACCESS_KEY": "teste"})
+os.environ.update({"TABELA": os.environ.get("TABELA", "local"), "CODIGO": "codigo-de-teste", "AWS_DEFAULT_REGION": "sa-east-1", "AWS_ACCESS_KEY_ID": "teste", "AWS_SECRET_ACCESS_KEY": "teste"})
 if "AWS_ENDPOINT_URL_DYNAMODB" not in os.environ:
     from moto import mock_aws
     mock_aws().start()
@@ -16,6 +17,7 @@ import funcao
 import tabela
 
 tabela.criar()
+funcao.criar_senha({"nova": "senha-de-teste"})
 hora = threading.local()
 funcao.agora = lambda: getattr(hora, "v", None) or time.time()      # os testes do jogo andam mais rápido que o relógio
 

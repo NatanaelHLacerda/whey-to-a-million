@@ -1,21 +1,18 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: 'Whey to a Million: ranking mundial e metricas. Apagar esta pilha apaga tudo.'
 Parameters:
-  Senha:
-    Type: String
-    NoEcho: true
-    MinLength: 10
-    MaxLength: 60
-    Description: Senha da pagina de metricas, com 10 letras ou mais. Use uma senha nova, so para isto.
   Email:
     Type: String
-    AllowedPattern: '[^@\s]+@[^@\s]+\.[^@\s]+'
-    Description: E-mail que recebe o aviso de gasto.
+    Default: ''
+    AllowedPattern: '|[^@\s]+@[^@\s]+\.[^@\s]+'
+    Description: E-mail que recebe o aviso de gasto. Vazio, o aviso nao e criado.
   AvisoDeGasto:
     Type: Number
     Default: 5
     MinValue: 1
     Description: Avisar quando o gasto do mes na conta passar deste valor, em dolares.
+Conditions:
+  TemEmail: !Not [!Equals [!Ref Email, '']]
 Resources:
   Tabela:
     Type: AWS::DynamoDB::Table
@@ -65,7 +62,7 @@ Resources:
       Role: !GetAtt Permissao.Arn
       LoggingConfig: {LogGroup: !Ref Registros, LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: WARN}
       Environment:
-        Variables: {TABELA: !Ref Tabela, SENHA: !Ref Senha}
+        Variables: {TABELA: !Ref Tabela, CODIGO: !Select [2, !Split ['/', !Ref 'AWS::StackId']]}
       Code:
         ZipFile: |
 @@CODIGO@@
@@ -98,6 +95,7 @@ Resources:
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Porta}/*'
   Gasto:
     Type: AWS::Budgets::Budget
+    Condition: TemEmail
     Properties:
       Budget:
         BudgetType: COST
@@ -111,5 +109,5 @@ Outputs:
     Description: Endereco do servidor. E este que o jogo usa.
     Value: !GetAtt Porta.ApiEndpoint
   Metricas:
-    Description: Pagina de metricas. Abra no celular e entre com a senha.
-    Value: !Sub '${Porta.ApiEndpoint}/painel'
+    Description: So seu, nao mande para ninguem. Abra para criar a senha da pagina de metricas.
+    Value: !Sub ['${Porta.ApiEndpoint}/painel#${Codigo}', {Codigo: !Select [2, !Split ['/', !Ref 'AWS::StackId']]}]

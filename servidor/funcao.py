@@ -10,6 +10,7 @@ O que fica na tabela (pk / sk):
   RANK#<versão> / <tempo...>     a lista em ordem de tempo
   REG#<registro>/ A              skills e planta da fábrica
   MET#<versão>  / A e B          somas das métricas, sem ligação com o jogador
+  SENHA         / A              a senha da página de métricas, embaralhada
 """
 import base64
 import hashlib
@@ -391,17 +392,42 @@ def apagar(d):
 
 # ------------------------------------------------------------------ página do dono do jogo
 
-def entrar(d, ip):
-    """Depois de 10 senhas erradas, o endereço espera 10 minutos."""
+def embaralhar(senha, sal):
+    return hashlib.scrypt(senha.encode(), salt=sal, n=2 ** 14, r=8, p=1, dklen=32)
+
+
+def criar_senha(d):
+    """Só abre com o código da pilha, que aparece no endereço Metricas, na conta da AWS do dono do jogo."""
+    nova = d.get("nova")
+    if not isinstance(nova, str) or not 10 <= len(nova) <= 60:
+        raise Erro(400, "A senha precisa ter de 10 a 60 letras")
+    sal = os.urandom(16)
+    tabela.put_item(Item={"pk": "SENHA", "sk": "A", "sal": sal.hex(), "resumo": embaralhar(nova, sal).hex()})
+    return {"criada": True}
+
+
+def confere(d, campo):
+    dado = d.get(campo)
+    if not isinstance(dado, str) or len(dado) > 100:
+        return False
+    if campo == "codigo":
+        return hmac.compare_digest(dado.encode(), os.environ["CODIGO"].encode())
+    i = pegar("SENHA")
+    if not i:
+        raise Erro(409, "A senha ainda não foi criada. Abra o endereço Metricas que aparece na AWS")
+    return hmac.compare_digest(embaralhar(dado, bytes.fromhex(i["sal"])).hex(), i["resumo"])
+
+
+def entrar(d, ip, campo):
+    """Depois de 10 erros, o endereço espera 10 minutos."""
     chave = {"pk": "IP#" + hashlib.sha256(ip.encode()).hexdigest()[:24], "sk": "A"}
     i = pegar(chave["pk"])
     vivo = i and int(i["expira"]) > agora()
     if vivo and int(i["erros"]) >= 10:
         raise Erro(429, "Muitas tentativas. Espere 10 minutos")
-    senha = d.get("senha")
-    if not isinstance(senha, str) or not hmac.compare_digest(senha.encode(), os.environ["SENHA"].encode()):
+    if not confere(d, campo):
         tabela.put_item(Item={**chave, "erros": int(i["erros"]) + 1 if vivo else 1, "expira": int(agora()) + 600})
-        raise Erro(403, "Senha errada")
+        raise Erro(403, "Senha errada" if campo == "senha" else "Este endereço não vale. Copie de novo o Metricas que aparece na AWS")
 
 
 def painel_dados(d):
@@ -451,7 +477,7 @@ def atender(metodo, caminho, q, corpo, ip):
         if caminho == "/registro":
             return registro(q)
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/painel/dados": painel_dados, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
     if metodo != "POST" or not acao:
         raise Erro(404, "não existe")
     if len(corpo) > 700_000:
@@ -463,7 +489,7 @@ def atender(metodo, caminho, q, corpo, ip):
     if not isinstance(d, dict):
         raise Erro(400, "pedido inválido")
     if caminho.startswith("/painel/"):
-        entrar(d, ip)
+        entrar(d, ip, "codigo" if caminho == "/painel/senha" else "senha")
     return acao(d)
 
 
