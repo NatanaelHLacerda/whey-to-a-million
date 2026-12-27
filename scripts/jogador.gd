@@ -206,7 +206,7 @@ func largar() -> void:
 		o.collision_mask = 1 | 4 | 16
 		var c: Peca = mundo.cercado_em(o.global_position, o.raca)
 		if c and not mundo.prender_vaca(o, c):
-			Partida.aviso.emit("Este cercado está cheio")
+			Partida.aviso.emit("Esta plataforma está cheia")
 
 
 func lancar() -> void:
@@ -234,7 +234,7 @@ func repetir_compra() -> void:
 
 func mover_peca(p: Peca) -> void:
 	if p.tipo == "cercado" and not p.vacas.is_empty():
-		Partida.aviso.emit("Tire a vaca antes de mover o cercado")
+		Partida.aviso.emit("Tire a vaca antes de mover a plataforma")
 		return
 	if p.caminhao and (p.caminhao.fora or p.caminhao.potes() > 0):
 		Partida.aviso.emit("Só dá para mover o caminhão parado e vazio")
@@ -415,10 +415,10 @@ func dica() -> String:
 	if segurando:
 		if segurando is Vaca:
 			var c: Peca = mundo.cercado_em(segurando.global_position, segurando.raca)
-			return "Leve a vaca até um cercado vazio" if not c else ("Solte agora: ela entra no cercado" if c.vagas_para(segurando.raca) > 0 else "Este cercado está cheio")
+			return "Leve a vaca até uma plataforma de ordenha vazia" if not c else ("Solte agora: ela entra na plataforma" if c.vagas_para(segurando.raca) > 0 else "Esta plataforma está cheia")
 		return "Solte sobre o caminhão para vender   •   botão direito lança"
 	if alvo is Vaca:
-		return "%s: %d L%s" % [alvo.nome(), int(alvo.leite), "" if alvo.cercado else ". Leve para um cercado"]
+		return "%s: %d L%s" % [alvo.nome(), int(alvo.leite), "" if alvo.cercado else ". Leve para uma plataforma de ordenha"]
 	if alvo is Produto:
 		return alvo.nome()
 	if alvo is Caminhao:

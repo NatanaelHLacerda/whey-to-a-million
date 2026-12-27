@@ -19,7 +19,7 @@ const FORA := {
 	"peca": ["mundo", "vacas", "presos", "fontes", "destinos", "caminhao", "luz", "_dentro", "_lampada", "_simbolo", "_entrada", "_nivel", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
 	"vaca": ["cercado", "segurado", "_anima"],
 	"produto": ["segurado", "passou"],
-	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
+	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa", "_avisou"],
 	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_arrasto", "_orig", "_pega", "_molde", "_seta", "_raio", "_modelos"],
 }
 
@@ -194,6 +194,9 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 	# partida da versão 0.2, que tinha balde: ganha o posto que agora vem no começo
 	if not mundo.pecas.any(func(p: Peca) -> bool: return p.tipo == "posto") and mundo.pode_colocar("posto", Vector2i(0, 6), 0):
 		mundo.por_peca("posto", Vector2i(0, 6), 0)
+		for z in [8, 9]:
+			if mundo.pode_colocar("tubo", Vector2i(0, z), 0):
+				mundo.por_peca("tubo", Vector2i(0, z), 0)
 	mundo.recalcular()
 	_por_caminhao(mundo.caminhao, d.caminhao)
 	_por(mundo.jogador, JOGADOR, d.jogador)

@@ -18,7 +18,6 @@ var caminhoes: Array[Caminhao] = []
 var jogador: Jogador
 var ceu: Ceu
 var hud: Hud
-var _perto := {}      # posto -> vacas ao alcance
 var _alimentados := {}      # cercado -> alimentador que cuida dele
 var _sem_salvar := 0.0
 var _vai_salvar := false
@@ -80,6 +79,8 @@ func _montar_inicio() -> void:
 	colocar("maquina", Vector2i(0, 1), 0)
 	colocar("embaladora", Vector2i(0, -1), 0)
 	colocar("posto", Vector2i(0, 6), 0)
+	for z in [8, 9]:
+		colocar("tubo", Vector2i(0, z), 0)
 	chegar_vaca("gir")
 
 
@@ -313,7 +314,6 @@ func soltar_vaca(v: Vaca) -> void:
 
 
 func _mudou_vaca() -> void:
-	_perto.clear()
 	_ligar_alimentadores()
 
 
@@ -322,18 +322,6 @@ func _arrumar_cercado(c: Peca) -> void:
 		var x := 0.0 if c.vacas.size() == 1 else (-0.6 if i == 0 else 0.6)
 		c.vacas[i].global_position = c.to_global(Vector3(x, 0.05, 0.35))
 		c.vacas[i].rotation = c.rotation
-
-
-func vacas_perto(posto: Peca) -> Array:
-	if not _perto.has(posto):
-		var l := []
-		var a := Rect2(posto.area())
-		for v in vacas:
-			if v.cercado:
-				if _distancia(a, Rect2(v.cercado.area())) <= Dados.ALCANCE_POSTO:
-					l.append(v)
-		_perto[posto] = l
-	return _perto[posto]
 
 
 static var _perto_ordem: Array[Vector2i] = []
@@ -533,7 +521,6 @@ func construir_reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
 
 ## Refaz quem está ligado a quem. Só liga SAÍDA com ENTRADA do mesmo produto: bocal com bocal, ou pelo tubo.
 func recalcular() -> void:
-	_perto.clear()
 	_achar_redes()
 	var recebe := {}      # máquina -> as que podem alimentá-la
 	for p in pecas:
@@ -560,6 +547,9 @@ func recalcular() -> void:
 	var com_saida := {}
 	for p: Peca in recebe:
 		match p.tipo:
+			"posto":
+				p.fontes.assign(recebe[p].keys())
+				com_saida.merge(recebe[p])
 			"receptor":
 				for q: Peca in recebe[p]:
 					q.destinos.append(p)
@@ -577,7 +567,12 @@ func recalcular() -> void:
 	for p: Peca in recebe:
 		var l: Array[String] = []
 		match p.tipo:
+			"cercado":
+				if not com_saida.has(p):
+					l.append("a SAÍDA a um posto de coleta")
 			"posto":
+				if p.fontes.is_empty():
+					l.append("a ENTRADA a uma plataforma de ordenha")
 				if p.destinos.is_empty():
 					l.append("a SAÍDA a um receptor")
 			"receptor":
@@ -641,8 +636,8 @@ func _enterra(c: Vector2i) -> bool:
 	return VIA.has_point(c) or (chao.has(c) and chao[c].tipo == "cercado")
 
 
-const QUEM_SAI := {"leite cru": "do posto", "leite": "do receptor", "whey": "da máquina"}
-const QUEM_ENTRA := {"leite cru": "o receptor", "leite": "a máquina", "whey": "a embaladora"}
+const QUEM_SAI := {"ordenha": "da plataforma de ordenha", "leite cru": "do posto", "leite": "do receptor", "whey": "da máquina"}
+const QUEM_ENTRA := {"ordenha": "o posto", "leite cru": "o receptor", "leite": "a máquina", "whey": "a embaladora"}
 
 
 ## O que o encanamento deste tubo está ligando, para a dica na tela.
@@ -652,10 +647,10 @@ func o_que_liga(tubo: Peca) -> String:
 	var solto: Array[String] = []
 	for passa: String in QUEM_SAI:
 		if r.sai.has(passa) and r.entra.has(passa):
-			var t := "%s %s para %s" % [passa.trim_suffix(" cru"), QUEM_SAI[passa], QUEM_ENTRA[passa]]
-			if passa == "leite cru":
+			var t := "%s %s para %s" % ["whey" if passa == "whey" else "leite", QUEM_SAI[passa], QUEM_ENTRA[passa]]
+			if passa in ["ordenha", "leite cru"]:      # nos dois, quem mede é o posto
 				var vazao := 0.0
-				for q: Peca in r.sai[passa]:
+				for q: Peca in (r.entra if passa == "ordenha" else r.sai)[passa]:
 					vazao += q._vazao
 				t += " (%s)" % ("%s L por segundo" % Peca._numero(vazao) if vazao >= 0.05 else "parado agora")
 			l.append(t)
@@ -757,6 +752,8 @@ func gargalo() -> String:
 		if v.produzindo():
 			leite += Dados.RACAS[v.raca].lps * Partida.leite() * 60.0 / Partida.litros_pote()
 	if leite <= 0.0:
+		if vacas.any(func(v: Vaca) -> bool: return v.cercado and v.cercado.falta != ""):
+			return "encaixe"
 		return "vacas"
 	if no_chao >= Dados.LIMITE_SOLTOS:
 		return "chão cheio"

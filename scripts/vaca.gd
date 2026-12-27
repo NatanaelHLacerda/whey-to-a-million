@@ -1,6 +1,6 @@
 class_name Vaca
 extends RigidBody3D
-## Vaca. Só dá leite dentro de um cercado com ração.
+## Vaca. Só dá leite em uma plataforma de ordenha com ração e com a saída ligada a um posto.
 
 var raca := "gir"
 var leite := 0.0
@@ -27,7 +27,7 @@ func nome() -> String:
 
 
 func produzindo() -> bool:
-	return cercado != null and not segurado and (cercado.racao > 0.0 or sem_racao < Dados.RACAS[raca].extra_s)
+	return cercado != null and cercado.falta == "" and not segurado and (cercado.racao > 0.0 or sem_racao < Dados.RACAS[raca].extra_s)
 
 
 func passo(dt: float) -> void:
@@ -36,7 +36,7 @@ func passo(dt: float) -> void:
 		_anima.play(gesto, 0.3)
 	if cercado and cercado.racao > 0.0:
 		sem_racao = 0.0
-	elif cercado:
+	elif cercado and cercado.falta == "":
 		sem_racao += dt
 	if produzindo():
 		leite = minf(Dados.UBERE_L, leite + Dados.RACAS[raca].lps * Partida.leite() * dt)

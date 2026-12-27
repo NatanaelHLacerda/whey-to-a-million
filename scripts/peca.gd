@@ -98,15 +98,15 @@ func descricao() -> String:
 		return "%s sem operar: %s" % [nome(), falta]
 	match tipo:
 		"cercado":
-			return "%s: %s, %s" % [nome(), "vazio" if vacas.is_empty() else vacas[0].nome(), "ração automática" if mundo.tem_alimentador(self) else "ração para %d min" % ceili(racao / 60.0)]
+			return "%s: %s, %s" % [nome(), "vazia" if vacas.is_empty() else vacas[0].nome(), "ração automática" if mundo.tem_alimentador(self) else "ração para %d min" % ceili(racao / 60.0)]
 		"alimentador":
 			return "%s: cuida de %d de %d vacas" % [nome(), n_vacas(), Dados.VACAS_ALIMENTADOR]
 		"receptor":
 			return "%s: %d L de leite   •   %s   •   cada pote usa %d L" % [nome(), floori(estoque + 0.001), "sem leite chegando" if _vazao < 0.05 else "+%s L por segundo" % _numero(_vazao), roundi(Partida.litros_pote())]
 		"posto":
-			var perto: Array = mundo.vacas_perto(self)
+			var perto: Array = vacas_ligadas()
 			if perto.is_empty():
-				return "%s: nenhuma vaca em cercado a até %d m" % [nome(), Dados.ALCANCE_POSTO]
+				return nome() + ": nenhuma vaca nas plataformas ligadas"
 			if destinos.all(func(r: Peca) -> bool: return r.falta != ""):
 				return nome() + ": esperando o receptor, que está sem encaixe"
 			if _vazao < 0.05:
@@ -127,7 +127,15 @@ static func _numero(v: float) -> String:
 	return ("%.1f" % v).trim_suffix(".0").replace(".", ",")
 
 
-## Vacas nos cercados que o alimentador abastece.
+## Vacas nas plataformas ligadas a este posto.
+func vacas_ligadas() -> Array[Vaca]:
+	var l: Array[Vaca] = []
+	for c in fontes:
+		l.append_array(c.vacas)
+	return l
+
+
+## Vacas nas plataformas que o alimentador abastece.
 func n_vacas() -> int:
 	return destinos.reduce(func(n: int, c: Peca) -> int: return n + c.vacas.size(), 0)
 
@@ -153,6 +161,7 @@ func passo(dt: float) -> void:
 			"cercado":
 				if not vacas.is_empty():
 					racao = maxf(0.0, racao - dt)
+				fez = vacas.any(func(v: Vaca) -> bool: return v.produzindo() and v.leite < Dados.UBERE_L)
 			"alimentador":
 				for c in destinos:
 					c.racao = Dados.COCHO_S
@@ -183,7 +192,7 @@ func _passo_posto(dt: float) -> bool:
 	for r in destinos:
 		if r.falta != "":
 			continue
-		for v: Vaca in mundo.vacas_perto(self):
+		for v: Vaca in vacas_ligadas():
 			var l := v.tirar(minf(resta, Dados.RECEPTOR_L - r.estoque))
 			if l > 0.0:
 				r.estoque += l
@@ -366,6 +375,7 @@ func _montar() -> void:
 	match tipo:
 		"cercado":
 			_montar_cercado()
+			_montar_lampada(2.1)
 			return
 		"tubo":
 			return      # quem desenha é desenhar_tubo(), que precisa conhecer os vizinhos
@@ -458,11 +468,15 @@ func _montar() -> void:
 	if tipo == "alimentador":
 		for l in [-1, 1]:
 			Malhas.texto(self, titulo, Vector3(l * 0.445, 1.42, 0), 40, navy, Vector3(0, 90.0 * l, 0))
-	_lampada = Malhas.esfera(self, 0.13, Vector3(0, a + 0.28, 0), COR_LUZ[0])
-	_simbolo = Malhas.texto(self, "", Vector3(0, a + 0.62, 0), 56, Color.WHITE)
+	_montar_lampada(a + 0.28)
+
+
+func _montar_lampada(y: float) -> void:
+	_lampada = Malhas.esfera(self, 0.13, Vector3(0, y, 0), COR_LUZ[0])
+	_simbolo = Malhas.texto(self, "", Vector3(0, y + 0.34, 0), 56, Color.WHITE)
 	_simbolo.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_simbolo.outline_size = 14
-	_simbolo.outline_modulate = navy
+	_simbolo.outline_modulate = Color("142b38")
 
 
 ## Caixa com a base no zero, para o nível subir ao mudar a escala.
@@ -481,15 +495,20 @@ func _montar_encaixes() -> void:
 	for lado: String in Dados.ENCAIXES[tipo]:
 		var s := 1.0 if lado == "entra" else -1.0
 		var cor := Color("4aa3cf") if lado == "entra" else Color("f1c84b")
-		for i in t.x:
-			var x := i - (t.x - 1) / 2.0
+		for x: float in _colunas():
 			Malhas.cilindro(self, 0.14, 0.4, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.21)), Color("c3ccd0"), Vector3(90, 0, 0))
 			Malhas.cilindro(self, 0.2, 0.08, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.05)), cor, Vector3(90, 0, 0))
 			Malhas.cilindro(self, 0.11, 0.02, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.005)), Color("142b38"), Vector3(90, 0, 0))
 		var face: float = {"posto": 0.76, "receptor": 0.95}.get(tipo, t.y / 2.0 - 0.01)
-		var texto := Malhas.texto(self, "ENTRADA" if lado == "entra" else "SAÍDA", Vector3(0, 0.75 if tipo == "posto" else 0.36, s * face), 20, Color("ffffff"), Vector3(0, 0.0 if s > 0.0 else 180.0, 0))
+		var texto := Malhas.texto(self, "ENTRADA" if lado == "entra" else "SAÍDA", Vector3(0, 0.75 if tipo in ["posto", "cercado"] else 0.36, s * face), 20, Color("ffffff"), Vector3(0, 0.0 if s > 0.0 else 180.0, 0))
 		texto.outline_size = 8
 		texto.outline_modulate = Color("142b38")
+
+
+## Onde ficam os bocais na largura da peça: um por metro; na plataforma de ordenha, só um, no meio.
+func _colunas() -> Array:
+	var n: int = Dados.PECAS[tipo].tam.x
+	return [0.0] if tipo == "cercado" else range(n).map(func(i: int) -> float: return i - (n - 1) / 2.0)
 
 
 ## Cada bocal, no mapa: a célula da máquina, a célula de fora, o que passa e se sai ou entra.
@@ -500,8 +519,8 @@ func encaixes() -> Array[Dictionary]:
 	var meio := Vector2(celula) + Vector2(tamanho(tipo, giro)) / 2.0
 	for lado: String in Dados.ENCAIXES.get(tipo, {}):
 		var s := -1.0 if lado == "entra" else 1.0
-		for i in t.x:
-			var p := meio + f.orthogonal() * (i - (t.x - 1) / 2.0)
+		for x: float in _colunas():
+			var p := meio + f.orthogonal() * x
 			l.append({"dentro": Vector2i((p + f * s * (t.y / 2.0 - 0.5)).floor()), "fora": Vector2i((p + f * s * (t.y / 2.0 + 0.5)).floor()), "sai": lado == "sai", "passa": Dados.ENCAIXES[tipo][lado]})
 	return l
 
@@ -567,20 +586,35 @@ func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool, uti
 		Malhas.cilindro(_cano, RAIO_TUBO + 0.025, 0.1, eixo, navy, Vector3(0, 0, 90) if ao_longo_x else Vector3(90, 0, 0))
 
 
+## Plataforma de ordenha: piso e grades de metal, cocho e a linha que leva o leite da teteira até a SAÍDA.
 func _montar_cercado() -> void:
-	var madeira := Color("a87549")
-	Malhas.caixa(self, Vector3(3, 0.04, 3), Vector3(0, 0.02, 0), Color("b9a06a"))
+	var aco := Color("aeb9be")
+	var navy := Color("142b38")
+	var teal := Color("0b7e86")
+	Malhas.caixa(self, Vector3(3, 0.05, 3), Vector3(0, 0.025, 0), Color("7f8c92"))
+	for i in 5:      # ranhuras do piso
+		Malhas.caixa(self, Vector3(2.7, 0.012, 0.05), Vector3(0, 0.054, -0.55 + i * 0.42), navy)
 	for g in 4:
 		var lado := Node3D.new()
 		lado.rotation_degrees.y = g * 90
 		add_child(lado)
-		Malhas.caixa(lado, Vector3(0.14, 1.25, 0.14), Vector3(-1.42, 0.62, -1.42), Color("8a5f3a"))
+		Malhas.cilindro(lado, 0.07, 1.25, Vector3(-1.42, 0.625, -1.42), navy)
+		Malhas.cilindro(lado, 0.08, 0.05, Vector3(-1.42, 1.27, -1.42), teal)
 		for y in [0.5, 1.0]:
-			Malhas.caixa(lado, Vector3(2.8, 0.1, 0.07), Vector3(0, y, -1.42), madeira)
+			Malhas.cilindro(lado, 0.04, 2.84, Vector3(0, y, -1.42), aco, Vector3(0, 0, 90))
 			var d := Vector3(0, y, -1.42).rotated(Vector3.UP, g * PI / 2.0)
 			Malhas.colisao(self, Vector3(3, 0.1, 0.1) if g % 2 == 0 else Vector3(0.1, 0.1, 3), d)
-	Malhas.caixa(self, Vector3(1.5, 0.45, 0.5), Vector3(0, 0.24, -1.05), Color("7a5232"))
+	Malhas.caixa(self, Vector3(1.5, 0.45, 0.5), Vector3(0, 0.27, -1.05), aco)
 	Malhas.colisao(self, Vector3(1.5, 0.5, 0.5), Vector3(0, 0.25, -1.05))
+	# ordenhadeira: caixa do pulsador, mangueira até o úbere e linha de leite até o bocal
+	var y := ALTURA_TUBO
+	Malhas.caixa(self, Vector3(0.16, 0.5, 0.4), Vector3(1.27, 0.8, 0.55), teal)
+	Malhas.cilindro(self, 0.05, 1.8, Vector3(1.27, y, -0.35), Color("4aa3cf"), Vector3(90, 0, 0))
+	Malhas.cilindro(self, 0.05, 0.4, Vector3(1.27, y + 0.15, 0.55), Color("4aa3cf"))
+	Malhas.cilindro(self, 0.05, 1.27, Vector3(0.635, y, -1.25), Color("4aa3cf"), Vector3(0, 0, 90))
+	Malhas.esfera(self, 0.05, Vector3(1.27, y, -1.25), Color("4aa3cf"))
+	Malhas.cilindro(self, 0.03, 1.2, Vector3(0.68, 0.6, 0.55), navy, Vector3(0, 0, -70))
+	Malhas.cilindro(self, 0.09, 0.1, Vector3(0.12, 0.4, 0.55), aco)
 	var b := BoxMesh.new()
 	b.size = Vector3(1.35, 0.3, 0.4)
 	var st := SurfaceTool.new()

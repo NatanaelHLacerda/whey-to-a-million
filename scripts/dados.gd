@@ -20,7 +20,6 @@ const SALARIO_50L := 5.0
 const AUMENTO := 1.05            # cada unidade custa 5% a mais que a anterior
 const UBERE_L := 50.0            # leite que a vaca guarda até o posto tirar
 const COCHO_S := 1200.0          # cocho cheio: 20 minutos reais
-const ALCANCE_POSTO := 5.0
 const ALCANCE_ALIMENTADOR := 5.0
 const VACAS_ALIMENTADOR := 6
 const LIMITE_SOLTOS := 200       # objetos no chão: acima disto, as embaladoras param
@@ -71,14 +70,14 @@ const CONSERTO_S := 3.0          # tempo segurando a chave inglesa
 const RACAS := {
 	"gir": {"nome": "Gir Leiteiro", "lps": 5.0, "preco": 800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("a65a35"), "mancha": Color("7d3f22"), "nota": "A mais barata"},
 	"girolando": {"nome": "Girolando", "lps": 7.5, "preco": 1900.0, "racao": 1.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("3b2f2a"), "mancha": Color("1f1815"), "nota": "Come metade"},
-	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("c98d55"), "mancha": Color("a56c38"), "nota": "Cabem 2 por cercado"},
+	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("c98d55"), "mancha": Color("a56c38"), "nota": "Cabem 2 por plataforma"},
 	"pardo": {"nome": "Pardo-Suíço", "lps": 12.5, "preco": 4800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 600.0, "cor": Color("8d7a6b"), "mancha": Color("64554a"), "nota": "10 min com cocho vazio"},
 	"holandesa": {"nome": "Holandesa", "lps": 15.0, "preco": 6200.0, "racao": 3.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("f2f2ee"), "mancha": Color("26262a"), "nota": "A que dá mais leite"},
 }
 
 ## tam: largura x profundidade em metros. ppm: potes por minuto.
 const PECAS := {
-	"cercado": {"nome": "Cercado", "tam": Vector2i(3, 3), "preco": 2300.0, "ppm": 0.0, "nota": "1 vaca"},
+	"cercado": {"nome": "Plataforma de ordenha", "tam": Vector2i(3, 3), "preco": 2300.0, "ppm": 0.0, "nota": "1 vaca"},
 	"alimentador": {"nome": "Alimentador", "tam": Vector2i(1, 2), "preco": 2000.0, "ppm": 0.0, "nota": "6 vacas, alcance 5 m"},
 	"posto": {"nome": "Posto de coleta", "tam": Vector2i(1, 2), "preco": 3000.0, "ppm": 10.0, "nota": "10 potes/min, alcance 5 m"},
 	"receptor": {"nome": "Receptor", "tam": Vector2i(2, 2), "preco": 3000.0, "ppm": 80.0, "nota": "80 potes/min, até 8 máquinas"},
@@ -96,7 +95,7 @@ const SKILLS := {
 	"FAZENDA": [
 		{"id": "pasto", "nome": "Pasto melhor", "nota": "+20% de leite"},
 		{"id": "negociador", "nome": "Bom negociador", "nota": "Vacas 25% mais baratas"},
-		{"id": "obra", "nome": "Obra barata", "nota": "Cercados 40% mais baratos"},
+		{"id": "obra", "nome": "Obra barata", "nota": "Plataformas de ordenha 40% mais baratas"},
 		{"id": "rebanho", "nome": "Rebanho forte", "nota": "Mais 20% de leite"},
 	],
 	"FÁBRICA": [
@@ -115,7 +114,8 @@ const SKILLS := {
 
 ## O que entra por trás e o que sai pela frente de cada máquina. Só liga quando uma SAÍDA encontra a ENTRADA certa.
 const ENCAIXES := {
-	"posto": {"sai": "leite cru"},
+	"cercado": {"sai": "ordenha"},      # a plataforma de ordenha
+	"posto": {"entra": "ordenha", "sai": "leite cru"},
 	"receptor": {"entra": "leite cru", "sai": "leite"},
 	"maquina": {"entra": "leite", "sai": "whey"},
 	"embaladora": {"entra": "whey"},

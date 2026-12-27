@@ -111,15 +111,27 @@ func _primeira_venda() -> void:
 	await passos(30)
 	perto(m.pecas[1].estoque, 75, 1.5, "o leite que virou whey saiu do contador: 225 L entraram, 150 foram usados")
 	ok(m.produtos.size() == 1, "1 vaca enche o primeiro pote em menos de 1 minuto (%d)" % m.produtos.size())
-	m.retirar(m.pecas[4])
+	var posto: Peca = m.pecas[4]
+	var receptor: Peca = m.pecas[1]
+	m.retirar(posto)
 	v.leite = 0.0
+	var racao: float = m.pecas[0].racao
 	await passos(12)
-	perto(v.leite, 50, 0.01, "sem posto por perto, a vaca guarda até 50 L")
-	ok(m.gargalo() == "coleta", "e o gargalo mostra a coleta")
+	ok(v.leite == 0.0 and m.pecas[0].racao == racao, "sem o tubo até um posto, a plataforma não ordenha nem gasta ração")
+	ok(m.gargalo() == "encaixe" and m.pecas[0].luz == Peca.Luz.SOLTA, "e o gargalo mostra o encaixe")
+	ok(m.pecas[0].descricao() == "Plataforma de ordenha sem operar: ligue a SAÍDA a um posto de coleta", "ela diz o que falta (%s)" % m.pecas[0].descricao())
 	ok(m.pecas[1].descricao() == "Receptor sem operar: ligue a ENTRADA a um posto", "o receptor avisa o que falta (%s)" % m.pecas[1].descricao())
+	m.fixar(posto, Vector2i(0, 6), 0)
+	m.retirar(receptor)
+	await passos(12)
+	perto(v.leite, 50, 0.01, "com o posto esperando, a vaca guarda até 50 L")
+	ok(m.gargalo() == "coleta", "e o gargalo mostra a coleta")
+	m.fixar(receptor, Vector2i(0, 4), 0)
 	var longe: Peca = m.colocar("posto", Vector2i(30, 30), 0)
+	ok(longe.falta == "ligue a ENTRADA a uma plataforma de ordenha e a SAÍDA a um receptor", "posto solto pede os dois encaixes")
+	m.colocar("cercado", Vector2i(29, 32), 0)
 	m.colocar("receptor", Vector2i(30, 28), 0)
-	ok("nenhuma vaca" in longe.descricao(), "posto longe das vacas avisa (%s)" % longe.descricao())
+	ok("nenhuma vaca" in longe.descricao(), "posto ligado a uma plataforma vazia avisa (%s)" % longe.descricao())
 	if m.produtos.is_empty():
 		return
 	await _vender_a_mao(m.produtos[0])
@@ -178,10 +190,10 @@ func _encaixes() -> void:
 		var ponta := Vector2(20, 20)      # canto de trás do posto; cada peça começa onde a anterior termina
 		var f := Vector2(0, -1).rotated(g * PI / 2.0).round()
 		var l := f.orthogonal().round()
-		for t: String in ["posto", "receptor", "maquina", "embaladora"]:
+		for t: String in ["cercado", "posto", "receptor", "maquina", "embaladora"]:
 			var tam: Vector2i = Dados.PECAS[t].tam
-			var a := ponta
-			var b := ponta + f * tam.y + l * tam.x
+			var a := ponta - (l if t == "cercado" else Vector2.ZERO)      # 3 m de largura, com a saída no meio
+			var b := a + f * tam.y + l * tam.x
 			linha.append(m.colocar(t, Vector2i(a.min(b).round()), g))
 			ponta += f * tam.y
 		ok(linha.all(func(q: Peca) -> bool: return q.falta == ""), "linha encostada liga no giro %d %s" % [g, linha.map(func(q: Peca) -> String: return q.falta)])
@@ -203,7 +215,7 @@ func _encaixes() -> void:
 		m.colocar("tubo", c, 0)
 	m.retirar(m.pecas[4])
 	m.colocar("tubo", Vector2i(0, 6), 0)
-	ok(lado.falta == "" and lado.destinos == ([m.pecas[1]] as Array[Peca]), "dando a volta até a ENTRADA, o tubo liga")
+	ok(not "SAÍDA" in lado.falta and lado.destinos == ([m.pecas[1]] as Array[Peca]), "dando a volta até a ENTRADA, o tubo liga")
 	var direto: Peca = m.colocar("posto", Vector2i(20, 23), 0)
 	m.colocar("maquina", Vector2i(20, 20), 0)
 	ok(direto.falta != "" and m.pecas[-1].fontes.is_empty(), "posto não liga direto na máquina: precisa do receptor")
@@ -334,11 +346,14 @@ func _linha_automatica() -> void:
 	m.jogador.largar()
 	var posto: Peca = m.pecas[4]
 	ok(posto.tipo == "posto" and posto.destinos.size() == 1, "posto encostado no receptor se liga sozinho")
-	ok(m.vacas_perto(posto).size() == 1, "posto alcança vaca a até 5 m")
+	ok(posto.vacas_ligadas().size() == 1, "o posto recebe da plataforma ligada pelo tubo")
 	# troca a Gir por vacas fortes para encher o posto (10 potes/min = 1500 L/min)
 	for i in 2:
 		var c: Peca = m.colocar("cercado", Vector2i(2 + i * 3, 8), 0)
 		m.prender_vaca(m.chegar_vaca("holandesa"), c)
+	for c: Vector2i in [Vector2i(1, 8), Vector2i(1, 7), Vector2i(2, 7), Vector2i(3, 7), Vector2i(4, 7), Vector2i(5, 7), Vector2i(6, 7)]:
+		m.colocar("tubo", c, 0)
+	ok(posto.vacas_ligadas().size() == 3, "um tubo só junta o leite de 3 plataformas")
 	# esteira da embaladora até a encaixotadora, e dela até o caminhão
 	m.retirar(m.pecas[3])
 	var emb: Peca = m.colocar("embaladora", Vector2i(3, -1), 1)
@@ -369,8 +384,13 @@ func _linha_automatica() -> void:
 	m.criar_produto(true, Vector3(-1.5, 0.9, -4.5))
 	await passos(5)
 	ok(m.caminhao.caixas == 1, "caixa entra no caminhão pela esteira")
+	var avisos: Array[String] = []
+	var ouvir := func(t: String) -> void: avisos.append(t)
+	Partida.aviso.connect(ouvir)
 	m.criar_produto(false, Vector3(-1.5, 0.85, -4.5)).da_mao = true
 	await passos(5)
+	Partida.aviso.disconnect(ouvir)
+	ok(avisos.filter(func(t: String) -> bool: return t.begins_with("Pote solto não entra")).size() == 1, "e o jogo explica por quê, uma vez")
 	ok(m.caminhao.avulsos == 0, "esteira de potes não carrega o caminhão")
 	for i in 4:
 		m.criar_produto(true, Vector3(-3 + i * 1.0, 1.8, -9))
@@ -396,6 +416,9 @@ func _linha_automatica() -> void:
 	m.fixar(coleta, Vector2i(-9, 6), 1)
 	m.colocar("esteira", Vector2i(-6, 6), 0)
 	m.prender_vaca(m.vacas[0], m.colocar("cercado", Vector2i(-5, 5), 0))
+	m.construir_reta("tubo", Vector2i(-4, 4), Vector2i(-10, 4), 0)      # da saída da plataforma, dando a volta, até a entrada do posto
+	m.construir_reta("tubo", Vector2i(-10, 5), Vector2i(-10, 6), 0)
+	ok(m.canos[Vector2i(-6, 4)].descricao().begins_with("Tubo: leva leite da plataforma de ordenha para o posto"), "o tubo diz que leva o leite da plataforma")
 	ok(m.construir_reta("tubo", Vector2i(-7, 6), Vector2i(0, 6), 0), "tubo passa sob a esteira e o cercado")
 	var tubos := range(-7, 1).map(func(x: int) -> Peca: return m.canos[Vector2i(x, 6)])
 	ok(tubos.map(func(q: Peca) -> bool: return q._forma[1]) == [false, false, true, true, true, false, false, false], "e vai por baixo da terra só no cercado")
@@ -520,7 +543,7 @@ func _skills() -> void:
 	Partida.reiniciar()
 	ok(Partida.skills.is_empty() and Partida.pontos_ganhos == 0 and Partida.preco("gir") == 800.0, "nova partida zera tudo")
 	await novo_mundo()
-	m.retirar(m.pecas[4])      # sem o posto, dá para medir o leite na vaca
+	m.pecas[4].quebrada = true      # com o posto quebrado, dá para medir o leite na vaca
 	# efeito de cada uma
 	_aprender(["pasto"])
 	perto(Partida.leite(), 1.2, 0.0001, "Pasto melhor: +20% de leite")
@@ -554,7 +577,6 @@ func _skills() -> void:
 	_aprender(["concentrado"])
 	perto(Partida.litros_pote(), 120, 0, "Whey concentrado: 120 L por pote")
 	# na fábrica de verdade: 120 L fazem 1 pote
-	m.colocar("posto", Vector2i(0, 6), 0).quebrada = true      # encaixado, mas sem trazer mais leite
 	var antes_de: int = m.produtos.size()
 	m.pecas[1].estoque = 120.0
 	await passos(25)
@@ -758,6 +780,9 @@ func _fabrica() -> void:
 	m.colocar("encaixotadora", Vector2i(0, -5), 0)
 	for z in [-6, -7]:
 		m.colocar("esteira", Vector2i(0, z), 0)
+	for x in range(-3, 7):
+		if x != 0:
+			m.colocar("tubo", Vector2i(x, 9), 0)
 	for x in [-4, 2, 5]:
 		m.prender_vaca(m.chegar_vaca("holandesa"), m.colocar("cercado", Vector2i(x, 10), 0))
 
@@ -852,7 +877,7 @@ func _salvamento() -> void:
 	m.salvar()
 	_reabrir(false)
 	ok(m.produtos.size() == 1 and not m.produtos[0].segurado and m.produtos[0].position.distance_to(Vector3(20, 1.5, 20)) < 0.01, "pote na mão fica solto no mesmo lugar")
-	ok(m.pecas.size() == 5 and m.chao.has(Vector2i(0, 1)) and m.chao[Vector2i(0, 1)].tipo == "maquina", "peça na mão volta para onde estava")
+	ok(m.pecas.size() == 7 and m.chao.has(Vector2i(0, 1)) and m.chao[Vector2i(0, 1)].tipo == "maquina", "peça na mão volta para onde estava")
 	ok(m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "embaladora")[0].fontes.size() == 1, "as ligações são refeitas")
 
 	# abrir e fechar sem jogar não estraga nada
@@ -877,7 +902,7 @@ func _salvamento() -> void:
 	for fim in ["", ".copia"]:
 		FileAccess.open(Salvo.arquivo + fim, FileAccess.WRITE).store_string("lixo")
 	_reabrir(false)
-	ok(Partida.tempo == 0.0 and m.pecas.size() == 5 and "defeito" in m.hud._t_texto.text, "os dois estragados: avisa e abre uma partida nova")
+	ok(Partida.tempo == 0.0 and m.pecas.size() == 7 and "defeito" in m.hud._t_texto.text, "os dois estragados: avisa e abre uma partida nova")
 	ok(FileAccess.file_exists(Salvo.arquivo + ".defeito") and not Salvo.existe(), "o arquivo com defeito é guardado à parte")
 	DirAccess.remove_absolute(Salvo.arquivo + ".defeito")
 
@@ -914,7 +939,7 @@ func _salvamento() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	m = get_tree().current_scene
-	ok(not Salvo.existe() and Partida.tempo == 0.0 and m.pecas.size() == 5 and m.hud._tela.visible, "confirmar apaga e volta ao começo")
+	ok(not Salvo.existe() and Partida.tempo == 0.0 and m.pecas.size() == 7 and m.hud._tela.visible, "confirmar apaga e volta ao começo")
 
 
 ## A mesma fábrica, com e sem fechar o jogo no meio, tem que produzir o mesmo.
@@ -964,6 +989,9 @@ func _alimentador() -> void:
 		var c: Peca = m.colocar("cercado", Vector2i(20 + (i % 4) * 3, 20 if i < 4 else 25), 0)
 		m.prender_vaca(m.chegar_vaca("gir"), c)
 		cs.append(c)
+	for x in range(21, 31):      # as 4 da frente ligadas a um posto
+		m.colocar("tubo", Vector2i(x, 19), 0)
+	m.colocar("posto", Vector2i(25, 17), 0)
 	var a: Peca = m.construir("alimentador", Vector2i(22, 23), 0)
 	ok(a != null and a.n_vacas() == 6, "cuida de 6 vacas e não mais (%d)" % a.n_vacas())
 	perto(Partida.preco("alimentador"), 2100, 0, "o segundo custa 5% a mais")

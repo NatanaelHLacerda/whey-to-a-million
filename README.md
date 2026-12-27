@@ -15,8 +15,8 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 
 ## Primeiros passos no jogo
 
-1. Segure a vaca com o botão esquerdo e leve até o cercado.
-2. O posto de coleta tira o leite sozinho. O primeiro pote sai em menos de 1 minuto.
+1. Segure a vaca com o botão esquerdo e leve até a plataforma de ordenha.
+2. O leite vai sozinho pelo tubo até o posto de coleta. O primeiro pote sai em menos de 1 minuto.
 3. Segure o pote com o botão esquerdo e solte sobre o caminhão.
 4. Aperte **E** no caminhão para vender.
 5. Aperte **B** para abrir a loja e crescer.
@@ -52,7 +52,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 ## O que ainda falta
 
 - Níveis 2 e 3 do manuseio
-- Troca de raça direto no cercado
+- Troca de raça direto na plataforma
 - Peças em alturas diferentes
 - Pilha de 20 potes contando como 1 objeto
 - Ligar o ranking mundial: falta pôr o servidor na AWS (`servidor/LEIA-ME.md`)

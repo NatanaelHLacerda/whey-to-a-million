@@ -89,8 +89,11 @@ func cheio() -> bool:
 
 func descricao() -> String:
 	if potes() == 0:
-		return "Caminhão vazio: solte potes ou caixas aqui"
+		return "Caminhão vazio: caixas pela esteira ou à mão, potes só à mão"
 	return "Caminhão com %d potes: [E] despachar (frete %s)" % [potes(), Dados.dinheiro(Dados.FRETE)]
+
+
+var _avisou := -INF      # quando avisou sobre pote solto na esteira
 
 
 func passo(dt: float) -> void:
@@ -117,6 +120,9 @@ func passo(dt: float) -> void:
 				if cheio():
 					despachar()
 					break
+			elif c is Produto and not c.eh_caixa() and not c.da_mao and not c.segurado and Partida.tempo - _avisou >= 20.0:
+				_avisou = Partida.tempo
+				Partida.aviso.emit("Pote solto não entra pela esteira: passe pela encaixotadora ou leve à mão")
 	_placa.text = "volta em %d s" % ceili(Dados.VOLTA_CAMINHAO - relogio) if fora else ("%d potes" % potes() if potes() > 0 else "")
 
 
