@@ -2,7 +2,21 @@
 
 Um arquivo só, `modelo.yaml`, monta tudo na AWS: o servidor, o banco de dados, o limite de pedidos e o aviso de gasto.
 
-## Pôr na sua conta pelo GitHub (uma vez)
+## Pôr na sua conta pelo terminal da AWS (o jeito mais curto)
+
+1. Entre no console da AWS e abra o **CloudShell**, o ícone `>_` na barra de cima. Espere o terminal carregar.
+2. Cole este comando e aperte ENTER:
+
+```
+curl -fsSLO https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main/servidor/criar.sh && bash criar.sh
+```
+
+3. Ele mostra a conta e a região (São Paulo), pede um e-mail para o aviso de gasto e só cria depois que você digita **SIM**.
+4. No fim aparecem dois endereços: **Servidor**, que o jogo usa, e o da página de **métricas**, que é só seu. Abra o segundo e crie a senha.
+
+O usuário da AWS precisa poder criar pilhas, funções, bancos e permissões (administrador). Para atualizar depois, rode o mesmo comando: os tempos continuam lá.
+
+## Outro jeito: pelo GitHub (uma vez)
 
 Tudo na região **South America (São Paulo)**. Os nomes dos botões podem mudar um pouco.
 

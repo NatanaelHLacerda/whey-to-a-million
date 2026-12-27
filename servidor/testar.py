@@ -240,9 +240,10 @@ def iguais_ao_jogo():
     g = open("../scripts/dados.gd", encoding="utf-8").read()
     ok([float(x) for x in re.search(r"PONTOS_EM := \[(.*?)\]", g)[1].split(",")] == f.PONTOS_EM and f"PRECO_POTE := {f.POTE}.0" in g and f"SALDO_INICIAL := {f.CAPITAL}.0" in g, "meta, pote, saldo e pontos")
     ok(re.findall(r'\{"id": "(\w+)"', g) == f.SKILLS, "skills")
-    ok(re.findall(r'^\t"(\w+)": \{"nome": "[^"]+", "tam"', g, re.M) == f.PECAS, "peças")
+    ok(re.findall(r'"(\w+)"', re.search(r"PLANTA := \[(.*?)\]", g)[1]) == f.PECAS, "peças")
     m = re.search(r"^func gargalo.*?(?=^func|\Z)", open("../scripts/mundo.gd", encoding="utf-8").read(), re.S | re.M)[0]
-    ok(all(f'"{x}"' in m for x in f.GARGALOS), "gargalos")
+    ditos = re.findall(r'return "([^"]+)"', m) + re.findall(r'"([^"]+)": ', m) + re.findall(r'caps\["([^"]+)"\]', m)
+    ok(set(ditos) == set(f.GARGALOS), "gargalos")
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 

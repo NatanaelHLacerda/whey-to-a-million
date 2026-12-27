@@ -30,11 +30,12 @@ PAINEL = None      # montar.py coloca aqui o conteúdo de painel.html
 
 META = 1_000_000
 POTE = 130
-CAPITAL = 7000
+CAPITAL = 4000
 PONTOS_EM = [5e3, 2e4, 5e4, 1e5, 1.75e5, 2.75e5, 4e5, 5.5e5]
 RAMOS = [["pasto", "negociador", "obra", "rebanho"], ["reguladas", "lote", "transporte", "maxima"], ["coleta", "firme", "manutencao", "concentrado"]]
 SKILLS = [s for r in RAMOS for s in r]
-GARGALOS = ["vacas", "chão cheio", "ordenha à mão", "leite", "coleta", "máquinas", "embaladoras", "encaixotadoras", "caminhões"]
+GARGALOS = ["vacas", "encaixe", "ração", "chão cheio", "leite", "coleta", "máquinas", "embaladoras", "caminhões"]
+# Igual a PLANTA em dados.gd. A encaixotadora saiu do jogo, mas o lugar dela na lista fica.
 PECAS = ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga"]
 
 VOLTA_MS = 30_000            # voltar mais que isto é arquivo antigo copiado de volta
@@ -60,7 +61,7 @@ def _custos():
     começo. É folgado de propósito: só acusa o que é impossível."""
     vacas = {"gir": (5, 800, 1), "girolando": (7.5, 1900, 1), "jersey": (10, 4600, 2), "pardo": (12.5, 4800, 1), "holandesa": (15, 6200, 1)}
     tem = {v: 0 for v in vacas}
-    leite, custo_leite, cercados = 3.6, 0.0, 0.0      # a vaca, a máquina e a embaladora do começo são grátis
+    leite, custo_leite, cercados = 3.6, 0.0, 0.0      # a vaca, o posto, a máquina e a embaladora do começo são grátis
     maq, emb, custo_maq, custo_emb = 1, 1, 0.0, 0.0
     custos = []
     for ppm in range(0, 1500):
