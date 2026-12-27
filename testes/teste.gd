@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "ranking": _ranking}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "ranking": _ranking}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -103,13 +103,13 @@ func _primeira_venda() -> void:
 	await passos(5)
 	perto(v.leite, 0, 0.5, "o posto do começo tira o leite sozinho")
 	ok(m.pecas[4].descricao() == "Posto de coleta: tirando 5 L por segundo de 1 vaca", "a tela mostra o posto coletando (%s)" % m.pecas[4].descricao())
-	ok("Receptor: 25 L recebidos" in m.pecas[1].descricao() and "+5 L por segundo" in m.pecas[1].descricao() and "usando 5 L" in m.pecas[2].descricao(), "e o leite passando no receptor e na máquina (%s)" % m.pecas[1].descricao())
-	ok("próximo pote" in m.pecas[3].descricao(), "e quanto falta para o próximo pote (%s)" % m.pecas[3].descricao())
+	ok(m.pecas[1].descricao() == "Receptor: 25 L de leite   •   +5 L por segundo   •   cada pote usa 150 L", "o receptor mostra o leite que está juntando (%s)" % m.pecas[1].descricao())
+	ok("esperando 150 L" in m.pecas[2].descricao() and m.pecas[2].luz == Peca.Luz.TRABALHA, "a máquina espera juntar o leite de 1 pote, com a luz verde")
 	var antes := Partida.saldo
 	await passos(10)
 	perto(antes - Partida.saldo, 7, 0.2, "50 L custam $ 2 de ração e $ 5 de salário")
 	await passos(30)
-	perto(m.pecas[1].recebido, 225, 1.5, "o contador do receptor soma todo o leite que entrou")
+	perto(m.pecas[1].estoque, 75, 1.5, "o leite que virou whey saiu do contador: 225 L entraram, 150 foram usados")
 	ok(m.produtos.size() == 1, "1 vaca enche o primeiro pote em menos de 1 minuto (%d)" % m.produtos.size())
 	m.retirar(m.pecas[4])
 	v.leite = 0.0
@@ -117,9 +117,6 @@ func _primeira_venda() -> void:
 	perto(v.leite, 50, 0.01, "sem posto por perto, a vaca guarda até 50 L")
 	ok(m.gargalo() == "coleta", "e o gargalo mostra a coleta")
 	ok("sem leite chegando" in m.pecas[1].descricao(), "o receptor avisa que não chega leite")
-	m.retirar(m.pecas[2])
-	m.pecas[1].estoque = 120.0
-	ok("120 de 600 L guardados" in m.pecas[1].descricao(), "quando sobra leite, mostra quanto está guardado (%s)" % m.pecas[1].descricao())
 	var longe: Peca = m.colocar("posto", Vector2i(30, 30), 0)
 	m.colocar("receptor", Vector2i(31, 30), 0)
 	ok("nenhuma vaca" in longe.descricao(), "posto longe das vacas avisa (%s)" % longe.descricao())
@@ -147,6 +144,32 @@ func _vender_a_mao(p: Produto) -> void:
 	p.global_position = Vector3(0, 1.6, -9)
 	m.jogador.largar()
 	await passos(0.5)
+
+
+## Puxar o leite de pote em pote não pode reduzir a produção.
+func _lotes() -> void:
+	print("Leite em lotes")
+	for caso: Array in [[8, 200.0, 80.0], [8, 100.0, 40.0], [3, 40.0, 16.0], [1, 5.0, 2.0]]:      # máquinas, L/s que chegam, potes/min
+		await novo_mundo()
+		var r: Peca = m.por_peca("receptor", Vector2i(20, 20), 0)
+		for x in range(20, 38):
+			m.por_peca("tubo", Vector2i(x, 22), 0)
+		var ms: Array[Peca] = []
+		for i in caso[0]:
+			ms.append(m.por_peca("maquina", Vector2i(20 + 2 * i, 23), 0))
+		m.recalcular()
+		var feito := 0.0
+		var perdido := 0.0
+		for i in 60 * 150:
+			perdido += maxf(0.0, r.estoque + caso[1] / 60.0 - Dados.RECEPTOR_L)
+			r.estoque = minf(Dados.RECEPTOR_L, r.estoque + caso[1] / 60.0)
+			await get_tree().physics_frame
+			for q in ms:
+				if i >= 60 * 30:      # os primeiros 30 s são para encher
+					feito += q.estoque
+				q.estoque = 0.0
+		perto(feito / 2.0, caso[2], maxf(0.6, caso[2] * 0.02), "%d máquinas com %d L/s fazem %d potes/min" % [caso[0], caso[1], caso[2]])
+		ok(perdido < 0.01, "e o receptor não transborda (%d L)" % perdido)
 
 
 ## Esquerdo compra e segura; soltar coloca; direito cancela.

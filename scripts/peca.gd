@@ -37,7 +37,7 @@ var _lampada: MeshInstance3D
 var _simbolo: Label3D
 var _entrada: Area3D
 var _nivel: MeshInstance3D
-var recebido := 0.0      # só receptor: todo o leite que já entrou nele
+var lote := 0.0          # só máquina: leite que ela já puxou e ainda está virando whey
 var _litros := 0.0       # leite que passou por aqui neste passo
 var _vazao := 0.0        # a média disso, em litros por segundo, para a dica na tela
 var _racao_malha: MeshInstance3D
@@ -95,9 +95,7 @@ func descricao() -> String:
 		"alimentador":
 			return "%s: cuida de %d de %d vacas" % [nome(), n_vacas(), Dados.VACAS_ALIMENTADOR]
 		"receptor":
-			# o leite parado só aparece quando sobra: em geral a máquina puxa tudo na hora
-			var t := "%s: %s L recebidos   •   %s" % [nome(), Dados.milhar(recebido), "sem leite chegando" if _vazao < 0.05 else "+%s L por segundo" % _numero(_vazao)]
-			return t + ("   •   %d de %d L guardados" % [roundi(estoque), roundi(Dados.RECEPTOR_L)] if estoque >= 1.0 else "")
+			return "%s: %d L de leite   •   %s   •   cada pote usa %d L" % [nome(), floori(estoque + 0.001), "sem leite chegando" if _vazao < 0.05 else "+%s L por segundo" % _numero(_vazao), roundi(Partida.litros_pote())]
 		"posto":
 			if destinos.is_empty():
 				return nome() + ": sem receptor ligado"
@@ -108,9 +106,9 @@ func descricao() -> String:
 				return nome() + (": o receptor está cheio" if destinos.all(func(r: Peca) -> bool: return r.estoque >= Dados.RECEPTOR_L - 0.1) else ": esperando leite")
 			return "%s: tirando %s L por segundo de %d %s" % [nome(), _numero(_vazao), perto.size(), "vaca" if perto.size() == 1 else "vacas"]
 		"maquina":
-			return nome() + (": sem receptor ligado" if fontes.is_empty() else ": sem leite chegando" if _vazao < 0.05 else ": usando %s L por segundo" % _numero(_vazao))
+			return nome() + (": sem receptor ligado" if fontes.is_empty() else ": fazendo whey" if lote > 0.0 else ": esperando %d L no receptor" % roundi(Partida.litros_pote()))
 		"embaladora":
-			return nome() + (": sem máquina ligada" if fontes.is_empty() else ": embalando 1 pote" if ciclo > 0.0 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
+			return nome() + (": sem máquina ligada" if fontes.is_empty() else ": embalando 1 pote" if ciclo > 0.0 else ": esperando whey da máquina" if estoque < 0.01 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
 		"encaixotadora":
 			return "%s: %d de 20 potes" % [nome(), int(estoque)]
 	return nome()
@@ -159,7 +157,7 @@ func passo(dt: float) -> void:
 	_litros = 0.0
 	if tipo == "receptor":
 		_ativo = 1.0 if estoque > 0.0 else 0.0
-		_nivel.scale.y = maxf(0.12 if _vazao > 0.05 else 0.02, estoque / Dados.RECEPTOR_L)      # passando leite, o visor nunca parece vazio
+		_nivel.scale.y = maxf(0.02, estoque / Dados.RECEPTOR_L)
 	elif tipo == "cercado":
 		_racao_malha.scale.y = maxf(0.03, racao / Dados.COCHO_S)
 	if _lampada:
@@ -178,7 +176,6 @@ func _passo_posto(dt: float) -> bool:
 			var l := v.tirar(minf(resta, Dados.RECEPTOR_L - r.estoque))
 			if l > 0.0:
 				r.estoque += l
-				r.recebido += l
 				r._litros += l
 				_litros += l
 				resta -= l
@@ -194,15 +191,28 @@ func _passo_maquina(dt: float) -> bool:
 		return false
 	var resta := _litros_por_s() * dt
 	var fez := false
+	while resta > 0.0:
+		if lote <= 0.0:
+			lote = _puxar_lote()
+			if lote <= 0.0:
+				break
+		var l := minf(resta, lote)
+		lote -= l
+		resta -= l
+		estoque += l / Partida.litros_pote()
+		fez = true
+	# juntando leite para o próximo lote também é trabalho: a luz segue verde
+	return fez or fontes.any(func(r: Peca) -> bool: return r._vazao > 0.05)
+
+
+## O leite de 1 pote, de uma vez. Assim o receptor enche e esvazia à vista do jogador.
+func _puxar_lote() -> float:
+	var l := Partida.litros_pote()
 	for r in fontes:
-		var l := minf(resta, r.estoque)
-		if l > 0.0:
-			r.estoque -= l
-			resta -= l
-			estoque += l / Partida.litros_pote()
-			_litros += l
-			fez = true
-	return fez
+		if r.estoque >= l - 0.001:
+			r.estoque = maxf(0.0, r.estoque - l)
+			return l
+	return 0.0
 
 
 func _passo_embaladora(dt: float) -> bool:
