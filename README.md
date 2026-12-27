@@ -35,15 +35,15 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 
 ## O que já funciona
 
-- Ciclo completo: vaca, posto, receptor, máquina, embaladora, encaixotadora e caminhão
+- Ciclo completo: vaca, posto, receptor, máquina, embaladora, esteira e caminhão
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; máquinas só operam com a SAÍDA de uma na ENTRADA da outra, encostadas ou por tubo; esteiras com física
 - Saldo negativo, frete, salário, ração, cocho e quebra a cada $ 50.000
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Cronômetro, meta e tela de vitória
 - Árvore de skills: 8 pontos para 12 skills
-- 1 em cada 20 produtos cai nas curvas, mesmo cercadas de peças; a encaixotadora trava após 1 minuto de fila
-- Uma esteira pode passar na frente de várias encaixotadoras: só o pote parado na entrada conta como fila
+- 1 em cada 20 potes cai nas curvas, mesmo cercadas de peças
+- A esteira que termina na rua, em frente a um caminhão, empilha os potes nele. Com 100, ele sai sozinho; enquanto não volta, os potes esperam na esteira
 - 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
 - Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
@@ -77,6 +77,6 @@ Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salv
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
 
-O GDD não define cinco números que o protótipo usa: o receptor guarda até 600 L, um conserto leva 3 segundos, 1 em cada 20 produtos cai na curva, a encaixotadora trava após 1 minuto de fila e a fábrica aceita até 400 produtos soltos (chão mais esteiras).
+O GDD não define quatro números que o protótipo usa: o receptor guarda até 600 L, um conserto leva 3 segundos, 1 em cada 20 potes cai na curva e a fábrica aceita até 400 produtos soltos (chão mais esteiras).
 
 A versão 0.3 mudou o que o GDD v0.20 diz sobre o começo: não há mais balde, o posto de coleta já vem montado e o saldo inicial é $ 4.000 (os $ 7.000 menos os $ 3.000 do posto).

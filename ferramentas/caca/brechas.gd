@@ -1,8 +1,8 @@
 extends "res://testes/teste.gd"
 ## Experimentos da caça às brechas (ficha 04). Cada um repete um problema dentro do jogo e imprime "RES ...".
 ## Uso: godot --headless --fixed-fps 60 res://ferramentas/caca/brechas.tscn -- <experimento>
-## Experimentos: curva-aberta, curva-protegida, curva-juncao, limite, esteiras, cascata-197, receptores,
-## quebra, passa-60 (quadros entre potes), monte-240 (quadros entre caixas), preso.
+## Experimentos: curva-aberta, curva-protegida, curva-juncao, limite, esteiras, receptores,
+## quebra, preso. Os da encaixotadora (cascata, passa, monte, circulo) saíram com ela na versão 0.6.
 var avisos := []
 const DT := 1.0 / 60.0
 
@@ -33,8 +33,7 @@ func _x_curva(caso: String):
 	for i in 60 * 85:
 		if i % 45 == 0 and n < 100:
 			var a: Vector3 = entradas[n % entradas.size()]
-			var cx := n % 4 == 3
-			m.criar_produto(cx, a + Vector3(0, 0.04 if cx else 0.0, 0)).linear_velocity = m.chao[Vector2i(floori(a.x), 20)].constant_linear_velocity
+			m.criar_produto(a).linear_velocity = m.chao[Vector2i(floori(a.x), 20)].constant_linear_velocity
 			n += 1
 		await get_tree().physics_frame
 		for p in m.produtos.duplicate():
@@ -45,7 +44,7 @@ func _x_curva(caso: String):
 
 func _caidos(n: int):
 	for i in n:
-		var p: Produto = m.criar_produto(false, Vector3(30 + (i % 20) * .5, .22, 30 + (i / 20) * .5)); p.caindo = true
+		var p: Produto = m.criar_produto(Vector3(30 + (i % 20) * .5, .22, 30 + (i / 20) * .5)); p.caindo = true
 
 func _x_limite(_a):
 	await novo_mundo()
@@ -56,21 +55,6 @@ func _x_limite(_a):
 	var x: Produto = m.produtos[0]; m.produtos.erase(x); x.free()
 	await passos(10)
 	print("RES limite: recolhendo 1, fez ", m.produtos.size() - 199, " em 10 s")
-
-func _x_cascata(caso: String):
-	await novo_mundo()
-	var encs := []
-	for i in 2:
-		var x := 20 + 10 * i
-		m.colocar("maquina", Vector2i(x, 22), 0); var e: Peca = m.colocar("embaladora", Vector2i(x, 20), 0); e.estoque = 1e6
-		for z in [19, 18, 17, 16, 15]: m.colocar("esteira", Vector2i(x, z), 0)
-		encs.append(m.colocar("encaixotadora", Vector2i(x, 12), 0))
-	_caidos(int(caso))
-	var quando := -1.0
-	for i in 60 * 240:
-		await get_tree().physics_frame
-		if quando < 0 and encs.any(func(e): return e.travada): quando = i / 60.0
-	print("RES cascata com ", caso, " potes caídos: 2 linhas de 15 potes/min em encaixotadoras de 20. Travou? ", quando, " s; caixas feitas ", m.produtos.filter(func(p): return p.eh_caixa()).size(), "; estoques ", encs.map(func(e): return e.estoque), "; avisos ", avisos)
 
 func _x_esteiras(_a):
 	await novo_mundo()
@@ -117,7 +101,7 @@ func _x_quebra(_a):
 	var j: Jogador = m.jogador
 	for i in 3:
 		m.colocar("posto", Vector2i(20 + 2 * i, 20), 0); m.colocar("maquina", Vector2i(20 + 3 * i, 24), 0)
-		m.colocar("embaladora", Vector2i(20 + 3 * i, 28), 0); m.colocar("encaixotadora", Vector2i(20 + 3 * i, 32), 0)
+		m.colocar("embaladora", Vector2i(20 + 3 * i, 28), 0)
 	var d: Peca = m.colocar("posto", Vector2i(40, 40), 0)      # chamariz: posto solto, sem uso
 	var acertos := 0; var mudancas := 0
 	for n in range(1, 11):
@@ -145,22 +129,6 @@ func _x_quebra(_a):
 	m.free(); _abrir_jogo()
 	print("RES arquivo alterado por fora abriu com saldo ", Partida.saldo, ", faturamento ", Partida.faturamento, ", tempo ", Partida.tempo)
 
-func _x_monte(caso: String):
-	await novo_mundo()
-	for z in [-3, -4, -5, -6, -7]: m.colocar("esteira", Vector2i(-2, z), 0)
-	var cada := int(caso)      # quadros entre caixas
-	var feitas := 0; var longe := 0; var max_soltas := 0; var voltaram := 0
-	for i in 60 * 240:
-		if i % cada == 0 and m._livre(Vector3(-1.5, .9, -2.5), .75):
-			m.criar_produto(true, Vector3(-1.5, .9, -2.5)).linear_velocity = Vector3(0, 0, -1)
-			feitas += 1
-		await get_tree().physics_frame
-		max_soltas = maxi(max_soltas, m.produtos.size())
-	for p in m.produtos:
-		longe += int(p.global_position.distance_to(Vector3(-1.5, 0, -8)) > 8.0)
-		voltaram += int(p.global_position.distance_to(m.ENTRADA) < 4.0)
-	print("RES monte: 1 caixa a cada %.1f s (%d potes/min) por 4 min: feitas %d, vendidas %d, soltas no fim %d (máximo %d), a mais de 8 m do caminhão %d, devolvidas à entrada %d, na esteira parada %d" % [cada / 60.0, 1200 * 60 / cada, feitas, Partida.potes_vendidos / 20, m.produtos.size(), max_soltas, longe, voltaram, m.produtos.filter(func(p): return p.global_position.y > .7 and p.global_position.z > -7.0).size()])
-
 func _x_preso(_a):
 	await novo_mundo()
 	var j: Jogador = m.jogador
@@ -180,39 +148,3 @@ func _x_preso(_a):
 	j.camera.rotation.x = -1.2
 	var ve2 = j.mirar()
 	print("RES preso: máquina construída em cima do jogador. Saiu andando? ", saiu, "; posição ", j.global_position.snappedf(0.1), "; mira de dentro: ", ve, " / ", ve2)
-
-func _x_passa(caso: String):
-	await novo_mundo()
-	var cada := int(caso)
-	for x in range(10, 41): m.por_peca("esteira", Vector2i(x, 19), 1)
-	var encs := []
-	for k in 4: encs.append(m.por_peca("encaixotadora", Vector2i(14 + 4 * k, 16), 0))
-	m.recalcular()
-	var travou := [-1, -1, -1, -1]; var sobrou := 0; var postos := 0
-	for i in 60 * 300:
-		if i % cada == 0:
-			m.criar_produto(false, Vector3(10.5, .83, 19.5)).linear_velocity = Vector3(1, 0, 0); postos += 1
-		await get_tree().physics_frame
-		for k in 4:
-			if travou[k] < 0 and encs[k].travada: travou[k] = i / 60
-		for p in m.produtos.duplicate():
-			if not p.eh_caixa() and p.global_position.x > 40.6:
-				sobrou += 1; m.produtos.erase(p); p.free()
-	print("RES passa: ", 3600 / cada, " potes/min passando na frente de 4 encaixotadoras por 5 min. Travaram aos (s): ", travou, "; potes recebidos por cada uma: ", encs.map(func(e): return int(e.estoque) + 20 * 0), "; caixas ", m.produtos.filter(func(p): return p.eh_caixa()).size(), "; passaram direto ", sobrou, " de ", postos)
-
-func _x_circulo(caso: String):
-	await novo_mundo()
-	_aprender(["coleta", "firme"])
-	for x in range(10, 16): m.por_peca("esteira", Vector2i(x, 30), 1)
-	for z in range(30, 34): m.por_peca("esteira", Vector2i(16, z), 2)
-	for x in range(16, 10, -1): m.por_peca("esteira", Vector2i(x, 34), 3)
-	for z in range(34, 30, -1): m.por_peca("esteira", Vector2i(10, z), 0)
-	var enc: Peca = m.por_peca("encaixotadora", Vector2i(12, 27), 0)
-	m.recalcular()
-	var cada := int(caso); var quando := -1; var postos := 0
-	for i in 60 * 300:
-		if i % cada == 0 and m._livre(Vector3(10.5, .83, 33.5), .49):
-			m.criar_produto(false, Vector3(10.5, .83, 33.5)).linear_velocity = Vector3(0, 0, -1); postos += 1
-		await get_tree().physics_frame
-		if quando < 0 and enc.travada: quando = i / 60
-	print("RES circulo: ", 3600 / cada, " potes/min numa esteira em círculo com 1 encaixotadora (20/min). Travou aos ", quando, " s; postos ", postos, "; dando voltas no fim ", m.produtos.filter(func(p): return not p.eh_caixa()).size())

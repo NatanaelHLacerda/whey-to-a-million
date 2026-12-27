@@ -1,14 +1,13 @@
 class_name Caminhao
 extends AnimatableBody3D
-## Recebe caixas e potes avulsos, sai para vender e volta em 30 segundos.
+## Empilha os potes que chegam pela esteira ou pela mão, sai para vender com 100 e volta em 30 segundos.
 ## O primeiro fica na rua; os extras, cada um na sua vaga encostada nela.
 
 const VAGA := Vector3(1, 0, -9)
 const FORA := Vector3(120, 0, -9)
 const VIAGEM := 5.0          # segundos visíveis na ida e na volta
 
-var caixas := 0
-var avulsos := 0
+var potes := 0
 var fora := false
 var relogio := 0.0
 var mundo: Node3D
@@ -45,7 +44,7 @@ func _init() -> void:
 	_bau = Area3D.new()
 	_bau.collision_layer = 0
 	_bau.collision_mask = 4
-	Malhas.colisao(_bau, Vector3(6.2, 2.4, 3.6), Vector3(-1.2, 1.6, 0))
+	Malhas.colisao(_bau, Vector3(6.2, 2.2, 3.6), Vector3(-1.2, 1.7, 0))
 	add_child(_bau)
 	_carga = Node3D.new()
 	add_child(_carga)
@@ -79,21 +78,14 @@ func _andar(k: float) -> void:
 		rotation.y = atan2(-rumo.z, rumo.x)
 
 
-func potes() -> int:
-	return caixas * Dados.POTES_CAIXA + avulsos
-
-
 func cheio() -> bool:
-	return potes() >= Dados.CAIXAS_CAMINHAO * Dados.POTES_CAIXA or (caixas == 0 and avulsos >= Dados.AVULSOS_CAMINHAO)
+	return potes >= Dados.POTES_CAMINHAO
 
 
 func descricao() -> String:
-	if potes() == 0:
-		return "Caminhão vazio: caixas pela esteira ou à mão, potes só à mão"
-	return "Caminhão com %d potes: [E] despachar (frete %s)" % [potes(), Dados.dinheiro(Dados.FRETE)]
-
-
-var _avisou := -INF      # quando avisou sobre pote solto na esteira
+	if potes == 0:
+		return "Caminhão vazio: traga os potes pela esteira ou à mão"
+	return "Caminhão com %d de %d potes: [E] despachar (frete %s)" % [potes, Dados.POTES_CAMINHAO, Dados.dinheiro(Dados.FRETE)]
 
 
 func passo(dt: float) -> void:
@@ -120,49 +112,49 @@ func passo(dt: float) -> void:
 				if cheio():
 					despachar()
 					break
-			elif c is Produto and not c.eh_caixa() and not c.da_mao and not c.segurado and Partida.tempo - _avisou >= 20.0:
-				_avisou = Partida.tempo
-				Partida.aviso.emit("Pote solto não entra pela esteira: passe pela encaixotadora ou leve à mão")
-	_placa.text = "volta em %d s" % ceili(Dados.VOLTA_CAMINHAO - relogio) if fora else ("%d potes" % potes() if potes() > 0 else "")
+	_placa.text = "volta em %d s" % ceili(Dados.VOLTA_CAMINHAO - relogio) if fora else ("%d de %d potes" % [potes, Dados.POTES_CAMINHAO] if potes > 0 else "")
 
 
 func aceita(p: Produto) -> bool:
-	if fora or p.segurado or p.is_queued_for_deletion():
-		return false
-	if potes() + p.potes > Dados.CAIXAS_CAMINHAO * Dados.POTES_CAIXA:
-		return false
-	return p.eh_caixa() or (p.da_mao and avulsos < Dados.AVULSOS_CAMINHAO)
+	return not fora and not p.segurado and not p.is_queued_for_deletion() and potes < Dados.POTES_CAMINHAO
 
 
 func _carregar(p: Produto) -> void:
-	_por_na_carga(p.eh_caixa())
+	_empilhar()
 	mundo.produtos.erase(p)
 	p.queue_free()
 
 
-func _por_na_carga(eh_caixa: bool) -> void:
-	if eh_caixa:
-		Malhas.caixa(_carga, Vector3(0.9, 0.7, 0.9), Vector3(-3.2 + caixas * 1.0, 1.2, -0.6), Color("c99a63"))
-		caixas += 1
-	else:
-		Malhas.cilindro(_carga, 0.17, 0.42, Vector3(-3.5 + (avulsos % 10) * 0.45, 1.06, 0.35 + (avulsos / 10) * 0.45), Color("f7f7f4"))
-		avulsos += 1
+## Duas camadas de 50: 10 no comprimento, 5 na largura.
+func _empilhar() -> void:
+	var lugar := Vector3(-3.6 + (potes % 10) * 0.52, 1.06 + (potes / 50) * 0.42, -0.9 + (potes / 10 % 5) * 0.45)
+	Malhas.cilindro(_carga, 0.17, 0.34, lugar + Vector3(0, -0.04, 0), Color("f7f7f4"))
+	Malhas.cilindro(_carga, 0.173, 0.16, lugar + Vector3(0, -0.05, 0), Color("0b7e86"))
+	Malhas.cilindro(_carga, 0.175, 0.08, lugar + Vector3(0, 0.17, 0), Color("142b38"))
+	potes += 1
 
 
 ## Refaz a carga de uma partida salva.
-func recarregar(n_caixas: int, n_avulsos: int) -> void:
-	for i in n_caixas:
-		_por_na_carga(true)
-	for i in n_avulsos:
-		_por_na_carga(false)
+func recarregar(n: int) -> void:
+	for i in n:
+		_empilhar()
+
+
+## Uma esteira que termina neste ponto entrega aqui? Vale para o lugar dele parado, mesmo na estrada.
+func alcanca(ponto: Vector3) -> bool:
+	var casa := Transform3D(Basis.IDENTITY, VAGA)
+	if vaga:
+		var f := vaga.frente()
+		casa = Transform3D(Basis(Vector3.UP, atan2(-f.z, f.x)), vaga.position)
+	var d := casa.affine_inverse() * ponto
+	return absf(d.x + 1.2) < 3.1 and absf(d.z) < 1.8
 
 
 func despachar() -> bool:
-	if fora or potes() == 0:
+	if fora or potes == 0:
 		return false
-	Partida.vender(potes())
-	caixas = 0
-	avulsos = 0
+	Partida.vender(potes)
+	potes = 0
 	for c in _carga.get_children():
 		c.queue_free()
 	fora = true

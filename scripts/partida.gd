@@ -117,7 +117,8 @@ func vender(potes: int) -> void:
 	while pontos_ganhos < Dados.PONTOS_EM.size() and faturamento >= Dados.PONTOS_EM[pontos_ganhos]:
 		pontos_ganhos += 1
 		ganhou_ponto.emit()
-	for i in range(int(antes / Dados.QUEBRA_A_CADA) + 1, int(faturamento / Dados.QUEBRA_A_CADA) + 1):
+	var cada := Dados.QUEBRA_A_CADA * (Dados.SK_QUEBRA if tem("manutencao") else 1.0)
+	for i in range(int(antes / cada) + 1, int(faturamento / cada) + 1):
 		quebrou.emit(i)
 	if antes < Dados.META and faturamento >= Dados.META:
 		tempo_final = tempo
@@ -169,10 +170,6 @@ func litros_pote() -> float:
 
 func salario() -> float:
 	return Dados.SK_SALARIO if tem("coleta") else Dados.SALARIO_50L
-
-
-func tempo_trava() -> float:
-	return Dados.TRAVA_S * (Dados.SK_TRAVA if tem("manutencao") else 1.0)
 
 
 func _desconto(tipo: String) -> float:

@@ -4,7 +4,7 @@ extends Control
 
 const CORES := {
 	"cercado": Color("b98a5a"), "alimentador": Color("9fae4a"), "posto": Color("f2f2ee"), "receptor": Color("8fd0e8"), "maquina": Color("35c4c0"),
-	"embaladora": Color("f1dfb4"), "encaixotadora": Color("e6a06a"), "esteira": Color("4d626d"), "rapida": Color("d8743a"), "tubo": Color("4aa3cf"), "vaga": Color("f1c84b"),
+	"embaladora": Color("f1dfb4"), "esteira": Color("4d626d"), "rapida": Color("d8743a"), "tubo": Color("4aa3cf"), "vaga": Color("f1c84b"),
 }
 
 var _pecas: Array[Dictionary] = []
@@ -13,11 +13,11 @@ var _area := Rect2()
 
 func mostrar(lista: Array) -> void:
 	_pecas.clear()
-	var tipos := Dados.PECAS.keys()
+	var tipos := Dados.PLANTA
 	var area := Rect2()
 	for i in range(0, lista.size() - 3, 4):
 		var t := int(lista[i])
-		if t < 0 or t >= tipos.size():
+		if t < 0 or t >= tipos.size() or not Dados.PECAS.has(tipos[t]):
 			continue
 		var p := {"tipo": tipos[t], "giro": int(lista[i + 3]), "onde": Rect2(Vector2(lista[i + 1], lista[i + 2]), Peca.tamanho(tipos[t], int(lista[i + 3])))}
 		area = p.onde if _pecas.is_empty() else area.merge(p.onde)

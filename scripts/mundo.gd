@@ -23,6 +23,7 @@ var _sem_salvar := 0.0
 var _vai_salvar := false
 var no_chao := 0             # objetos fora das esteiras, contados a cada passo
 var _com_passo: Array[Peca] = []
+var docas := {}              # última esteira de uma linha -> caminhão onde ela entrega
 var _avisou_limite := -100.0
 var _apagada := false       # partida descartada: não salva mais
 
@@ -95,6 +96,8 @@ func _physics_process(dt: float) -> void:
 	_centralizar_na_esteira()
 	for c in caminhoes:
 		c.passo(dt)
+	for e: Peca in docas:
+		e.travar_ponta(docas[e].fora)
 	_recolher_perdidos()
 	ceu.atualizar(Partida.hora())
 	_sem_salvar += dt
@@ -140,9 +143,8 @@ func _notification(o: int) -> void:
 ## A fábrica em uma lista corrida: tipo, x, z e giro de cada peça.
 func planta() -> Array:
 	var l := []
-	var tipos := Dados.PECAS.keys()
 	for p in pecas:
-		l.append_array([tipos.find(p.tipo), p.celula.x, p.celula.y, posmod(p.giro, 4)])
+		l.append_array([Dados.PLANTA.find(p.tipo), p.celula.x, p.celula.y, posmod(p.giro, 4)])
 	return l
 
 
@@ -151,8 +153,12 @@ func planta() -> Array:
 ## A esteira puxa o produto para o meio dela. Nas curvas, 1 em cada 20 escorrega e cai.
 func _centralizar_na_esteira() -> void:
 	var fora := 0
+	var fila := _fila()
 	for p in produtos:
 		var pos := p.global_position
+		if p.espera and not _espera(p, fila):
+			p.espera = false
+			p.freeze = false
 		if p.collision_mask == 0 and (p.segurado or (p.linear_velocity.y < 0.0 and pos.y < 1.0)):
 			p.collision_mask = Produto.BATE      # fim do pulo por cima das peças
 		if p.segurado or pos.y < 0.65:
@@ -160,8 +166,6 @@ func _centralizar_na_esteira() -> void:
 			p.giro_esteira = -1
 			p.queda = Vector3.ZERO
 			p.pulo = Vector3.INF
-			if p.segurado:
-				p.passou.clear()
 			if p.segurado and p.caindo:      # recolhido pelo jogador: volta a valer
 				p.caindo = false
 				p.linear_damp = 0.0
@@ -173,6 +177,14 @@ func _centralizar_na_esteira() -> void:
 		var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z))) if pos.y <= 1.1 else null
 		if p.caindo or not e or not e.tipo in Dados.ESTEIRAS:
 			fora += 1
+			continue
+		if p.espera:
+			continue
+		if _espera(p, fila):
+			p.espera = true
+			p.linear_velocity = Vector3.ZERO
+			p.angular_velocity = Vector3.ZERO
+			p.freeze = true
 			continue
 		if p.sleeping:
 			continue
@@ -191,18 +203,47 @@ func _centralizar_na_esteira() -> void:
 			else:
 				p.linear_velocity += p.queda * (1.3 - p.linear_velocity.dot(p.queda))
 			continue
-		if not p.eh_caixa() and p.global_basis.y.y > 0.5:      # a guia segura em pé o pote que está em pé
+		if p.global_basis.y.y > 0.5:      # a guia segura em pé o pote que está em pé
 			var giro := p.global_basis.y.cross(Vector3.UP) * 10.0
 			p.angular_velocity = Vector3(giro.x, p.angular_velocity.y, giro.z)
 		var frente := e.frente()
 		var prox: Peca = chao.get(e.celula + Vector2i(roundi(frente.x), roundi(frente.z)))
-		if not p.eh_caixa() and prox and prox.tipo in Dados.ESTEIRAS and (prox.giro + e.giro) % 2 == 1 and (pos - e.global_position).dot(frente) > 0.1:
+		if prox and prox.tipo in Dados.ESTEIRAS and (prox.giro + e.giro) % 2 == 1 and (pos - e.global_position).dot(frente) > 0.1:
 			# na emenda da curva, as duas esteiras puxam para lados diferentes: esta termina a entrega
 			p.linear_velocity += frente * clampf(Dados.ESTEIRAS[e.tipo] - p.linear_velocity.dot(frente), 0.0, EMPURRA)
 		var lado := frente.cross(Vector3.UP)
 		var falta := (e.global_position - pos).dot(lado)
 		p.linear_velocity += lado * (clampf(falta * 5.0, -1.2, 1.2) - p.linear_velocity.dot(lado))
 	no_chao = fora
+
+
+## Célula -> potes parados nela. A fila cresce do caminhão para trás, um pote por passo.
+func _fila() -> Dictionary:
+	var f := {}
+	for p in produtos:
+		if p.espera:
+			f.get_or_add(Vector2i(floori(p.global_position.x), floori(p.global_position.z)), []).append(p)
+	return f
+
+
+## O pote para na ponta enquanto o caminhão está fora, e atrás de outro parado. Assim a fila não empurra ninguém para o chão.
+func _espera(p: Produto, fila: Dictionary) -> bool:
+	if p.segurado or p.caindo or p.queda != Vector3.ZERO:
+		return false
+	var pos := p.global_position
+	var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z)))
+	if not e or not e.tipo in Dados.ESTEIRAS or pos.y < 0.65 or pos.y > 1.1:
+		return false
+	var f := e.frente()
+	if docas.has(e) and docas[e].fora and (pos - e.position).dot(f) > 0.2:
+		return true
+	for c: Vector2i in [e.celula, e.celula + Vector2i(roundi(f.x), roundi(f.z))]:
+		for q: Produto in fila.get(c, []):
+			var d := q.global_position - pos
+			d.y = 0.0
+			if q != p and d.length() < 0.44 and d.dot(f) > 0.05:
+				return true
+	return false
 
 
 ## Contagem igual para todos, sem sorteio. Cai para um lado livre da curva.
@@ -517,11 +558,28 @@ func construir_reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
 	return true
 
 
+## Esteiras que terminam num caminhão. Só elas têm a trava na ponta.
+func _achar_docas() -> void:
+	for e in docas:
+		if is_instance_valid(e):
+			e.travar_ponta(false)
+	docas.clear()
+	for p in pecas:
+		if p.tipo in Dados.ESTEIRAS:
+			var f := p.frente()
+			if not chao.get(p.celula + Vector2i(roundi(f.x), roundi(f.z))) is Peca or chao[p.celula + Vector2i(roundi(f.x), roundi(f.z))].tipo == "vaga":
+				for c in caminhoes:
+					if c.alcanca(p.position + f * 0.8):
+						docas[p] = c
+						break
+
+
 # ------------------------------------------------------------------ ligações
 
 ## Refaz quem está ligado a quem. Só liga SAÍDA com ENTRADA do mesmo produto: bocal com bocal, ou pelo tubo.
 func recalcular() -> void:
 	_achar_redes()
+	_achar_docas()
 	var recebe := {}      # máquina -> as que podem alimentá-la
 	for p in pecas:
 		p.fontes.clear()
@@ -665,8 +723,8 @@ func o_que_liga(tubo: Peca) -> String:
 
 # ------------------------------------------------------------------ produtos
 
-func criar_produto(eh_caixa: bool, pos: Vector3) -> Produto:
-	var o := Produto.criar(eh_caixa)
+func criar_produto(pos: Vector3) -> Produto:
+	var o := Produto.criar()
 	o.position = pos
 	produtos.append(o)
 	add_child(o)
@@ -674,9 +732,9 @@ func criar_produto(eh_caixa: bool, pos: Vector3) -> Produto:
 
 
 ## Sai na esteira, se houver uma na saída; senão, empilha no chão. Falso = sem espaço.
-## Com objetos demais no chão, as embaladoras param. A caixa sempre sai: ela tira 20 potes do caminho.
-func soltar_produto(p: Peca, eh_caixa: bool) -> bool:
-	if not eh_caixa and (no_chao >= Dados.LIMITE_SOLTOS or produtos.size() >= Dados.LIMITE_TOTAL):
+## Com objetos demais no chão, as embaladoras param.
+func soltar_produto(p: Peca) -> bool:
+	if no_chao >= Dados.LIMITE_SOLTOS or produtos.size() >= Dados.LIMITE_TOTAL:
 		if Partida.tempo - _avisou_limite >= 15.0:
 			_avisou_limite = Partida.tempo
 			Partida.aviso.emit("%d objetos no chão: recolha para as embaladoras voltarem" % Dados.LIMITE_SOLTOS if no_chao >= Dados.LIMITE_SOLTOS else "%d produtos soltos na fábrica: as embaladoras esperam" % Dados.LIMITE_TOTAL)
@@ -684,36 +742,33 @@ func soltar_produto(p: Peca, eh_caixa: bool) -> bool:
 	var s := p.saida()
 	var cel := Vector2i(floori(s.x), floori(s.z))
 	var q: Peca = chao.get(cel)
-	var alt := 0.5 if eh_caixa else 0.42
+	var alt := 0.42
 	var pos := Vector3.INF
 	var vel := Vector3.ZERO
 	if q and q.tipo in Dados.ESTEIRAS:
 		vel = q.constant_linear_velocity      # já sai na velocidade da esteira
 		var a := Vector3(s.x, 0.62 + alt / 2.0, s.z)
-		if _livre(a, 0.75 if eh_caixa else Dados.VAO_POTE):
+		if _livre(a, Dados.VAO_POTE):
 			pos = a
 	else:
-		pos = _vaga_na_pilha(p, eh_caixa, alt)
+		pos = _vaga_na_pilha(p, alt)
 		no_chao += int(pos != Vector3.INF)
 	if pos == Vector3.INF:
 		return false
-	var o := criar_produto(eh_caixa, pos)
+	var o := criar_produto(pos)
 	o.rotation.y = p.rotation.y
 	o.linear_velocity = vel
-	if not eh_caixa:
-		Partida.registrar_pote()
+	Partida.registrar_pote()
 	return true
 
 
-func _vaga_na_pilha(p: Peca, eh_caixa: bool, alt: float) -> Vector3:
+func _vaga_na_pilha(p: Peca, alt: float) -> Vector3:
 	var fundo: float = -Dados.PECAS[p.tipo].tam.y / 2.0
-	var cols := 2 if eh_caixa else 4
-	var lins := 3 if eh_caixa else 5
-	var passo := 0.85 if eh_caixa else 0.42
-	for k in (3 if eh_caixa else 5):
-		for j in lins:
-			for i in cols:
-				var g := p.to_global(Vector3((i - (cols - 1) / 2.0) * passo, 0.01 + alt * (k + 0.5), fundo - 0.45 - j * passo))
+	var passo := 0.42
+	for k in 5:
+		for j in 5:
+			for i in 4:
+				var g := p.to_global(Vector3((i - 1.5) * passo, 0.01 + alt * (k + 0.5), fundo - 0.45 - j * passo))
 				var c := Vector2i(floori(g.x), floori(g.z))
 				if chao.has(c) or canos.has(c) or VIA.has_point(c):
 					continue
@@ -760,9 +815,14 @@ func gargalo() -> String:
 	if quantas("posto") == 0:
 		return "coleta"
 	var caps := {"leite": leite, "coleta": quantas("posto") * Partida.ppm("posto"), "máquinas": quantas("maquina") * Partida.ppm("maquina"), "embaladoras": quantas("embaladora") * Partida.ppm("embaladora")}
-	if quantas("encaixotadora") > 0:
-		caps["encaixotadoras"] = quantas("encaixotadora") * Partida.ppm("encaixotadora")
-		caps["caminhões"] = caminhoes.size() * Dados.CAIXAS_CAMINHAO * Dados.POTES_CAIXA * 60.0 / Dados.VOLTA_CAMINHAO
+	if not docas.is_empty():      # por viagem: o tempo de encher pelas esteiras que chegam a cada caminhão, mais a volta
+		var chega := {}
+		for e: Peca in docas:
+			chega[docas[e]] = chega.get(docas[e], 0.0) + Dados.PECAS[e.tipo].ppm
+		var leva := 0.0
+		for c: Caminhao in chega:
+			leva += Dados.POTES_CAMINHAO * 60.0 / (Dados.VOLTA_CAMINHAO + Dados.POTES_CAMINHAO * 60.0 / chega[c])
+		caps["caminhões"] = leva
 	var menor := "leite"
 	for k: String in caps:
 		if caps[k] < caps[menor]:

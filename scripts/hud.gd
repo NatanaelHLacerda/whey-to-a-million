@@ -76,7 +76,7 @@ func _resumo() -> String:
 
 
 func _comandos() -> String:
-	return "W A S D  andar        ESPAÇO  pular        1 2  ferramentas\nBotão esquerdo  segurar, usar ou colocar        Botão direito  lançar ou cancelar\nRODA  aproximar        R  girar        E  interagir\nB  loja        K  skills        TAB  ranking        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: segure a vaca e solte na plataforma de ordenha. O leite segue sozinho pelo tubo.\nDepois, solte os potes sobre o caminhão e aperte [E] nele para vender.\nMáquinas só operam encaixadas: SAÍDA (amarelo) na ENTRADA (azul), encostadas ou por tubo."
+	return "W A S D  andar        ESPAÇO  pular        1 2  ferramentas\nBotão esquerdo  segurar, usar ou colocar        Botão direito  lançar ou cancelar\nRODA  aproximar        R  girar        E  interagir\nB  loja        K  skills        TAB  ranking        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: segure a vaca e solte na plataforma de ordenha. O leite segue sozinho pelo tubo.\nDepois, leve os potes ao caminhão, na mão ou por esteira. Com 100 ele sai sozinho; [E] nele despacha antes.\nMáquinas só operam encaixadas: SAÍDA (amarelo) na ENTRADA (azul), encostadas ou por tubo."
 
 
 # ------------------------------------------------------------------ montagem

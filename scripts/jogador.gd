@@ -8,7 +8,7 @@ const LANCAR := 9.0
 var mundo: Node3D
 var camera := Camera3D.new()
 var ferramenta := 1
-var alvo: Object = null:          # o objeto pode sumir (vendido, encaixotado) entre um passo e outro
+var alvo: Object = null:          # o objeto pode sumir (vendido) entre um passo e outro
 	get:
 		return alvo if is_instance_valid(alvo) else null
 var segurando: RigidBody3D = null
@@ -187,8 +187,6 @@ func pegar(o: RigidBody3D) -> void:
 	o.freeze = false
 	o.gravity_scale = 0.0
 	o.sleeping = false
-	if o is Produto:
-		o.da_mao = true
 	distancia = clampf(camera.global_position.distance_to(o.global_position), 1.8 if o is Produto else 2.8, alcance())
 
 
@@ -236,7 +234,7 @@ func mover_peca(p: Peca) -> void:
 	if p.tipo == "cercado" and not p.vacas.is_empty():
 		Partida.aviso.emit("Tire a vaca antes de mover a plataforma")
 		return
-	if p.caminhao and (p.caminhao.fora or p.caminhao.potes() > 0):
+	if p.caminhao and (p.caminhao.fora or p.caminhao.potes > 0):
 		Partida.aviso.emit("Só dá para mover o caminhão parado e vazio")
 		return
 	_orig = [p.celula, p.giro]

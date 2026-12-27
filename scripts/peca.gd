@@ -1,13 +1,13 @@
 class_name Peca
 extends StaticBody3D
-## Uma peça da fábrica: cercado, posto, receptor, máquina, embaladora, encaixotadora, esteira, tubo, alimentador ou vaga de caminhão.
+## Uma peça da fábrica: cercado, posto, receptor, máquina, embaladora, esteira, tubo, alimentador ou vaga de caminhão.
 ## A frente da peça aponta para -Z quando giro = 0; é por ela que os produtos saem.
 
 enum Luz { ESPERA, TRABALHA, PARADA, SOLTA }
 
 const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e"), Color("8b959a")]
 const SIMBOLO := ["II", "OK", "!", "SEM ENCAIXE"]       # símbolo junto da cor, para daltônicos
-const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "encaixotadora": 1.9, "esteira": 0.6, "rapida": 0.6, "tubo": 0.5, "alimentador": 2.1, "vaga": 2.5}
+const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "esteira": 0.6, "rapida": 0.6, "tubo": 0.5, "alimentador": 2.1, "vaga": 2.5}
 const ALTURA_TUBO := 0.35      # o centro do tubo: passa por baixo da esteira e dá para pular por cima
 const RAIO_TUBO := 0.11
 const DIRECOES: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]
@@ -27,18 +27,12 @@ var falta := ""                # o que falta encaixar. Com algo aqui, a máquina
 var caminhao: Caminhao = null  # só vaga
 var quebrada := false
 var conserto := 0.0
-var travada := false           # só encaixotadora: recebeu mais potes do que aguenta
-var fila := 0.0                # há quantos segundos há potes esperando na entrada
-var presos: Array[Produto] = []   # potes que o jogador precisa retirar para religar
 var luz := Luz.ESPERA
 
 var _ativo := 0.0
-var _sem_fila := 0.0
-var _sobra := 0.0           # segundos em que a fila segue contando por causa da sobra que voltou
-var _dentro: Array[Produto] = []   # potes que estavam na entrada no passo anterior
 var _lampada: MeshInstance3D
 var _simbolo: Label3D
-var _entrada: Area3D
+var _trava: Node3D      # só esteira que termina num caminhão: a barra vermelha enquanto ele não volta
 var _nivel: MeshInstance3D
 var _cano: Node3D       # só tubo: o desenho, refeito quando a vizinhança muda
 var _forma := []
@@ -92,8 +86,6 @@ func nome() -> String:
 func descricao() -> String:
 	if quebrada:
 		return nome() + ": quebrada. Use a chave inglesa [2]"
-	if travada:
-		return nome() + (": travada. Retire %d %s da entrada" % [presos.size(), "pote vermelho" if presos.size() == 1 else "potes vermelhos"] if presos.size() > 0 else ": travada. Religue com a chave inglesa [2]")
 	if falta != "":
 		return "%s sem operar: %s" % [nome(), falta]
 	match tipo:
@@ -118,8 +110,6 @@ func descricao() -> String:
 			return nome() + (": embalando 1 pote" if ciclo > 0.0 else ": esperando whey da máquina" if estoque < 0.01 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
 		"tubo":
 			return nome() + ": " + mundo.o_que_liga(self)
-		"encaixotadora":
-			return "%s: %d de 20 potes" % [nome(), int(estoque)]
 	return nome()
 
 
@@ -154,8 +144,6 @@ func vagas_para(raca: String) -> int:
 
 func passo(dt: float) -> void:
 	var fez := false
-	if travada:
-		_soltar_presos()
 	if not parada() and falta == "":
 		match tipo:
 			"cercado":
@@ -169,7 +157,6 @@ func passo(dt: float) -> void:
 			"posto": fez = _passo_posto(dt)
 			"maquina": fez = _passo_maquina(dt)
 			"embaladora": fez = _passo_embaladora(dt)
-			"encaixotadora": fez = _passo_encaixotadora(dt)
 	_ativo = 1.0 if fez else maxf(0.0, _ativo - dt)
 	_vazao = lerpf(_vazao, _litros / dt, minf(1.0, dt * 2.0))
 	_litros = 0.0
@@ -246,101 +233,36 @@ func _passo_embaladora(dt: float) -> bool:
 	if ciclo <= 0.0:
 		return false
 	ciclo -= dt
-	if ciclo <= 0.0 and not mundo.soltar_produto(self, false):
+	if ciclo <= 0.0 and not mundo.soltar_produto(self):
 		ciclo = 0.0001      # sem espaço: tenta de novo no próximo passo
 		return false
 	return true
 
 
-func _passo_encaixotadora(dt: float) -> bool:
-	ciclo = maxf(0.0, ciclo - dt)
-	if ciclo <= 0.0 and estoque < Dados.POTES_CAIXA:
-		var chegou := _na_entrada()
-		if not chegou.is_empty():
-			chegou[0].queue_free()
-			mundo.produtos.erase(chegou[0])
-			estoque += 1.0
-			ciclo = 60.0 / Partida.ppm(tipo)
-	if estoque >= Dados.POTES_CAIXA and ciclo <= 0.0 and mundo.soltar_produto(self, true):
-		estoque = 0.0
-	_contar_fila(dt)
-	return ciclo > 0.0
-
-
 func parada() -> bool:
-	return quebrada or travada
+	return quebrada
 
 
-## Potes com o centro em frente à boca. Quem ainda passa ao lado, ou está caindo, não conta.
-func _na_entrada() -> Array[Produto]:
-	var l: Array[Produto] = []
-	for c in _entrada.get_overlapping_bodies():
-		if c is Produto and not c.eh_caixa() and not c.segurado and not c.is_queued_for_deletion() and not c.caindo and c.queda == Vector3.ZERO and absf(to_local(c.global_position).x) < 0.95:
-			l.append(c)
-	return l
-
-
-## Trava quando a entrada fica com potes esperando por muito tempo seguido.
-## Espera o pote parado na entrada. O que só passa na frente não conta, a não ser que já tenha
-## passado antes: é sobra dando voltas numa esteira em círculo.
-func _contar_fila(dt: float) -> void:
-	var agora := _na_entrada()
-	var eu := get_instance_id()
-	var espera: Array[Produto] = []
-	_sobra = maxf(0.0, _sobra - dt)
-	for p in agora:
-		if eu in p.passou:
-			_sobra = Dados.SOBRA_S
-			espera.append(p)
-		elif Vector2(p.linear_velocity.x, p.linear_velocity.z).length() < Dados.FILA_PARADO:
-			espera.append(p)
-	for p in _dentro:
-		if is_instance_valid(p) and not p.is_queued_for_deletion() and not p in agora and not eu in p.passou:
-			p.passou.append(eu)
-	_dentro = agora
-	if espera.is_empty() and _sobra <= 0.0:
-		_sem_fila += dt
-		if _sem_fila > 1.0:      # um pote saiu e o próximo ainda está chegando: a fila continua
-			fila = 0.0
-	else:
-		_sem_fila = 0.0
-	if fila > 0.0 or not espera.is_empty() or _sobra > 0.0:
-		fila += dt
-	if fila >= Partida.tempo_trava() and not espera.is_empty():
-		travada = true
-		conserto = 0.0
-		presos = espera
-		for p in presos:
-			p.destacar(true)
-		Partida.aviso.emit("Encaixotadora travou! Retire os potes vermelhos e use a chave [2]")
-
-
-func _soltar_presos() -> void:
-	var ficam: Array[Produto] = []
-	for p in presos:
-		if is_instance_valid(p) and not p.is_queued_for_deletion():
-			if p.segurado or p.global_position.distance_to(_entrada.global_position) > 2.5:
-				p.destacar(false)
-			else:
-				ficam.append(p)
-	presos = ficam
-
-
-## A chave inglesa conserta a quebra ou religa a máquina travada.
+## A chave inglesa conserta a quebra.
 func usar_chave(dt: float) -> void:
-	if not quebrada and presos.size() > 0:
-		return
 	conserto += dt
-	if conserto < Dados.CONSERTO_S:
-		return
-	conserto = 0.0
-	if quebrada:
+	if conserto >= Dados.CONSERTO_S:
+		conserto = 0.0
 		quebrada = false
 		Partida.aviso.emit(nome() + " consertada")
-	else:
-		travada = false
-		fila = 0.0
-		Partida.aviso.emit(nome() + " religada")
+
+
+## A barra na ponta da esteira que termina num caminhão. Quem segura os potes é o mundo.
+func travar_ponta(fechar: bool) -> void:
+	if not _trava:
+		if not fechar:
+			return
+		_trava = Node3D.new()
+		Malhas.caixa(_trava, Vector3(0.96, 0.07, 0.05), Vector3(0, 0.85, -0.47), Color("d0392e"))
+		for x in [-0.47, 0.47]:
+			Malhas.caixa(_trava, Vector3(0.05, 0.3, 0.05), Vector3(x, 0.74, -0.47), Color("26343b"))
+		add_child(_trava)
+	_trava.visible = fechar
 
 
 # ------------------------------------------------------------------ aparência
@@ -395,7 +317,7 @@ func _montar() -> void:
 			for z in ([-0.22, 0.22] if rapida else [0.0]):   # setas mostrando o sentido: duas na rápida
 				for s in [-0.18, 0.18]:
 					Malhas.caixa(self, Vector3(0.09, 0.012, 0.42), Vector3(s * 0.75, 0.604, z), Color("ffc46b"), Vector3(0, 45.0 * signf(s), 0))
-			# bordas chanfradas: sem isto, a caixa bate na quina da esteira seguinte e emperra
+			# bordas chanfradas: sem isto, o pote bate na quina da esteira seguinte e emperra
 			var forma := ConvexPolygonShape3D.new()
 			var pts := PackedVector3Array()
 			for x in [-1, 1]:
@@ -409,10 +331,6 @@ func _montar() -> void:
 			add_child(col)
 			physics_material_override = PhysicsMaterial.new()
 			physics_material_override.friction = 1.0
-			var cima := _area(Vector3(0.9, 0.3, 0.9), Vector3(0, 0.75, 0))
-			cima.body_entered.connect(func(c: Node3D) -> void:
-				if c is Produto and not c.segurado:
-					c.da_mao = false)
 			return
 		"alimentador":
 			Malhas.caixa(self, Vector3(0.9, 0.12, 1.9), Vector3(0, 0.06, 0), navy)
@@ -454,17 +372,11 @@ func _montar() -> void:
 			Malhas.caixa(self, Vector3(1.94, 0.18, 1.94), Vector3(0, 0.12, 0), navy)
 			Malhas.cilindro(self, 0.3, 0.5, Vector3(0, 1.8, 0.3), teal, Vector3.ZERO, 0.6)
 			Malhas.caixa(self, Vector3(0.7, 0.7, 0.05), Vector3(-0.5, 0.95, -0.95), Color("26343b"))
-		"encaixotadora":
-			Malhas.caixa(self, Vector3(1.9, 1.4, 2.9), Vector3(0, 0.8, 0), Color("e6b98a"))
-			Malhas.caixa(self, Vector3(1.94, 0.18, 2.94), Vector3(0, 0.12, 0), navy)
-			Malhas.caixa(self, Vector3(0.9, 0.8, 0.05), Vector3(-0.5, 0.95, -1.45), Color("26343b"))
-			Malhas.caixa(self, Vector3(1.8, 0.7, 0.05), Vector3(0, 0.95, 1.45), Color("26343b"))
-			_entrada = _area(Vector3(1.9, 1.0, 0.7), Vector3(0, 0.8, 1.75))
 	Malhas.colisao(self, Vector3(t.x, a, t.y), Vector3(0, a / 2, 0))
-	var titulo := {"alimentador": "RAÇÃO", "posto": "POSTO", "receptor": "RECEPTOR", "maquina": "MÁQUINA", "embaladora": "EMBALADORA", "encaixotadora": "ENCAIXOTADORA"}[tipo] as String
-	if tipo in ["maquina", "embaladora", "encaixotadora"]:
+	var titulo := {"alimentador": "RAÇÃO", "posto": "POSTO", "receptor": "RECEPTOR", "maquina": "MÁQUINA", "embaladora": "EMBALADORA"}[tipo] as String
+	if tipo in ["maquina", "embaladora"]:
 		for l in [-1, 1]:
-			Malhas.texto(self, titulo, Vector3(l * (t.x / 2.0 - 0.02), 1.6 if tipo != "encaixotadora" else 1.35, 0), 40, navy, Vector3(0, 90.0 * l, 0))
+			Malhas.texto(self, titulo, Vector3(l * (t.x / 2.0 - 0.02), 1.6, 0), 40, navy, Vector3(0, 90.0 * l, 0))
 	if tipo == "alimentador":
 		for l in [-1, 1]:
 			Malhas.texto(self, titulo, Vector3(l * 0.445, 1.42, 0), 40, navy, Vector3(0, 90.0 * l, 0))
@@ -620,12 +532,3 @@ func _montar_cercado() -> void:
 	var st := SurfaceTool.new()
 	st.append_from(b, 0, Transform3D(Basis(), Vector3(0, 0.15, 0)))
 	_racao_malha = Malhas.por(self, st.commit(), Vector3(0, 0.3, -1.05), Color("9fae4a"))
-
-
-func _area(tam: Vector3, pos: Vector3) -> Area3D:
-	var ar := Area3D.new()
-	ar.collision_layer = 0
-	ar.collision_mask = 4
-	Malhas.colisao(ar, tam, pos)
-	add_child(ar)
-	return ar

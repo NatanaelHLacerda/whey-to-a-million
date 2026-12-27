@@ -7,19 +7,19 @@ const FORMATO := 2
 const SELO := "4b4fc1669edb040790f885f576f4c51faed7243d4274da3447b5d927356742ec"
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
 const PARTIDA := ["saldo", "faturamento", "tempo", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora"]
-const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "travada", "fila", "lote", "_ativo", "_sem_fila", "_sobra"]
+const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "lote", "_ativo"]
 const PECA_SIMPLES := ["tipo", "celula", "giro"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
-const PRODUTO := ["potes", "da_mao", "giro_esteira", "queda", "pulo", "caindo"]
-const CAMINHAO := ["caixas", "avulsos", "fora", "relogio", "position", "rotation"]
+const PRODUTO := ["giro_esteira", "queda", "pulo", "caindo"]
+const CAMINHAO := ["potes", "fora", "relogio", "position", "rotation"]
 const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position", "rotation", "velocity"]
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
 	"partida": ["jogando"],
-	"peca": ["mundo", "vacas", "presos", "fontes", "destinos", "caminhao", "luz", "_dentro", "_lampada", "_simbolo", "_entrada", "_nivel", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
+	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "_nivel", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
 	"vaca": ["cercado", "segurado", "_anima"],
-	"produto": ["segurado", "passou"],
-	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa", "_avisou"],
+	"produto": ["segurado", "espera"],
+	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
 	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_arrasto", "_orig", "_pega", "_molde", "_seta", "_raio", "_modelos"],
 }
 
@@ -158,8 +158,6 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 			q.giro = j._orig[1]
 		if not p.vacas.is_empty():
 			q.vacas = p.vacas.map(func(v: Vaca) -> int: return ordem[v])
-		if not p.presos.is_empty():
-			q.presos = p.presos.filter(func(o) -> bool: return is_instance_valid(o) and ordem.has(o)).map(func(o: Produto) -> int: return ordem[o])
 		if p.caminhao:
 			q.caminhao = _campos(p.caminhao, CAMINHAO)
 		d.pecas.append(q)
@@ -168,11 +166,12 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 
 ## Põe a partida salva em um mundo recém-criado e vazio.
 static func restaurar(mundo: Node3D, d: Dictionary) -> void:
+	var sobraram := _tirar_caixas(d)
 	var versao_atual := Partida.versao
 	_por(Partida, PARTIDA, d.partida)
 	Partida.mudou_versao = Partida.mudou_versao or Partida.versao != versao_atual
 	for q: Dictionary in d.produtos:
-		var o: Produto = mundo.criar_produto(q.potes > 1, q.onde.origin)
+		var o: Produto = mundo.criar_produto(q.onde.origin)
 		_por(o, PRODUTO, q)
 		if o.caindo and o.pulo != Vector3.INF:
 			o.collision_mask = 0      # salvo no meio do pulo por cima das peças
@@ -186,9 +185,6 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 		_por(p, PECA, q)
 		for i: int in q.get("vacas", []):
 			mundo.prender_vaca(mundo.vacas[i], p)
-		for i: int in q.get("presos", []):
-			p.presos.append(mundo.produtos[i])
-			mundo.produtos[i].destacar(true)
 		if p.caminhao:
 			_por_caminhao(p.caminhao, q.caminhao)
 	# partida da versão 0.2, que tinha balde: ganha o posto que agora vem no começo
@@ -199,6 +195,8 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 				mundo.por_peca("tubo", Vector2i(0, z), 0)
 	mundo.recalcular()
 	_por_caminhao(mundo.caminhao, d.caminhao)
+	for i in sobraram:      # em pé, ao lado da porteira por onde chegam as vacas
+		mundo.criar_produto(mundo.ENTRADA + Vector3(-6.0 + (i % 24) * 0.5, 0.02 + (i / 96) * 0.43, 2.5 + (i / 24 % 4) * 0.5))
 	_por(mundo.jogador, JOGADOR, d.jogador)
 	mundo.jogador.trocar(mini(mundo.jogador.ferramenta, 2))
 	mundo.jogador.camera.rotation.x = d.olhar
@@ -209,8 +207,29 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 				mundo.prender_vaca(mundo.vacas[i], c)
 
 
+## Partida de antes da versão 0.6: as encaixotadoras saem e o dinheiro delas volta; as caixas viram potes.
+## Devolve quantos potes não couberam no caminhão.
+static func _tirar_caixas(d: Dictionary) -> int:
+	var potes := 0
+	for q: Dictionary in d.produtos:
+		potes += q.potes if q.get("potes", 1) > 1 else 0
+	var enc: Array = d.pecas.filter(func(q: Dictionary) -> bool: return q.tipo == "encaixotadora")
+	for i in enc.size():
+		potes += int(enc[i].estoque)
+		d.partida.saldo += roundf(3000.0 * pow(Dados.AUMENTO, i) * (Dados.SK_EQUIPAMENTOS if "lote" in d.partida.skills else 1.0))
+	d.partida.compradas.erase("encaixotadora")
+	d.produtos = d.produtos.filter(func(q: Dictionary) -> bool: return q.get("potes", 1) == 1)
+	d.pecas = d.pecas.filter(func(q: Dictionary) -> bool: return q.tipo != "encaixotadora")
+	for c: Dictionary in [d.caminhao] + d.pecas.filter(func(q: Dictionary) -> bool: return q.has("caminhao")).map(func(q: Dictionary) -> Dictionary: return q.caminhao):
+		if not c.has("potes"):
+			c.potes = c.caixas * 20 + c.avulsos
+	var cabe: int = 0 if d.caminhao.fora else mini(potes, maxi(0, Dados.POTES_CAMINHAO - 1 - d.caminhao.potes))
+	d.caminhao.potes += cabe
+	return potes - cabe
+
+
 static func _por_caminhao(c: Caminhao, d: Dictionary) -> void:
-	c.recarregar(d.caixas, d.avulsos)
+	c.recarregar(d.potes)
 	_por(c, CAMINHAO, d)
 	c.collision_layer = 0 if c.fora else 1
 

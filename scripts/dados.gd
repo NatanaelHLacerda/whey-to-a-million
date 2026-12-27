@@ -9,9 +9,7 @@ const METROS_GRATIS := 20
 # Produto e venda
 const PRECO_POTE := 130.0
 const LITROS_POTE := 150.0
-const POTES_CAIXA := 20
-const CAIXAS_CAMINHAO := 5
-const AVULSOS_CAMINHAO := 20
+const POTES_CAMINHAO := 100      # cheio, ele sai sozinho
 const FRETE := 100.0
 const VOLTA_CAMINHAO := 30.0
 const SALARIO_50L := 5.0
@@ -24,8 +22,6 @@ const ALCANCE_ALIMENTADOR := 5.0
 const VACAS_ALIMENTADOR := 6
 const LIMITE_SOLTOS := 200       # objetos no chão: acima disto, as embaladoras param
 const LIMITE_TOTAL := 400        # chão + esteiras: segurança para o jogo não ficar lento
-const SOBRA_S := 10.0            # a sobra que deu a volta numa esteira em círculo segura a fila por este tempo
-const FILA_PARADO := 0.3         # m/s: mais devagar que isto na entrada, o pote está esperando
 const VAO_POTE := 0.49           # metros entre potes na esteira: dá 120 potes/min a 1 m/s e 240 a 2 m/s
 const PILHA := 20
 const QUEBRA_A_CADA := 50_000.0
@@ -36,7 +32,7 @@ const ALCANCE_MAO := 5.0
 
 # Skills (ficha 01). Um ponto a cada faturamento da lista.
 const PONTOS_EM := [5e3, 2e4, 5e4, 1e5, 1.75e5, 2.75e5, 4e5, 5.5e5]
-const EQUIPAMENTOS := ["posto", "receptor", "maquina", "embaladora", "encaixotadora"]
+const EQUIPAMENTOS := ["posto", "receptor", "maquina", "embaladora"]
 const SK_LEITE := 1.2            # Pasto melhor e Rebanho forte, uma sobre a outra
 const SK_CAPACIDADE := 1.25      # Máquinas reguladas e Produção máxima, uma sobre a outra
 const SK_VACAS := 0.75
@@ -45,12 +41,11 @@ const SK_EQUIPAMENTOS := 0.7
 const SK_TRANSPORTE := 0.5
 const SK_SALARIO := 1.0          # salário por 50 L com a Coleta automática
 const SK_LITROS := 120.0         # litros por pote com o Whey concentrado
-const SK_TRAVA := 2.0            # Manutenção: aguenta o dobro do tempo
+const SK_QUEBRA := 2.0           # Manutenção: uma quebra a cada $ 100 mil, e não a cada $ 50 mil
 
-# Falhas ligadas às skills Esteira firme e Manutenção
+# Falha ligada à skill Esteira firme
 const QUEDA_A_CADA := 20         # 1 em cada 20 produtos cai ao passar por uma curva
 const SALVAR_A_CADA := 10.0        # segundos
-const TRAVA_S := 60.0            # fila seguida na entrada até a encaixotadora travar
 
 # Ranking mundial (ficha 05). Vazio = desligado: o jogo não usa a internet e não pergunta nada.
 const SERVIDOR := ""
@@ -83,11 +78,10 @@ const PECAS := {
 	"receptor": {"nome": "Receptor", "tam": Vector2i(2, 2), "preco": 3000.0, "ppm": 80.0, "nota": "80 potes/min, até 8 máquinas"},
 	"maquina": {"nome": "Máquina de whey", "tam": Vector2i(2, 3), "preco": 6500.0, "ppm": 10.0, "nota": "10 potes/min"},
 	"embaladora": {"nome": "Embaladora", "tam": Vector2i(2, 2), "preco": 4500.0, "ppm": 15.0, "nota": "15 potes/min"},
-	"encaixotadora": {"nome": "Encaixotadora", "tam": Vector2i(2, 3), "preco": 3000.0, "ppm": 20.0, "nota": "20 potes/min"},
 	"esteira": {"nome": "Esteira", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, 1 m/s"},
 	"rapida": {"nome": "Esteira rápida", "tam": Vector2i(1, 1), "preco": 300.0, "ppm": 240.0, "nota": "por metro, 2 m/s"},
 	"tubo": {"nome": "Tubo", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, leva leite e whey"},
-	"vaga": {"nome": "Caminhão extra", "tam": Vector2i(3, 8), "preco": 15000.0, "ppm": 0.0, "nota": "5 caixas por viagem"},
+	"vaga": {"nome": "Caminhão extra", "tam": Vector2i(3, 8), "preco": 15000.0, "ppm": 0.0, "nota": "100 potes por viagem"},
 }
 
 ## Em cada ramo, a ordem é de cima para baixo.
@@ -107,7 +101,7 @@ const SKILLS := {
 	"OPERAÇÃO": [
 		{"id": "coleta", "nome": "Coleta automática", "nota": "Salário cai de $ 5 para $ 1"},
 		{"id": "firme", "nome": "Esteira firme", "nota": "Nada cai nas curvas"},
-		{"id": "manutencao", "nome": "Manutenção", "nota": "Aguenta o dobro sem travar"},
+		{"id": "manutencao", "nome": "Manutenção", "nota": "Quebras pela metade"},
 		{"id": "concentrado", "nome": "Whey concentrado", "nota": "Pote usa 120 L, e não 150 L"},
 	],
 }
@@ -123,7 +117,9 @@ const ENCAIXES := {
 const POR_METRO := ["esteira", "rapida", "tubo"]
 const ESTEIRAS := {"esteira": 1.0, "rapida": 2.0}      # metros por segundo
 const COM_METROS_GRATIS := ["esteira", "tubo"]
-const QUEBRAM := ["posto", "maquina", "embaladora", "encaixotadora"]
+const QUEBRAM := ["posto", "maquina", "embaladora"]
+## A ordem que o ranking usa para guardar as plantas. Não mude: a encaixotadora saiu do jogo, mas o lugar dela fica.
+const PLANTA := ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga"]
 
 
 static func dinheiro(v: float) -> String:
