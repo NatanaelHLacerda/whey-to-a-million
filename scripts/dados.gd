@@ -18,6 +18,7 @@ const SALARIO_50L := 5.0
 const AUMENTO := 1.05            # cada unidade custa 5% a mais que a anterior
 const UBERE_L := 50.0            # leite que a vaca guarda até o posto tirar
 const COCHO_S := 1200.0          # cocho cheio: 20 minutos reais
+const COCHO_AVISO_S := 120.0     # com menos que isto, o jogo avisa
 const ALCANCE_ALIMENTADOR := 5.0
 const VACAS_ALIMENTADOR := 6
 const LIMITE_SOLTOS := 200       # objetos no chão: acima disto, as embaladoras param
@@ -74,7 +75,7 @@ const RACAS := {
 const PECAS := {
 	"cercado": {"nome": "Plataforma de ordenha", "tam": Vector2i(3, 3), "preco": 2300.0, "ppm": 0.0, "nota": "1 vaca"},
 	"alimentador": {"nome": "Alimentador", "tam": Vector2i(1, 2), "preco": 2000.0, "ppm": 0.0, "nota": "6 vacas, alcance 5 m"},
-	"posto": {"nome": "Posto de coleta", "tam": Vector2i(1, 2), "preco": 3000.0, "ppm": 10.0, "nota": "10 potes/min, alcance 5 m"},
+	"posto": {"nome": "Posto de coleta", "tam": Vector2i(1, 2), "preco": 3000.0, "ppm": 10.0, "nota": "10 potes/min"},
 	"receptor": {"nome": "Receptor", "tam": Vector2i(2, 2), "preco": 3000.0, "ppm": 80.0, "nota": "80 potes/min, até 8 máquinas"},
 	"maquina": {"nome": "Máquina de whey", "tam": Vector2i(2, 3), "preco": 6500.0, "ppm": 10.0, "nota": "10 potes/min"},
 	"embaladora": {"nome": "Embaladora", "tam": Vector2i(2, 2), "preco": 4500.0, "ppm": 15.0, "nota": "15 potes/min"},

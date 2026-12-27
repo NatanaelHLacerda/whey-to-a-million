@@ -323,7 +323,7 @@ func _mostrar_molde() -> void:
 	_molde.material_override = Malhas.material(Color(0.2, 0.8, 0.5, 0.45) if ok else Color(0.9, 0.25, 0.2, 0.45), 0.0, true)
 	_seta.position = Vector3(0, alt / 2.0 + 0.1, -fundo / 2.0 + 0.2)
 	if construindo in Dados.ENCAIXES:      # no chão, em frente à saída
-		_seta.position = Vector3(0, -alt / 2.0 + 0.15, -fundo / 2.0 - 0.4)
+		_seta.position = Vector3(Peca.coluna(construindo), -alt / 2.0 + 0.15, -fundo / 2.0 - 0.4)
 
 
 # ------------------------------------------------------------------ a cada passo

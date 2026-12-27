@@ -72,22 +72,15 @@ func _x_esteiras(_a):
 			print("RES esteiras aos ", (i + 1) / 60, " s: ", Partida.potes_por_minuto(), " potes/min (16 embaladoras = 240); soltos ", m.produtos.size())
 
 func _x_receptores(_a):
-	for caso in ["mesma rede", "redes separadas", "encostadas"]:
+	for caso in ["mesma rede", "redes separadas"]:
 		await novo_mundo()
 		var rs := []; var ms := []
-		if caso == "encostadas":      # 2 receptores lado a lado, máquinas encostadas nos dois
-			rs = [m.por_peca("receptor", Vector2i(20, 20), 0), m.por_peca("receptor", Vector2i(22, 20), 0)]
-			for i in 2: m.por_peca("posto", Vector2i(20 + 2 * i, 22), 0)
-			for i in 3:      # a do meio encaixa nos dois receptores
-				ms.append(m.por_peca("maquina", Vector2i(19 + 2 * i, 17), 0)); m.por_peca("embaladora", Vector2i(19 + 2 * i, 15), 0).quebrada = true
-			for k in 13: ms.append(m.por_peca("maquina", Vector2i(30 + 3 * k, 40), 0))
-		else:
-			rs = [m.por_peca("receptor", Vector2i(20, 20), 0), m.por_peca("receptor", Vector2i(40 if caso == "redes separadas" else 22, 20), 0)]
-			for x in range(20, 56): if caso == "mesma rede" or x != 39: m.por_peca("tubo", Vector2i(x, 19), 0)
-			for i in 16:
-				ms.append(m.por_peca("maquina", Vector2i(24 + 2 * i, 16), 0))
-				m.por_peca("embaladora", Vector2i(24 + 2 * i, 14), 0).quebrada = true
-			for q in rs: m.por_peca("posto", q.celula + Vector2i(0, 2), 0)
+		rs = [m.por_peca("receptor", Vector2i(20, 20), 0), m.por_peca("receptor", Vector2i(40 if caso == "redes separadas" else 22, 20), 0)]
+		for x in range(20, 56): if caso == "mesma rede" or x != 39: m.por_peca("tubo", Vector2i(x, 19), 0)
+		for i in 16:
+			ms.append(m.por_peca("maquina", Vector2i(24 + 2 * i, 16), 0))
+			m.por_peca("embaladora", Vector2i(24 + 2 * i, 14), 0).quebrada = true
+		for q in rs: m.por_peca("posto", q.celula + Vector2i(0, 2), 0)
 		m.recalcular()
 		var total := 0.0
 		for i in 1800:

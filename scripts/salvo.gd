@@ -17,7 +17,7 @@ const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position"
 const FORA := {
 	"partida": ["jogando"],
 	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "_nivel", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
-	"vaca": ["cercado", "segurado", "_anima"],
+	"vaca": ["cercado", "segurado", "postos", "_anima"],
 	"produto": ["segurado", "espera"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
 	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_arrasto", "_orig", "_pega", "_molde", "_seta", "_raio", "_modelos"],

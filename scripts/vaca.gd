@@ -6,6 +6,7 @@ var raca := "gir"
 var leite := 0.0
 var cercado: Peca = null
 var segurado := false
+var postos := 0          # quantos postos ainda vão tirar leite dela neste passo
 var _anima: AnimationPlayer
 var sem_racao := 0.0     # há quanto tempo o cocho está vazio
 

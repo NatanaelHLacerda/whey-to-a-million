@@ -25,6 +25,8 @@ var no_chao := 0             # objetos fora das esteiras, contados a cada passo
 var _com_passo: Array[Peca] = []
 var docas := {}              # última esteira de uma linha -> caminhão onde ela entrega
 var _avisou_limite := -100.0
+var _racao_vista := {}       # plataforma -> 1 se já avisou que a ração está acabando, 2 se já avisou que acabou
+var _racao_espera := 0.0
 var _apagada := false       # partida descartada: não salva mais
 
 
@@ -91,6 +93,11 @@ func _physics_process(dt: float) -> void:
 	Partida.passo(dt)
 	for v in vacas:
 		v.passo(dt)
+		v.postos = 0
+	for p in _com_passo:
+		if p.tipo == "posto" and p.falta == "" and not p.parada():
+			for v in p.vacas_ligadas():
+				v.postos += 1
 	for p in _com_passo:
 		p.passo(dt)
 	_centralizar_na_esteira()
@@ -99,6 +106,7 @@ func _physics_process(dt: float) -> void:
 	for e: Peca in docas:
 		e.travar_ponta(docas[e].fora)
 	_recolher_perdidos()
+	_avisar_racao(dt)
 	ceu.atualizar(Partida.hora())
 	_sem_salvar += dt
 	if _sem_salvar >= Dados.SALVAR_A_CADA:
@@ -796,6 +804,29 @@ func _quebrar(numero: int) -> void:
 	Partida.aviso.emit(p.nome() + " quebrou! Use a chave inglesa [2]")
 
 
+## Um aviso só por vez para todas as plataformas, para não encher a tela.
+func _avisar_racao(dt: float) -> void:
+	_racao_espera -= dt
+	if _racao_espera > 0.0:
+		return
+	_racao_espera = 1.0
+	var vazias := 0
+	var quase := 0
+	var nova := false
+	for p in pecas:
+		if p.tipo != "cercado":
+			continue
+		var nivel := 0 if p.vacas.is_empty() or p.falta != "" or tem_alimentador(p) or p.racao > Dados.COCHO_AVISO_S else 2 if p.racao <= 0.0 else 1
+		nova = nova or nivel > _racao_vista.get(p, 0)
+		_racao_vista[p] = nivel
+		vazias += int(nivel == 2)
+		quase += int(nivel == 1)
+	if nova:
+		var n := vazias if vazias > 0 else quase
+		Partida.aviso.emit("%s em %d %s de ordenha: aperte [E] nela%s" % ["A ração acabou" if vazias > 0 else "A ração está acabando", n, "plataforma" if n == 1 else "plataformas", "" if n == 1 else "s"])
+		_racao_espera = 10.0      # junta as outras que acabarem logo depois
+
+
 func quantas(tipo: String) -> int:
 	return pecas.reduce(func(n: int, p: Peca) -> int: return n + int(p.tipo == tipo and not p.parada() and p.falta == ""), 0)
 
@@ -809,6 +840,8 @@ func gargalo() -> String:
 	if leite <= 0.0:
 		if vacas.any(func(v: Vaca) -> bool: return v.cercado and v.cercado.falta != ""):
 			return "encaixe"
+		if vacas.any(func(v: Vaca) -> bool: return v.cercado and v.cercado.racao <= 0.0):
+			return "ração"
 		return "vacas"
 	if no_chao >= Dados.LIMITE_SOLTOS:
 		return "chão cheio"

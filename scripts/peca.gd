@@ -76,7 +76,7 @@ func posicionar(cel: Vector2i, g: int) -> void:
 ## Ponto onde o produto sai, no centro de uma célula, para cair certo na esteira.
 func saida() -> Vector3:
 	var s: Vector2i = Dados.PECAS[tipo].tam
-	return to_global(Vector3(-0.5 if s.x == 2 else 0.0, 0, -s.y / 2.0 - 0.5))
+	return to_global(Vector3(coluna(tipo), 0, -s.y / 2.0 - 0.5))
 
 
 func nome() -> String:
@@ -90,7 +90,7 @@ func descricao() -> String:
 		return "%s sem operar: %s" % [nome(), falta]
 	match tipo:
 		"cercado":
-			return "%s: %s, %s" % [nome(), "vazia" if vacas.is_empty() else vacas[0].nome(), "ração automática" if mundo.tem_alimentador(self) else "ração para %d min" % ceili(racao / 60.0)]
+			return "%s: %s, %s" % [nome(), "vazia" if vacas.is_empty() else vacas[0].nome(), "ração automática" if mundo.tem_alimentador(self) else "SEM RAÇÃO" if racao <= 0.0 else "ração para %d min" % ceili(racao / 60.0)]
 		"alimentador":
 			return "%s: cuida de %d de %d vacas" % [nome(), n_vacas(), Dados.VACAS_ALIMENTADOR]
 		"receptor":
@@ -173,23 +173,25 @@ func _litros_por_s() -> float:
 	return Partida.ppm(tipo) * Partida.litros_pote() / 60.0
 
 
+## Postos ligados às mesmas vacas dividem o leite por igual. O que um não consegue tirar fica para os outros.
 func _passo_posto(dt: float) -> bool:
 	var resta := _litros_por_s() * dt
 	var fez := false
-	for r in destinos:
-		if r.falta != "":
-			continue
-		for v: Vaca in vacas_ligadas():
-			var l := v.tirar(minf(resta, Dados.RECEPTOR_L - r.estoque))
+	for v in vacas_ligadas():
+		var cota := v.leite / maxi(1, v.postos)
+		v.postos -= 1
+		for r in destinos:
+			if r.falta != "":
+				continue
+			var l := v.tirar(minf(minf(resta, cota), Dados.RECEPTOR_L - r.estoque))
 			if l > 0.0:
 				r.estoque += l
 				r._litros += l
 				_litros += l
 				resta -= l
+				cota -= l
 				Partida.gastar(l / 50.0 * Partida.salario())
 				fez = true
-			if resta <= 0.0:
-				return fez
 	return fez
 
 
@@ -401,26 +403,26 @@ func _malha_nivel(meia: float) -> ArrayMesh:
 	return st.commit()
 
 
-## Bocais: ENTRADA atrás, com anel azul; SAÍDA na frente, com anel amarelo. Um em cada metro de largura.
+## Bocais: uma ENTRADA atrás, com anel azul, e uma SAÍDA na frente, com anel amarelo.
 func _montar_encaixes() -> void:
 	var t: Vector2i = Dados.PECAS[tipo].tam
+	var x := coluna(tipo)
 	for lado: String in Dados.ENCAIXES[tipo]:
 		var s := 1.0 if lado == "entra" else -1.0
 		var cor := Color("4aa3cf") if lado == "entra" else Color("f1c84b")
-		for x: float in _colunas():
-			Malhas.cilindro(self, 0.14, 0.4, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.21)), Color("c3ccd0"), Vector3(90, 0, 0))
-			Malhas.cilindro(self, 0.2, 0.08, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.05)), cor, Vector3(90, 0, 0))
-			Malhas.cilindro(self, 0.11, 0.02, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.005)), Color("142b38"), Vector3(90, 0, 0))
+		Malhas.cilindro(self, 0.14, 0.4, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.21)), Color("c3ccd0"), Vector3(90, 0, 0))
+		Malhas.cilindro(self, 0.2, 0.08, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.05)), cor, Vector3(90, 0, 0))
+		Malhas.cilindro(self, 0.11, 0.02, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.005)), Color("142b38"), Vector3(90, 0, 0))
 		var face: float = {"posto": 0.76, "receptor": 0.95}.get(tipo, t.y / 2.0 - 0.01)
-		var texto := Malhas.texto(self, "ENTRADA" if lado == "entra" else "SAÍDA", Vector3(0, 0.75 if tipo in ["posto", "cercado"] else 0.36, s * face), 20, Color("ffffff"), Vector3(0, 0.0 if s > 0.0 else 180.0, 0))
+		var texto := Malhas.texto(self, "ENTRADA" if lado == "entra" else "SAÍDA", Vector3(x, 0.75 if tipo in ["posto", "cercado"] else 0.68, s * face), 20, Color("ffffff"), Vector3(0, 0.0 if s > 0.0 else 180.0, 0))
 		texto.outline_size = 8
 		texto.outline_modulate = Color("142b38")
 
 
-## Onde ficam os bocais na largura da peça: um por metro; na plataforma de ordenha, só um, no meio.
-func _colunas() -> Array:
-	var n: int = Dados.PECAS[tipo].tam.x
-	return [0.0] if tipo == "cercado" else range(n).map(func(i: int) -> float: return i - (n - 1) / 2.0)
+## Onde fica o bocal na largura da peça. Com 2 m de largura, no metro da esquerda de quem olha para a frente dela;
+## com 1 ou 3 m, no meio.
+static func coluna(t: String) -> float:
+	return -0.5 if Dados.PECAS[t].tam.x == 2 else 0.0
 
 
 ## Cada bocal, no mapa: a célula da máquina, a célula de fora, o que passa e se sai ou entra.
@@ -428,12 +430,10 @@ func encaixes() -> Array[Dictionary]:
 	var l: Array[Dictionary] = []
 	var t: Vector2i = Dados.PECAS[tipo].tam
 	var f := Vector2(0, -1).rotated(giro * PI / 2.0)
-	var meio := Vector2(celula) + Vector2(tamanho(tipo, giro)) / 2.0
+	var p := Vector2(celula) + Vector2(tamanho(tipo, giro)) / 2.0 - f.orthogonal() * coluna(tipo)
 	for lado: String in Dados.ENCAIXES.get(tipo, {}):
 		var s := -1.0 if lado == "entra" else 1.0
-		for x: float in _colunas():
-			var p := meio + f.orthogonal() * x
-			l.append({"dentro": Vector2i((p + f * s * (t.y / 2.0 - 0.5)).floor()), "fora": Vector2i((p + f * s * (t.y / 2.0 + 0.5)).floor()), "sai": lado == "sai", "passa": Dados.ENCAIXES[tipo][lado]})
+		l.append({"dentro": Vector2i((p + f * s * (t.y / 2.0 - 0.5)).floor()), "fora": Vector2i((p + f * s * (t.y / 2.0 + 0.5)).floor()), "sai": lado == "sai", "passa": Dados.ENCAIXES[tipo][lado]})
 	return l
 
 

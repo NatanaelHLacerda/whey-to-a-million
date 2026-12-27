@@ -191,7 +191,7 @@ func _encaixes() -> void:
 		var linha: Array[Peca] = []
 		var ponta := Vector2(20, 20)      # canto de trás do posto; cada peça começa onde a anterior termina
 		var f := Vector2(0, -1).rotated(g * PI / 2.0).round()
-		var l := f.orthogonal().round()
+		var l := -f.orthogonal().round()
 		for t: String in ["cercado", "posto", "receptor", "maquina", "embaladora"]:
 			var tam: Vector2i = Dados.PECAS[t].tam
 			var a := ponta - (l if t == "cercado" else Vector2.ZERO)      # 3 m de largura, com a saída no meio
@@ -204,8 +204,20 @@ func _encaixes() -> void:
 			for e in q.encaixes():
 				var d := q.to_local(Vector3(e.fora.x + 0.5, 0, e.fora.y + 0.5))
 				var tam: Vector2i = Dados.PECAS[q.tipo].tam
-				certo = certo and absf(d.z - (-1.0 if e.sai else 1.0) * (tam.y / 2.0 + 0.5)) < 0.01 and absf(d.x) < tam.x / 2.0 and q.area().has_point(e.dentro) and not q.area().has_point(e.fora)
-		ok(certo, "saída na frente e entrada atrás no giro %d" % g)
+				certo = certo and absf(d.z - (-1.0 if e.sai else 1.0) * (tam.y / 2.0 + 0.5)) < 0.01 and absf(d.x - Peca.coluna(q.tipo)) < 0.01 and q.area().has_point(e.dentro) and not q.area().has_point(e.fora)
+		ok(certo and linha.all(func(q: Peca) -> bool: return q.encaixes().size() == Dados.ENCAIXES[q.tipo].size()), "uma saída na frente e uma entrada atrás no giro %d" % g)
+	# duas máquinas lado a lado: um tubo só reparte o leite e outro junta o whey
+	await novo_mundo()
+	m.retirar(m.pecas[3])
+	m.retirar(m.pecas[2])
+	m.colocar("maquina", Vector2i(-1, 0), 0)
+	m.colocar("maquina", Vector2i(1, 0), 0)
+	var emb2: Peca = m.colocar("embaladora", Vector2i(0, -3), 0)
+	ok(m.pecas.filter(func(q: Peca) -> bool: return q.tipo == "maquina" and q.falta != "").size() == 2, "sem tubo, as duas ficam sem encaixe")
+	for x in [-1, 0, 1]:
+		m.colocar("tubo", Vector2i(x, 3), 0)
+		m.colocar("tubo", Vector2i(x, -1), 0)
+	ok(m.pecas.all(func(q: Peca) -> bool: return q.falta == "") and emb2.fontes.size() == 2, "3 tubos atrás e 3 na frente ligam as duas à mesma embaladora")
 	# de lado não liga, nem encostado nem pelo tubo
 	await novo_mundo()
 	var lado: Peca = m.colocar("posto", Vector2i(-1, 4), 0)
@@ -223,9 +235,43 @@ func _encaixes() -> void:
 	ok(direto.falta != "" and m.pecas[-1].fontes.is_empty(), "posto não liga direto na máquina: precisa do receptor")
 
 
+## 4 Gir e 1 Holandesa (35 L por segundo) em um tubo com 2 postos de 25.
+func _dois_postos() -> void:
+	await novo_mundo()
+	var ps: Array[Peca] = [m.colocar("posto", Vector2i(20, 22), 0), m.colocar("posto", Vector2i(24, 22), 0)]
+	m.colocar("receptor", Vector2i(20, 18), 0)
+	for x in range(20, 33):
+		m.colocar("tubo", Vector2i(x, 24), 0)
+	for x in range(20, 25):
+		m.colocar("tubo", Vector2i(x, 21), 0)
+	m.colocar("tubo", Vector2i(20, 20), 0)
+	for i in 5:
+		m.prender_vaca(m.chegar_vaca("gir" if i < 4 else "holandesa"), m.colocar("cercado", Vector2i(19 + 3 * i, 25), 0))
+	m.colocar("maquina", Vector2i(20, 15), 0)
+	m.colocar("embaladora", Vector2i(20, 13), 0)
+	var r: Peca = m.chao[Vector2i(20, 18)]
+	var total := 0.0
+	for i in 60 * 10:
+		await get_tree().physics_frame
+		total += r.estoque
+		r.estoque = 0.0
+	perto(ps[0]._vazao, 17.5, 0.2, "2 postos nas mesmas vacas: o primeiro tira metade")
+	perto(ps[1]._vazao, 17.5, 0.2, "e o segundo, a outra metade")
+	perto(total / 10.0, 35, 1.5, "juntos tiram todo o leite")
+	ps[0].quebrada = true
+	total = 0.0
+	for i in 60 * 10:
+		await get_tree().physics_frame
+		total += r.estoque
+		r.estoque = 0.0
+	perto(ps[1]._vazao, 25, 0.2, "se um quebra, o outro vai até o limite dele")
+	ps[0].quebrada = false
+
+
 ## Puxar o leite de pote em pote não pode reduzir a produção.
 func _lotes() -> void:
 	print("Leite em lotes")
+	await _dois_postos()
 	for caso: Array in [[8, 200.0, 80.0], [8, 100.0, 40.0], [3, 40.0, 16.0], [1, 5.0, 2.0]]:      # máquinas, L/s que chegam, potes/min
 		await novo_mundo()
 		var r: Peca = m.por_peca("receptor", Vector2i(20, 20), 0)
@@ -360,8 +406,8 @@ func _linha_automatica() -> void:
 	m.retirar(m.pecas[3])
 	var emb: Peca = m.colocar("embaladora", Vector2i(3, -1), 1)
 	ok(emb.fontes.is_empty() and m.pecas[2].falta != "", "embaladora longe: a máquina fica sem operar")
-	for x in 3:
-		m.colocar("tubo", Vector2i(x, 0), 0)
+	for c: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, -1)]:
+		m.colocar("tubo", c, 0)
 	ok(emb.fontes.size() == 1 and m.pecas[2].falta == "", "o tubo leva o whey da máquina até ela")
 	var s := emb.saida()
 	var cel := Vector2i(floori(s.x), floori(s.z))
@@ -994,6 +1040,22 @@ func _alimentador() -> void:
 	await passos(6)
 	ok(cs.all(func(c: Peca) -> bool: return c == cs[3] or c.racao > Dados.COCHO_S - 1.0), "os 6 cochos ficam cheios sozinhos")
 	ok(cs[3].racao == 0.0 and not cs[3].vacas[0].produzindo() and cs[0].vacas[0].produzindo(), "a sétima fica sem ração e para de dar leite")
+	# avisos: quando faltam 2 minutos e quando acaba, juntando as plataformas
+	var avisos: Array[String] = []
+	var ouvir := func(t: String) -> void: avisos.append(t)
+	Partida.aviso.connect(ouvir)
+	m.jogador.alvo = cs[3]
+	m.jogador.interagir()
+	await passos(12)
+	avisos.clear()
+	cs[3].racao = Dados.COCHO_AVISO_S + 1.0
+	await passos(15)
+	ok(avisos == (["A ração está acabando em 1 plataforma de ordenha: aperte [E] nela"] as Array[String]), "avisa uma vez quando faltam 2 minutos %s" % [avisos])
+	avisos.clear()
+	cs[3].racao = 1.0
+	await passos(15)
+	ok(avisos == (["A ração acabou em 1 plataforma de ordenha: aperte [E] nela"] as Array[String]) and "SEM RAÇÃO" in cs[3].descricao(), "e outra vez quando acaba %s" % [avisos])
+	Partida.aviso.disconnect(ouvir)
 	# 25 minutos sem encher cocho nenhum
 	for i in 1500:
 		cs[0].passo(1.0)
