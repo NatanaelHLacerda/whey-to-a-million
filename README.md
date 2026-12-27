@@ -4,7 +4,7 @@ Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao cami
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.1**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius; veja `modelos/LEIA-ME.md`.
+Este é o **protótipo 0.7**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius; veja `modelos/LEIA-ME.md`.
 
 ## Como jogar
 
@@ -40,6 +40,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 - Construção livre em grade de 1 m; cada máquina tem 1 ENTRADA e 1 SAÍDA e só opera ligada, encostada ou por tubo; esteiras com física
 - Saldo negativo, frete, salário, ração, cocho e quebra a cada $ 50.000
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
+- Postos ligados às mesmas vacas dividem o leite por igual; aviso de ração acabando
 - Cronômetro, meta e tela de vitória
 - Árvore de skills: 8 pontos para 12 skills
 - 1 em cada 20 potes cai nas curvas, mesmo cercadas de peças
@@ -67,8 +68,8 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 | `testes/` | Testes automáticos das regras |
 | `servidor/` | Servidor do ranking e das métricas, e o passo a passo da AWS |
 | `aws/` | O que está no ar: a AWS lê esta pasta. Só mude para atualizar o servidor |
-| `docs/` | Documento do jogo (GDD v0.20) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar |
-| `ferramentas/simulador/` | Simulador de balanceamento, em Python |
+| `docs/` | Documento do jogo (GDD v0.21) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar; o fim de cada uma diz o que mudou depois. Em `imagens/`, a foto deste texto e registros de versões antigas |
+| `ferramentas/simulador/` | Simulador de balanceamento, em Python, com as regras da versão 0.7 |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
 Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. O grupo do ranking sobe um servidor local e precisa de Python com `boto3` e `moto` (variável `PYTHON`)
@@ -77,6 +78,4 @@ Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salv
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
 
-O GDD não define quatro números que o protótipo usa: o receptor guarda até 600 L, um conserto leva 3 segundos, 1 em cada 20 potes cai na curva e a fábrica aceita até 400 produtos soltos (chão mais esteiras).
-
-A versão 0.3 mudou o que o GDD v0.20 diz sobre o começo: não há mais balde, o posto de coleta já vem montado e o saldo inicial é $ 4.000 (os $ 7.000 menos os $ 3.000 do posto).
+O GDD não define um número que o protótipo usa: um conserto leva 3 segundos.

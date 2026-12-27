@@ -1,5 +1,5 @@
 class_name Dados
-## Todos os números do jogo ficam aqui (GDD v0.20).
+## Todos os números do jogo ficam aqui (GDD v0.21).
 ## Para mudar o balanceamento, altere só este arquivo.
 
 const META := 1_000_000.0
