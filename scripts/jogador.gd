@@ -316,11 +316,13 @@ func _mostrar_molde() -> void:
 	var t: Vector2i = Dados.PECAS[construindo].tam
 	var fundo := t.y * cels.size()
 	var alt: float = Peca.ALTURA[construindo]
-	(_molde.mesh as BoxMesh).size = Vector3(t.x, alt, fundo)
+	if construindo == "tubo":      # do chão até o alto, para ver em cima de que metro ele fica
+		alt = Peca.ALTURA_TUBO + 0.13
+	(_molde.mesh as BoxMesh).size = Vector3(0.26 if construindo == "tubo" else float(t.x), alt, fundo)
 	var a := Vector2(cels[0]) + Vector2(Peca.tamanho(construindo, g)) / 2.0
 	var b := Vector2(cels[-1]) + Vector2(Peca.tamanho(construindo, g)) / 2.0
 	var m := (a + b) / 2.0
-	_molde.global_position = Vector3(m.x, Peca.ALTURA_TUBO if construindo == "tubo" else alt / 2.0, m.y)
+	_molde.global_position = Vector3(m.x, alt / 2.0, m.y)
 	_molde.rotation = Vector3(0, -g * PI / 2.0, 0)
 	_molde.material_override = Malhas.material(Color(0.2, 0.8, 0.5, 0.45) if ok else Color(0.9, 0.25, 0.2, 0.45), 0.0, true)
 	_seta.position = Vector3(0, alt / 2.0 + 0.1, -fundo / 2.0 + 0.2)

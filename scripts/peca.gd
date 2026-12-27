@@ -37,6 +37,8 @@ var _lampada: MeshInstance3D
 var _simbolo: Label3D
 var _entrada: Area3D
 var _nivel: MeshInstance3D
+var _cano: Node3D       # só tubo: o desenho, refeito quando a vizinhança muda
+var _forma := []
 var lote := 0.0          # só máquina: leite que ela já puxou e ainda está virando whey
 var _litros := 0.0       # leite que passou por aqui neste passo
 var _vazao := 0.0        # a média disso, em litros por segundo, para a dica na tela
@@ -109,6 +111,8 @@ func descricao() -> String:
 			return nome() + (": sem receptor ligado" if fontes.is_empty() else ": fazendo whey" if lote > 0.0 else ": esperando %d L no receptor" % roundi(Partida.litros_pote()))
 		"embaladora":
 			return nome() + (": sem máquina ligada" if fontes.is_empty() else ": embalando 1 pote" if ciclo > 0.0 else ": esperando whey da máquina" if estoque < 0.01 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
+		"tubo":
+			return nome() + ": " + mundo.o_que_liga(self)
 		"encaixotadora":
 			return "%s: %d de 20 potes" % [nome(), int(estoque)]
 	return nome()
@@ -355,8 +359,6 @@ func _montar() -> void:
 			_montar_cercado()
 			return
 		"tubo":
-			Malhas.cilindro(self, 0.13, 1.0, Vector3(0, ALTURA_TUBO, 0), Color("4aa3cf"), Vector3(90, 0, 0))
-			Malhas.cilindro(self, 0.13, 1.0, Vector3(0, ALTURA_TUBO, 0), Color("4aa3cf"), Vector3(0, 0, 90))
 			Malhas.colisao(self, Vector3(1, 0.3, 1), Vector3(0, ALTURA_TUBO, 0))
 			return
 		"vaga":
@@ -463,6 +465,46 @@ func _malha_nivel(meia: float) -> ArrayMesh:
 		b.size = Vector3(0.16, meia * 2.0, 0.08)
 		st.append_from(b, 0, Transform3D(Basis(Vector3.UP, g * PI / 2.0), Vector3(0, meia, 0)) * Transform3D(Basis(), Vector3(0, 0, -0.93)))
 	return st.commit()
+
+
+## vizinhos: 4 lados (+x, −x, +z, −z), 0 = nada, 1 = outro tubo, 2 = peça ligada, 3 = receptor. O tubo desce nas peças
+## por cima; ponta laranja = solta. pe = apoio até o chão.
+func desenhar_tubo(vizinhos: Array[int], pe: bool) -> void:
+	var forma := [vizinhos, pe, giro]
+	if forma == _forma:
+		return
+	_forma = forma
+	if _cano:
+		_cano.free()
+	_cano = Node3D.new()
+	add_child(_cano)
+	_cano.rotation.y = -rotation.y
+	var azul := Color("4aa3cf")
+	var lados: Array[int] = []
+	for i in 4:
+		if vizinhos[i] > 0:
+			lados.append(i)
+	var soltos: Array[int] = []
+	if lados.is_empty():
+		soltos.assign([2, 3] if giro % 2 == 0 else [0, 1])
+	elif lados.size() == 1:
+		soltos.append(lados[0] ^ 1)
+	for i: int in lados + soltos:
+		var d: Vector3 = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD][i]
+		var l := 0.85 if vizinhos[i] >= 2 else 0.5
+		var deitado := Vector3(0, 0, 90) if i < 2 else Vector3(90, 0, 0)
+		Malhas.cilindro(_cano, 0.13, l, d * l / 2.0 + Vector3(0, ALTURA_TUBO, 0), azul, deitado)
+		if vizinhos[i] >= 2:      # curva e descida até dentro da peça; no tanque redondo, só até a tampa
+			var fim := 2.2 if vizinhos[i] == 3 else 1.1
+			Malhas.esfera(_cano, 0.13, d * l + Vector3(0, ALTURA_TUBO, 0), azul)
+			Malhas.cilindro(_cano, 0.13, ALTURA_TUBO - fim, d * l + Vector3(0, (ALTURA_TUBO + fim) / 2.0, 0), azul)
+		elif vizinhos[i] == 0:
+			Malhas.cilindro(_cano, 0.18, 0.1, d * 0.46 + Vector3(0, ALTURA_TUBO, 0), Color("f08a24"), deitado)
+	if lados.size() > 1:
+		Malhas.esfera(_cano, 0.13, Vector3(0, ALTURA_TUBO, 0), azul)
+	if pe:
+		Malhas.cilindro(_cano, 0.05, ALTURA_TUBO, Vector3(0, ALTURA_TUBO / 2.0, 0), Color("142b38"))
+		Malhas.caixa(_cano, Vector3(0.34, 0.05, 0.34), Vector3(0, 0.025, 0), Color("142b38"))
 
 
 func _montar_cercado() -> void:

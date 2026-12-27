@@ -314,6 +314,14 @@ func _linha_automatica() -> void:
 	ok(m2.fontes.is_empty(), "peças longe não se ligam")
 	m.construir_reta("tubo", Vector2i(22, 20), Vector2i(27, 20), 0)
 	ok(m2.fontes == ([r2] as Array[Peca]), "tubo liga receptor e máquina")
+	var t0: Peca = m.alto[Vector2i(22, 20)]
+	ok(t0.descricao() == "Tubo: leva leite do receptor para a máquina", "a tela diz o que o tubo leva (%s)" % t0.descricao())
+	ok(t0._forma[0] == [1, 3, 0, 0] and m.alto[Vector2i(27, 20)]._forma[0] == [2, 1, 0, 0], "as duas pontas descem nas peças")
+	ok(m.alto.values().any(func(q: Peca) -> bool: return q._forma[1]), "o tubo tem pé de apoio")
+	m.retirar(m2)
+	ok(m.alto[Vector2i(27, 20)]._forma[0] == [0, 1, 0, 0] and "não liga nada" in t0.descricao(), "sem a máquina, a ponta fica solta e a tela avisa")
+	m.fixar(m2, Vector2i(28, 20), 0)
+	ok(m2.fontes == ([r2] as Array[Peca]), "devolvendo a máquina, liga de novo")
 	saiu += 0
 
 

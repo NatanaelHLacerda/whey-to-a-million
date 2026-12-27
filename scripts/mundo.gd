@@ -522,6 +522,8 @@ func construir_reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
 			velha.queue_free()
 		por_peca(tipo, c, g)
 	recalcular()
+	if tipo == "tubo" and o_que_liga(alto[cels[0]]).begins_with("não"):
+		Partida.aviso.emit("Este tubo ainda não liga nada. Leva só leite e whey; pote vai pela esteira")
 	return true
 
 
@@ -548,7 +550,49 @@ func recalcular() -> void:
 					p.fontes.append(menos)
 			"embaladora":
 				p.fontes = _alcancar(p, "maquina")
+			"tubo":
+				_desenhar_tubo(p)
 	_ligar_alimentadores()
+
+
+const LADOS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
+const COM_TUBO := ["posto", "receptor", "maquina", "embaladora"]
+
+
+func _desenhar_tubo(p: Peca) -> void:
+	var viz: Array[int] = []
+	for d in LADOS:
+		var q: Peca = chao.get(p.celula + d)
+		viz.append(1 if alto.has(p.celula + d) else 0 if not q or not q.tipo in COM_TUBO else 3 if q.tipo == "receptor" else 2)
+	var reto := (viz[0] == 1 and viz[1] == 1) or (viz[2] == 1 and viz[3] == 1)
+	var pe: bool = (not reto or posmod(p.celula.x + p.celula.y, 4) == 0) and viz.max() < 2
+	p.desenhar_tubo(viz, pe and not chao.has(p.celula) and not VIA.has_point(p.celula))
+
+
+## O que o encanamento deste tubo está ligando, para a dica na tela.
+func o_que_liga(tubo: Peca) -> String:
+	var n := {"posto": {}, "receptor": {}, "maquina": {}, "embaladora": {}}
+	var vistos := {}
+	var fila: Array[Vector2i] = [tubo.celula]
+	while not fila.is_empty():
+		var c: Vector2i = fila.pop_back()
+		if vistos.has(c):
+			continue
+		vistos[c] = true
+		for d in LADOS:
+			var q: Peca = chao.get(c + d)
+			if alto.has(c + d):
+				fila.append(c + d)
+			elif q and q.tipo in COM_TUBO:
+				n[q.tipo][q] = true
+	var l: Array[String] = []
+	if n.posto and n.receptor:
+		l.append("leite do posto para o receptor")
+	if n.receptor and n.maquina:
+		l.append("leite do receptor para a máquina")
+	if n.maquina and n.embaladora:
+		l.append("whey da máquina para a embaladora")
+	return "leva " + " e ".join(l) if l else "não liga nada. Leva só leite e whey; pote vai pela esteira"
 
 
 func _alcancar(p: Peca, tipo: String) -> Array[Peca]:
