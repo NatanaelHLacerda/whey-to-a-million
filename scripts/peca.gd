@@ -37,6 +37,7 @@ var _lampada: MeshInstance3D
 var _simbolo: Label3D
 var _entrada: Area3D
 var _nivel: MeshInstance3D
+var recebido := 0.0      # só receptor: todo o leite que já entrou nele
 var _litros := 0.0       # leite que passou por aqui neste passo
 var _vazao := 0.0        # a média disso, em litros por segundo, para a dica na tela
 var _racao_malha: MeshInstance3D
@@ -94,9 +95,9 @@ func descricao() -> String:
 		"alimentador":
 			return "%s: cuida de %d de %d vacas" % [nome(), n_vacas(), Dados.VACAS_ALIMENTADOR]
 		"receptor":
-			if _vazao < 0.05:
-				return "%s: sem leite chegando   •   guarda %d de %d L" % [nome(), roundi(estoque), roundi(Dados.RECEPTOR_L)]
-			return "%s: entram %s L por segundo   •   guarda %d de %d L" % [nome(), _numero(_vazao), roundi(estoque), roundi(Dados.RECEPTOR_L)]
+			# o leite parado só aparece quando sobra: em geral a máquina puxa tudo na hora
+			var t := "%s: %s L recebidos   •   %s" % [nome(), Dados.milhar(recebido), "sem leite chegando" if _vazao < 0.05 else "+%s L por segundo" % _numero(_vazao)]
+			return t + ("   •   %d de %d L guardados" % [roundi(estoque), roundi(Dados.RECEPTOR_L)] if estoque >= 1.0 else "")
 		"posto":
 			if destinos.is_empty():
 				return nome() + ": sem receptor ligado"
@@ -158,7 +159,7 @@ func passo(dt: float) -> void:
 	_litros = 0.0
 	if tipo == "receptor":
 		_ativo = 1.0 if estoque > 0.0 else 0.0
-		_nivel.scale.y = maxf(0.02, estoque / Dados.RECEPTOR_L)
+		_nivel.scale.y = maxf(0.12 if _vazao > 0.05 else 0.02, estoque / Dados.RECEPTOR_L)      # passando leite, o visor nunca parece vazio
 	elif tipo == "cercado":
 		_racao_malha.scale.y = maxf(0.03, racao / Dados.COCHO_S)
 	if _lampada:
@@ -177,6 +178,7 @@ func _passo_posto(dt: float) -> bool:
 			var l := v.tirar(minf(resta, Dados.RECEPTOR_L - r.estoque))
 			if l > 0.0:
 				r.estoque += l
+				r.recebido += l
 				r._litros += l
 				_litros += l
 				resta -= l

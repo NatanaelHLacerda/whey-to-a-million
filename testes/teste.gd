@@ -103,12 +103,13 @@ func _primeira_venda() -> void:
 	await passos(5)
 	perto(v.leite, 0, 0.5, "o posto do começo tira o leite sozinho")
 	ok(m.pecas[4].descricao() == "Posto de coleta: tirando 5 L por segundo de 1 vaca", "a tela mostra o posto coletando (%s)" % m.pecas[4].descricao())
-	ok("entram 5 L por segundo" in m.pecas[1].descricao() and "usando 5 L" in m.pecas[2].descricao(), "e o leite passando no receptor e na máquina (%s)" % m.pecas[1].descricao())
+	ok("Receptor: 25 L recebidos" in m.pecas[1].descricao() and "+5 L por segundo" in m.pecas[1].descricao() and "usando 5 L" in m.pecas[2].descricao(), "e o leite passando no receptor e na máquina (%s)" % m.pecas[1].descricao())
 	ok("próximo pote" in m.pecas[3].descricao(), "e quanto falta para o próximo pote (%s)" % m.pecas[3].descricao())
 	var antes := Partida.saldo
 	await passos(10)
 	perto(antes - Partida.saldo, 7, 0.2, "50 L custam $ 2 de ração e $ 5 de salário")
 	await passos(30)
+	perto(m.pecas[1].recebido, 225, 1.5, "o contador do receptor soma todo o leite que entrou")
 	ok(m.produtos.size() == 1, "1 vaca enche o primeiro pote em menos de 1 minuto (%d)" % m.produtos.size())
 	m.retirar(m.pecas[4])
 	v.leite = 0.0
@@ -116,6 +117,9 @@ func _primeira_venda() -> void:
 	perto(v.leite, 50, 0.01, "sem posto por perto, a vaca guarda até 50 L")
 	ok(m.gargalo() == "coleta", "e o gargalo mostra a coleta")
 	ok("sem leite chegando" in m.pecas[1].descricao(), "o receptor avisa que não chega leite")
+	m.retirar(m.pecas[2])
+	m.pecas[1].estoque = 120.0
+	ok("120 de 600 L guardados" in m.pecas[1].descricao(), "quando sobra leite, mostra quanto está guardado (%s)" % m.pecas[1].descricao())
 	var longe: Peca = m.colocar("posto", Vector2i(30, 30), 0)
 	m.colocar("receptor", Vector2i(31, 30), 0)
 	ok("nenhuma vaca" in longe.descricao(), "posto longe das vacas avisa (%s)" % longe.descricao())

@@ -120,12 +120,17 @@ const QUEBRAM := ["posto", "maquina", "embaladora", "encaixotadora"]
 
 
 static func dinheiro(v: float) -> String:
+	return ("-" if roundi(v) < 0 else "") + "$ " + milhar(v)
+
+
+## 1234567 vira 1.234.567
+static func milhar(v: float) -> String:
 	var n := str(absi(roundi(v)))
 	var s := ""
 	while n.length() > 3:
 		s = "." + n.right(3) + s
 		n = n.left(-3)
-	return ("-" if roundi(v) < 0 else "") + "$ " + n + s
+	return n + s
 
 
 static func relogio(seg: float) -> String:
