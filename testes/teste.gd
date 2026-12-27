@@ -102,6 +102,9 @@ func _primeira_venda() -> void:
 	ok(v.cercado == m.pecas[0], "vaca solta dentro do cercado fica presa")
 	await passos(5)
 	perto(v.leite, 0, 0.5, "o posto do começo tira o leite sozinho")
+	ok(m.pecas[4].descricao() == "Posto de coleta: tirando 5 L por segundo de 1 vaca", "a tela mostra o posto coletando (%s)" % m.pecas[4].descricao())
+	ok("entram 5 L por segundo" in m.pecas[1].descricao() and "usando 5 L" in m.pecas[2].descricao(), "e o leite passando no receptor e na máquina (%s)" % m.pecas[1].descricao())
+	ok("próximo pote" in m.pecas[3].descricao(), "e quanto falta para o próximo pote (%s)" % m.pecas[3].descricao())
 	var antes := Partida.saldo
 	await passos(10)
 	perto(antes - Partida.saldo, 7, 0.2, "50 L custam $ 2 de ração e $ 5 de salário")
@@ -112,6 +115,10 @@ func _primeira_venda() -> void:
 	await passos(12)
 	perto(v.leite, 50, 0.01, "sem posto por perto, a vaca guarda até 50 L")
 	ok(m.gargalo() == "coleta", "e o gargalo mostra a coleta")
+	ok("sem leite chegando" in m.pecas[1].descricao(), "o receptor avisa que não chega leite")
+	var longe: Peca = m.colocar("posto", Vector2i(30, 30), 0)
+	m.colocar("receptor", Vector2i(31, 30), 0)
+	ok("nenhuma vaca" in longe.descricao(), "posto longe das vacas avisa (%s)" % longe.descricao())
 	if m.produtos.is_empty():
 		return
 	await _vender_a_mao(m.produtos[0])

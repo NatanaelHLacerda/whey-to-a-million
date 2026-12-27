@@ -37,6 +37,8 @@ var _lampada: MeshInstance3D
 var _simbolo: Label3D
 var _entrada: Area3D
 var _nivel: MeshInstance3D
+var _litros := 0.0       # leite que passou por aqui neste passo
+var _vazao := 0.0        # a média disso, em litros por segundo, para a dica na tela
 var _racao_malha: MeshInstance3D
 
 
@@ -92,16 +94,29 @@ func descricao() -> String:
 		"alimentador":
 			return "%s: cuida de %d de %d vacas" % [nome(), n_vacas(), Dados.VACAS_ALIMENTADOR]
 		"receptor":
-			return "%s: %d de %d L" % [nome(), roundi(estoque), roundi(Dados.RECEPTOR_L)]
+			if _vazao < 0.05:
+				return "%s: sem leite chegando   •   guarda %d de %d L" % [nome(), roundi(estoque), roundi(Dados.RECEPTOR_L)]
+			return "%s: entram %s L por segundo   •   guarda %d de %d L" % [nome(), _numero(_vazao), roundi(estoque), roundi(Dados.RECEPTOR_L)]
 		"posto":
-			return nome() + (": sem receptor ligado" if destinos.is_empty() else "")
+			if destinos.is_empty():
+				return nome() + ": sem receptor ligado"
+			var perto: Array = mundo.vacas_perto(self)
+			if perto.is_empty():
+				return "%s: nenhuma vaca em cercado a até %d m" % [nome(), Dados.ALCANCE_POSTO]
+			if _vazao < 0.05:
+				return nome() + (": o receptor está cheio" if destinos.all(func(r: Peca) -> bool: return r.estoque >= Dados.RECEPTOR_L - 0.1) else ": esperando leite")
+			return "%s: tirando %s L por segundo de %d %s" % [nome(), _numero(_vazao), perto.size(), "vaca" if perto.size() == 1 else "vacas"]
 		"maquina":
-			return nome() + (": sem receptor ligado" if fontes.is_empty() else "")
+			return nome() + (": sem receptor ligado" if fontes.is_empty() else ": sem leite chegando" if _vazao < 0.05 else ": usando %s L por segundo" % _numero(_vazao))
 		"embaladora":
-			return nome() + (": sem máquina ligada" if fontes.is_empty() else "")
+			return nome() + (": sem máquina ligada" if fontes.is_empty() else ": embalando 1 pote" if ciclo > 0.0 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
 		"encaixotadora":
 			return "%s: %d de 20 potes" % [nome(), int(estoque)]
 	return nome()
+
+
+func _numero(v: float) -> String:
+	return ("%.1f" % v).trim_suffix(".0").replace(".", ",")
 
 
 ## Vacas nos cercados que o alimentador abastece.
@@ -139,6 +154,8 @@ func passo(dt: float) -> void:
 			"embaladora": fez = _passo_embaladora(dt)
 			"encaixotadora": fez = _passo_encaixotadora(dt)
 	_ativo = 1.0 if fez else maxf(0.0, _ativo - dt)
+	_vazao = lerpf(_vazao, _litros / dt, minf(1.0, dt * 2.0))
+	_litros = 0.0
 	if tipo == "receptor":
 		_ativo = 1.0 if estoque > 0.0 else 0.0
 		_nivel.scale.y = maxf(0.02, estoque / Dados.RECEPTOR_L)
@@ -160,6 +177,8 @@ func _passo_posto(dt: float) -> bool:
 			var l := v.tirar(minf(resta, Dados.RECEPTOR_L - r.estoque))
 			if l > 0.0:
 				r.estoque += l
+				r._litros += l
+				_litros += l
 				resta -= l
 				Partida.gastar(l / 50.0 * Partida.salario())
 				fez = true
@@ -179,6 +198,7 @@ func _passo_maquina(dt: float) -> bool:
 			r.estoque -= l
 			resta -= l
 			estoque += l / Partida.litros_pote()
+			_litros += l
 			fez = true
 	return fez
 
