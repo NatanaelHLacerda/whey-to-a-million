@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _ordenha_ate_venda, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "ranking": _ranking}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "ranking": _ranking}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -70,7 +70,8 @@ func _reabrir(salvar := true) -> void:
 func _economia() -> void:
 	print("Economia")
 	Partida.reiniciar()
-	perto(Partida.saldo, 7000, 0, "saldo inicial")
+	perto(Partida.saldo, 4000, 0, "saldo inicial: os $ 7.000 menos o posto, que já vem montado")
+	perto(Partida.preco("posto"), 3150, 0, "o posto do começo conta no aumento de 5%")
 	perto(Partida.preco("cercado"), 2300, 0, "primeiro cercado no preço de tabela")
 	Partida.comprar("cercado")
 	perto(Partida.preco("cercado"), 2415, 0, "segundo cercado custa 5% a mais")
@@ -88,7 +89,7 @@ func _economia() -> void:
 	await get_tree().physics_frame
 
 
-func _ordenha_ate_venda() -> void:
+func _primeira_venda() -> void:
 	print("Começo manual")
 	await novo_mundo()
 	var v: Vaca = m.vacas[0]
@@ -100,17 +101,17 @@ func _ordenha_ate_venda() -> void:
 	j.largar()
 	ok(v.cercado == m.pecas[0], "vaca solta dentro do cercado fica presa")
 	await passos(5)
-	perto(v.leite, 25, 0.5, "Gir dá 5 L por segundo")
-	await passos(8)
-	perto(v.leite, 50, 0.01, "vaca guarda até 50 L")
+	perto(v.leite, 0, 0.5, "o posto do começo tira o leite sozinho")
 	var antes := Partida.saldo
-	var receptor: Peca = m.pecas[1]
-	for i in 3:
-		await passos(10.1)
-		receptor.estoque += v.tirar(50.0)
-	perto(antes - Partida.saldo, 6, 0.1, "ração custa $ 2 a cada 50 L, sem salário no balde")
-	await passos(14)
-	ok(m.produtos.size() == 1, "3 baldes fazem 1 pote")
+	await passos(10)
+	perto(antes - Partida.saldo, 7, 0.2, "50 L custam $ 2 de ração e $ 5 de salário")
+	await passos(30)
+	ok(m.produtos.size() == 1, "1 vaca enche o primeiro pote em menos de 1 minuto (%d)" % m.produtos.size())
+	m.retirar(m.pecas[4])
+	v.leite = 0.0
+	await passos(12)
+	perto(v.leite, 50, 0.01, "sem posto por perto, a vaca guarda até 50 L")
+	ok(m.gargalo() == "coleta", "e o gargalo mostra a coleta")
 	if m.produtos.is_empty():
 		return
 	await _vender_a_mao(m.produtos[0])
@@ -137,6 +138,94 @@ func _vender_a_mao(p: Produto) -> void:
 	await passos(0.5)
 
 
+## Esquerdo compra e segura; soltar coloca; direito cancela.
+func _mouse() -> void:
+	print("Botões do mouse")
+	await novo_mundo()
+	var avisos: Array[String] = []
+	Partida.aviso.connect(func(t: String) -> void: avisos.append(t))
+	Partida.saldo = 100000
+	var j: Jogador = m.jogador
+	var olhar := func(x: float, z: float) -> void:
+		var o := j.camera.global_position
+		j.rotation.y = atan2(o.x - x, o.z - z)
+		j.camera.rotation.x = atan2(-o.y, Vector2(x - o.x, z - o.z).length())
+		j._mostrar_molde()
+	j.global_position = Vector3(20, 0.0, 24)
+	await passos(0.2)
+	# comprar
+	j.por_na_mao("receptor")
+	olhar.call(20.0, 21.0)
+	j._botao_direito(true)
+	ok(j.construindo == "" and Partida.saldo == 100000.0, "comprar: o direito cancela sem cobrar")
+	j.por_na_mao("receptor")
+	olhar.call(20.0, 21.0)
+	j._botao_esquerdo(true)
+	j._botao_esquerdo(false)
+	var r: Peca = m.pecas[-1]
+	ok(r.tipo == "receptor" and r.celula == Vector2i(19, 20) and j.construindo == "" and Partida.saldo == 97000.0, "comprar: o esquerdo coloca e cobra uma vez")
+	j.por_na_mao("receptor")
+	olhar.call(20.0, 21.0)
+	j._botao_esquerdo(true)
+	j._botao_esquerdo(false)
+	ok(j.construindo == "receptor" and Partida.saldo == 97000.0, "não cabe: a peça continua na mão")
+	j.cancelar()
+	# esteira
+	j.por_na_mao("esteira")
+	olhar.call(22.5, 23.5)
+	j._botao_esquerdo(true)
+	olhar.call(22.5, 20.5)
+	j._botao_esquerdo(false)
+	ok(m.chao.has(Vector2i(22, 23)) and m.chao.has(Vector2i(22, 20)) and Partida.metros_gratis == 16 and j.construindo == "", "esteira: segura o esquerdo, arrasta e solta")
+	j.por_na_mao("esteira")
+	olhar.call(17.5, 23.5)
+	j._botao_esquerdo(true)
+	olhar.call(17.5, 21.5)
+	j._botao_direito(true)
+	j._botao_esquerdo(false)
+	ok(j.construindo == "" and Partida.metros_gratis == 16 and not m.chao.has(Vector2i(17, 23)), "esteira: o direito cancela no meio do arrasto")
+	# mover
+	avisos.clear()
+	olhar.call(20.0, 21.5)
+	j.alvo = r
+	j._botao_esquerdo(true)
+	j._botao_esquerdo(false)
+	ok(r.celula == Vector2i(19, 20) and r in m.pecas and avisos.is_empty(), "um clique rápido na peça não muda ela de lugar")
+	j.alvo = r
+	j._botao_esquerdo(true)
+	j._mostrar_molde()
+	ok(j.movendo == r and j.celula == r.celula, "pegar a peça não faz ela pular")
+	olhar.call(18.0, 21.5)
+	j._botao_esquerdo(false)
+	ok(j.movendo == null and r.celula == Vector2i(17, 20) and r in m.pecas and m.chao.get(Vector2i(17, 20)) == r and not m.chao.has(Vector2i(20, 20)), "soltar coloca a peça no lugar novo %s" % r.celula)
+	j.alvo = r
+	j._botao_esquerdo(true)
+	olhar.call(16.0, 21.5)
+	j._botao_direito(true)
+	j._botao_esquerdo(false)
+	ok(j.movendo == null and r.celula == Vector2i(17, 20) and r in m.pecas, "o direito cancela a mudança")
+	olhar.call(18.0, 21.5)
+	j.alvo = r
+	j._botao_esquerdo(true)
+	olhar.call(22.0, 21.5)
+	j._botao_esquerdo(false)
+	ok(r.celula == Vector2i(17, 20) and r in m.pecas and avisos.any(func(t: String) -> bool: return "voltou" in t), "soltar onde não cabe: volta para onde estava e avisa")
+	# produto
+	var p: Produto = m.criar_produto(false, Vector3(20, 1.5, 26))
+	j.pegar(p)
+	j._botao_direito(true)
+	ok(j.segurando == null and p.linear_velocity.length() > 5.0, "o direito ainda lança o pote")
+	# caminhão extra
+	j.global_position = Vector3(24, 0.0, 2)
+	var vaga: Peca = m.colocar("vaga", Vector2i(20, -7), 0)
+	olhar.call(22.0, -3.0)
+	j.alvo = vaga
+	j._botao_esquerdo(true)
+	j._mostrar_molde()
+	j._botao_esquerdo(false)
+	ok(vaga.celula == Vector2i(20, -7) and vaga.giro == 0 and vaga in m.pecas, "um clique rápido na vaga também não a muda de lugar")
+
+
 func _linha_automatica() -> void:
 	print("Linha automática")
 	await novo_mundo()
@@ -144,8 +233,8 @@ func _linha_automatica() -> void:
 	m.jogador.pegar(m.vacas[0])
 	m.vacas[0].global_position = Vector3(0.5, 0.8, 11.5)
 	m.jogador.largar()
-	var posto: Peca = m.construir("posto", Vector2i(0, 6), 0)
-	ok(posto != null and posto.destinos.size() == 1, "posto encostado no receptor se liga sozinho")
+	var posto: Peca = m.pecas[4]
+	ok(posto.tipo == "posto" and posto.destinos.size() == 1, "posto encostado no receptor se liga sozinho")
 	ok(m.vacas_perto(posto).size() == 1, "posto alcança vaca a até 5 m")
 	# troca a Gir por vacas fortes para encher o posto (10 potes/min = 1500 L/min)
 	for i in 2:
@@ -307,6 +396,7 @@ func _skills() -> void:
 	Partida.reiniciar()
 	ok(Partida.skills.is_empty() and Partida.pontos_ganhos == 0 and Partida.preco("gir") == 800.0, "nova partida zera tudo")
 	await novo_mundo()
+	m.retirar(m.pecas[4])      # sem o posto, dá para medir o leite na vaca
 	# efeito de cada uma
 	_aprender(["pasto"])
 	perto(Partida.leite(), 1.2, 0.0001, "Pasto melhor: +20% de leite")
@@ -539,7 +629,6 @@ func _fabrica() -> void:
 	await novo_mundo()
 	Partida.saldo = 1e6
 	m.prender_vaca(m.vacas[0], m.pecas[0])
-	m.colocar("posto", Vector2i(0, 6), 0)
 	m.colocar("esteira", Vector2i(0, -2), 0)
 	m.colocar("encaixotadora", Vector2i(0, -5), 0)
 	for z in [-6, -7]:
@@ -578,8 +667,7 @@ func _salvamento() -> void:
 	m.criar_produto(true, Vector3(25, 0.3, 25)).caindo = true
 	m.criar_produto(true, Vector3(1.0, 1.5, -9))
 	m.vacas[1].sem_racao = 12.5
-	m.jogador.trocar(3)
-	m.jogador.balde = 17.0
+	m.jogador.trocar(2)
 	m.jogador.position = Vector3(7, 0.1, -20)
 	m.jogador.rotation.y = 2.0
 	m.jogador.camera.rotation.x = -0.4
@@ -639,7 +727,7 @@ func _salvamento() -> void:
 	m.salvar()
 	_reabrir(false)
 	ok(m.produtos.size() == 1 and not m.produtos[0].segurado and m.produtos[0].position.distance_to(Vector3(20, 1.5, 20)) < 0.01, "pote na mão fica solto no mesmo lugar")
-	ok(m.pecas.size() == 4 and m.chao.has(Vector2i(0, 1)) and m.chao[Vector2i(0, 1)].tipo == "maquina", "peça na mão volta para onde estava")
+	ok(m.pecas.size() == 5 and m.chao.has(Vector2i(0, 1)) and m.chao[Vector2i(0, 1)].tipo == "maquina", "peça na mão volta para onde estava")
 	ok(m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "embaladora")[0].fontes.size() == 1, "as ligações são refeitas")
 
 	# abrir e fechar sem jogar não estraga nada
@@ -664,7 +752,7 @@ func _salvamento() -> void:
 	for fim in ["", ".copia"]:
 		FileAccess.open(Salvo.arquivo + fim, FileAccess.WRITE).store_string("lixo")
 	_reabrir(false)
-	ok(Partida.tempo == 0.0 and m.pecas.size() == 4 and "defeito" in m.hud._t_texto.text, "os dois estragados: avisa e abre uma partida nova")
+	ok(Partida.tempo == 0.0 and m.pecas.size() == 5 and "defeito" in m.hud._t_texto.text, "os dois estragados: avisa e abre uma partida nova")
 	ok(FileAccess.file_exists(Salvo.arquivo + ".defeito") and not Salvo.existe(), "o arquivo com defeito é guardado à parte")
 	DirAccess.remove_absolute(Salvo.arquivo + ".defeito")
 
@@ -701,7 +789,7 @@ func _salvamento() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	m = get_tree().current_scene
-	ok(not Salvo.existe() and Partida.tempo == 0.0 and m.pecas.size() == 4 and m.hud._tela.visible, "confirmar apaga e volta ao começo")
+	ok(not Salvo.existe() and Partida.tempo == 0.0 and m.pecas.size() == 5 and m.hud._tela.visible, "confirmar apaga e volta ao começo")
 
 
 ## A mesma fábrica, com e sem fechar o jogo no meio, tem que produzir o mesmo.
@@ -722,6 +810,20 @@ func _reabrir_e_produzir() -> void:
 	ok(Partida.potes_vendidos == 100, "a fábrica produziu e vendeu (%d potes)" % potes[0])
 	perto(potes[1], potes[0], 1, "fechar e abrir 8 vezes não muda a produção")
 	perto(saldos[1], saldos[0], 10, "nem o dinheiro")
+	# partida salva na versão 0.2, que tinha balde e não tinha posto
+	await novo_mundo()
+	var antiga := Salvo.fotografar(m)
+	antiga.pecas = antiga.pecas.filter(func(q: Dictionary) -> bool: return q.tipo != "posto")
+	antiga.partida.saldo = 12.0
+	antiga.partida.versao = "0.2.0"
+	antiga.jogador.merge({"ferramenta": 3, "balde": 17.0}, true)
+	Salvo.guardar(antiga, true)
+	_reabrir(false)
+	m.hud.continuar()
+	ok(m.quantas("posto") == 1 and Partida.saldo == 12.0 and m.jogador.ferramenta == 2 and Partida.mudou_versao, "partida antiga, com balde: abre, ganha o posto e não fica presa")
+	m.prender_vaca(m.vacas[0], m.pecas[0])
+	await passos(50)
+	ok(m.produtos.size() == 1, "e volta a produzir")
 
 
 # ------------------------------------------------------------------ alimentador, esteira rápida e caminhão extra
@@ -1051,23 +1153,6 @@ func _brechas() -> void:
 	var em2: int = ms.filter(func(q: Peca) -> bool: return q.fontes == ([r2] as Array[Peca])).size()
 	ok(em1 == 8 and em2 == 8, "2 receptores no mesmo tubo ligam 16 máquinas, 8 em cada (%d e %d)" % [em1, em2])
 	ok(ms[16].fontes.is_empty(), "a 17ª fica sem receptor: o limite de 8 por receptor continua")
-
-	# 5. ordenha à mão: 2 segundos por balde
-	await novo_mundo()
-	var v: Vaca = m.vacas[0]
-	m.prender_vaca(v, m.pecas[0])
-	v.leite = 50.0
-	var j: Jogador = m.jogador
-	j.ferramenta = 3
-	j.alvo = v
-	j.usar(1.0 / 60.0)
-	perto(j.balde, 25.0 / 60.0, 0.001, "1 clique rápido tira menos de meio litro")
-	var antes := Partida.saldo
-	for i in 119:
-		j.alvo = v
-		j.usar(1.0 / 60.0)
-	perto(j.balde, 50.0, 0.01, "segurando 2 segundos, o balde enche")
-	perto(antes - Partida.saldo, 2.0 * 49.58 / 50.0, 0.01, "a ração continua cobrada por litro")
 
 
 # ------------------------------------------------------------------ ranking mundial (ficha 05)

@@ -19,7 +19,6 @@ var _dica: Label
 var _aviso: Label
 var _aviso_t := 0.0
 var _slots: Array[PanelContainer] = []
-var _balde: Label
 var _loja: Control
 var _botoes := {}
 var _skills: Control
@@ -77,7 +76,7 @@ func _resumo() -> String:
 
 
 func _comandos() -> String:
-	return "W A S D  andar        ESPAÇO  pular        1 2 3  ferramentas\nBotão esquerdo  segurar ou usar        Botão direito  fixar ou lançar\nRODA  aproximar        R  girar        E  interagir\nB  loja        K  skills        TAB  ranking        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: carregue a vaca até o cercado, ordenhe com o balde [3],\ndespeje no receptor e leve os potes até o caminhão."
+	return "W A S D  andar        ESPAÇO  pular        1 2  ferramentas\nBotão esquerdo  segurar, usar ou colocar        Botão direito  lançar ou cancelar\nRODA  aproximar        R  girar        E  interagir\nB  loja        K  skills        TAB  ranking        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: segure a vaca e solte no cercado. O posto tira o leite sozinho.\nDepois, solte os potes sobre o caminhão e aperte [E] nele para vender."
 
 
 # ------------------------------------------------------------------ montagem
@@ -152,13 +151,11 @@ func _montar_jogo() -> void:
 	_jogo.add_child(h)
 	h.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
 	h.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	for t: String in ["1  Manuseio", "2  Chave", "3  Balde", "B  Loja"]:
+	for t: String in ["1  Manuseio", "2  Chave", "B  Loja"]:
 		var p := PanelContainer.new()
 		p.custom_minimum_size = Vector2(112, 46)
 		h.add_child(p)
-		var l := _rotulo(p, t, 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-		if t.begins_with("3"):
-			_balde = l
+		_rotulo(p, t, 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 		_slots.append(p)
 	# mira, dica e aviso
 	var m := Panel.new()
@@ -478,7 +475,6 @@ func _process(dt: float) -> void:
 	_garg.text = mundo.gargalo()
 	_pontos.text = _texto_pontos(Partida.pontos_livres())
 	_pontos.add_theme_color_override("font_color", Color("ffc46b") if Partida.pontos_livres() > 0 else Color.WHITE)
-	_balde.text = "3  Balde %d L" % roundi(mundo.jogador.balde)
 	for i in _slots.size():
 		_slots[i].add_theme_stylebox_override("panel", _estilo_slot(mundo.jogador.ferramenta == i + 1))
 	_dica.text = mundo.jogador.dica()

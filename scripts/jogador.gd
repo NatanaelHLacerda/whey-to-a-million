@@ -1,6 +1,6 @@
 class_name Jogador
 extends CharacterBody3D
-## Primeira pessoa. Ferramentas: 1 manuseio, 2 chave inglesa, 3 balde.
+## Primeira pessoa. Ferramentas: 1 manuseio, 2 chave inglesa.
 
 const SENSIBILIDADE := 0.0022
 const LANCAR := 9.0
@@ -8,7 +8,6 @@ const LANCAR := 9.0
 var mundo: Node3D
 var camera := Camera3D.new()
 var ferramenta := 1
-var balde := 0.0
 var alvo: Object = null:          # o objeto pode sumir (vendido, encaixotado) entre um passo e outro
 	get:
 		return alvo if is_instance_valid(alvo) else null
@@ -23,6 +22,7 @@ var ultima_compra := ""
 var celula := Vector2i.ZERO
 var _arrasto = null              # célula onde começou o arrasto da esteira
 var _orig := [Vector2i.ZERO, 0]
+var _pega := Vector2i.ZERO       # célula mirada quando a peça foi pega
 
 var _molde := MeshInstance3D.new()
 var _seta: MeshInstance3D
@@ -68,7 +68,7 @@ func _ready() -> void:
 
 
 func _montar_modelos() -> void:
-	for i in [1, 2, 3]:
+	for i in [1, 2]:
 		var n := Node3D.new()
 		n.position = Vector3(0.34, -0.27, -0.62)
 		n.scale = Vector3.ONE * 0.62
@@ -82,8 +82,6 @@ func _montar_modelos() -> void:
 	Malhas.caixa(_modelos[2], Vector3(0.05, 0.42, 0.03), Vector3(0, 0, 0), Color("b8c4c9"), Vector3(-20, 0, 18))
 	for x in [-0.05, 0.05]:
 		Malhas.caixa(_modelos[2], Vector3(0.035, 0.12, 0.03), Vector3(x - 0.075, 0.24, -0.08), Color("b8c4c9"), Vector3(-20, 0, 18))
-	Malhas.cilindro(_modelos[3], 0.11, 0.26, Vector3(0, -0.03, 0), Color("c3ccd0"), Vector3.ZERO, 0.15)
-	Malhas.cilindro(_modelos[3], 0.13, 0.01, Vector3(0, 0.07, 0), Color("ffffff")).name = "Leite"
 	for n: Node3D in _modelos.values():
 		for m in n.get_children():
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -123,7 +121,6 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.physical_keycode:
 			KEY_1: trocar(1)
 			KEY_2: trocar(2)
-			KEY_3: trocar(3)
 			KEY_R: giro = (giro + 1) % 4
 			KEY_E: interagir()
 			KEY_SHIFT: repetir_compra()
@@ -133,10 +130,17 @@ func _botao_esquerdo(apertou: bool) -> void:
 	if not apertou:
 		largar()
 		if movendo:
-			cancelar()
+			fixar()
+		elif _arrasto != null:
+			if mundo.construir_reta(construindo, _arrasto, celula, giro):
+				construindo = ""
+			_arrasto = null
 		return
-	if construindo != "" and not movendo:
-		cancelar()
+	if construindo in Dados.POR_METRO:
+		_arrasto = celula
+		return
+	if construindo != "":
+		fixar()
 		return
 	if ferramenta != 1:
 		return
@@ -149,21 +153,12 @@ func _botao_esquerdo(apertou: bool) -> void:
 
 
 func _botao_direito(apertou: bool) -> void:
-	if segurando:
-		if apertou and segurando is Produto:
-			lancar()
+	if not apertou:
 		return
-	if construindo == "":
-		return
-	if construindo in Dados.POR_METRO and not movendo:
-		if apertou:
-			_arrasto = celula
-		elif _arrasto != null:
-			if mundo.construir_reta(construindo, _arrasto, celula, giro):
-				construindo = ""
-			_arrasto = null
-	elif apertou:
-		fixar()
+	if segurando is Produto:
+		lancar()
+	elif construindo != "":
+		cancelar()
 
 
 func interagir() -> void:
@@ -248,9 +243,14 @@ func mover_peca(p: Peca) -> void:
 	movendo = p
 	construindo = p.tipo
 	giro = p.giro
+	_mirar_celula()
+	_pega = celula
+	celula = p.celula
+	giro = p.giro
 	mundo.retirar(p)
 
 
+## Compra: põe a peça da mão. Mudança: a peça solta fica aqui ou, se não couber, volta para onde estava.
 func fixar() -> void:
 	if movendo:
 		if mundo.pode_colocar(construindo, celula, giro):
@@ -259,7 +259,8 @@ func fixar() -> void:
 			construindo = ""
 			mundo.fixar(p, celula, giro)
 		else:
-			Partida.aviso.emit("Não cabe aqui")
+			cancelar()
+			Partida.aviso.emit("Não cabe aqui: a peça voltou para o lugar")
 	elif mundo.construir(construindo, celula, giro):
 		construindo = ""
 
@@ -297,6 +298,11 @@ func _mostrar_molde() -> void:
 	if construindo == "":
 		return
 	_mirar_celula()
+	if movendo and construindo != "vaga":     # a peça anda junto com a mira, sem pular para ela
+		celula += _orig[0] - _pega
+	elif movendo and celula == _pega:
+		celula = _orig[0]
+		giro = _orig[1]
 	var cels: Array[Vector2i] = [celula]
 	var g := giro
 	if _arrasto != null:
@@ -362,25 +368,12 @@ func _process(_dt: float) -> void:
 		_raio.global_position = (a + b) / 2.0
 		var eixo := (b - a).normalized()
 		_raio.global_basis = Basis(Quaternion(Vector3.UP, eixo)).scaled_local(Vector3(1, a.distance_to(b), 1))
-	var l := _modelos[3].get_node("Leite") as Node3D
-	l.visible = balde > 0.5
-	l.position.y = -0.14 + 0.22 * balde / Dados.BALDE_L
 
 
-## Botão esquerdo segurado com a chave ou o balde.
+## Botão esquerdo segurado com a chave.
 func usar(dt: float) -> void:
 	if ferramenta == 2 and alvo is Peca and alvo.parada():
 		alvo.usar_chave(dt)
-	elif ferramenta == 3:
-		var v: Vaca = alvo if alvo is Vaca else null
-		if alvo is Peca and alvo.tipo == "cercado" and not alvo.vacas.is_empty():
-			v = alvo.vacas.reduce(func(a: Vaca, b: Vaca) -> Vaca: return b if b.leite > a.leite else a)
-		if v:
-			balde += v.tirar(minf(Dados.BALDE_L - balde, Dados.ORDENHA_L_S * dt))
-		elif alvo is Peca and alvo.tipo == "receptor":
-			var l := minf(minf(balde, 100.0 * dt), Dados.RECEPTOR_L - alvo.estoque)
-			balde -= l
-			alvo.estoque += l
 
 
 func mirar() -> Object:
@@ -411,30 +404,24 @@ func dica() -> String:
 		if _arrasto != null:
 			n = mundo.reta(_arrasto, celula).size()
 		if movendo:
-			return "Botão direito fixa aqui   •   [R] gira   •   solte para cancelar"
+			return "Solte para colocar aqui   •   [R] gira   •   botão direito cancela"
 		if construindo in Dados.POR_METRO:
-			return "%s: %d m por %s   •   arraste com o botão direito   •   esquerdo cancela" % [Dados.PECAS[construindo].nome, n, Dados.dinheiro(Partida.preco_metros(construindo, n))]
+			return "%s: %d m por %s   •   segure o botão esquerdo e arraste   •   direito cancela" % [Dados.PECAS[construindo].nome, n, Dados.dinheiro(Partida.preco_metros(construindo, n))]
 		if construindo == "vaga":
-			return "Caminhão extra por %s   •   encoste na rua   •   botão direito fixa   •   esquerdo cancela" % Dados.dinheiro(Partida.preco(construindo))
-		return "%s por %s   •   botão direito fixa   •   [R] gira   •   esquerdo cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo))]
+			return "Caminhão extra por %s   •   encoste na rua   •   botão esquerdo coloca   •   direito cancela" % Dados.dinheiro(Partida.preco(construindo))
+		return "%s por %s   •   botão esquerdo coloca   •   [R] gira   •   direito cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo))]
 	if segurando:
 		if segurando is Vaca:
 			var c: Peca = mundo.cercado_em(segurando.global_position, segurando.raca)
 			return "Leve a vaca até um cercado vazio" if not c else ("Solte agora: ela entra no cercado" if c.vagas_para(segurando.raca) > 0 else "Este cercado está cheio")
 		return "Solte sobre o caminhão para vender   •   botão direito lança"
-	if ferramenta == 3 and balde >= Dados.BALDE_L - 0.5 and not (alvo is Peca and alvo.tipo == "receptor"):
-		return "Balde cheio: despeje no receptor"
 	if alvo is Vaca:
-		if ferramenta == 3:
-			return "%s: %d L. Segure o botão esquerdo para ordenhar" % [alvo.nome(), int(alvo.leite)]
 		return "%s: %d L%s" % [alvo.nome(), int(alvo.leite), "" if alvo.cercado else ". Leve para um cercado"]
 	if alvo is Produto:
 		return alvo.nome()
 	if alvo is Caminhao:
 		return alvo.descricao()
 	if alvo is Peca:
-		if ferramenta == 3 and alvo.tipo == "receptor" and balde > 0.0:
-			return "Segure o botão esquerdo para despejar o leite"
 		if ferramenta == 2 and alvo.parada() and alvo.conserto > 0.0:
 			return "Consertando: %d%%" % int(alvo.conserto / Dados.CONSERTO_S * 100.0)
 		return alvo.descricao() + ("   •   [E] encher o cocho" if alvo.tipo == "cercado" else "")

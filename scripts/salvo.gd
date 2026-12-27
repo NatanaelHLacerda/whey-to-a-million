@@ -12,7 +12,7 @@ const PECA_SIMPLES := ["tipo", "celula", "giro"]      # esteira e tubo não guar
 const VACA := ["raca", "leite", "sem_racao"]
 const PRODUTO := ["potes", "da_mao", "giro_esteira", "queda", "pulo", "caindo"]
 const CAMINHAO := ["caixas", "avulsos", "fora", "relogio", "position", "rotation"]
-const JOGADOR := ["ferramenta", "balde", "distancia", "giro", "ultima_compra", "position", "rotation", "velocity"]
+const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position", "rotation", "velocity"]
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
 	"partida": ["jogando"],
@@ -20,7 +20,7 @@ const FORA := {
 	"vaca": ["cercado", "segurado", "_anima"],
 	"produto": ["segurado", "passou"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
-	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_arrasto", "_orig", "_molde", "_seta", "_raio", "_modelos"],
+	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_arrasto", "_orig", "_pega", "_molde", "_seta", "_raio", "_modelos"],
 }
 
 static var arquivo := "user://partida.save"
@@ -191,10 +191,13 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 			mundo.produtos[i].destacar(true)
 		if p.caminhao:
 			_por_caminhao(p.caminhao, q.caminhao)
+	# partida da versão 0.2, que tinha balde: ganha o posto que agora vem no começo
+	if not mundo.pecas.any(func(p: Peca) -> bool: return p.tipo == "posto") and mundo.pode_colocar("posto", Vector2i(0, 6), 0):
+		mundo.por_peca("posto", Vector2i(0, 6), 0)
 	mundo.recalcular()
 	_por_caminhao(mundo.caminhao, d.caminhao)
-	mundo.jogador.trocar(d.jogador.ferramenta)
 	_por(mundo.jogador, JOGADOR, d.jogador)
+	mundo.jogador.trocar(mini(mundo.jogador.ferramenta, 2))
 	mundo.jogador.camera.rotation.x = d.olhar
 	for i in d.vacas.size():     # a vaca que estava na mão em cima de um cercado entra nele, como ao soltar
 		if d.vacas[i].na_mao:

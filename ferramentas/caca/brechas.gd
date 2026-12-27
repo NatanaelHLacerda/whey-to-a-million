@@ -2,7 +2,7 @@ extends "res://testes/teste.gd"
 ## Experimentos da caça às brechas (ficha 04). Cada um repete um problema dentro do jogo e imprime "RES ...".
 ## Uso: godot --headless --fixed-fps 60 res://ferramentas/caca/brechas.tscn -- <experimento>
 ## Experimentos: curva-aberta, curva-protegida, curva-juncao, limite, esteiras, cascata-197, receptores,
-## ordenha, quebra, passa-60 (quadros entre potes), monte-240 (quadros entre caixas), preso.
+## quebra, passa-60 (quadros entre potes), monte-240 (quadros entre caixas), preso.
 var avisos := []
 const DT := 1.0 / 60.0
 
@@ -86,50 +86,6 @@ func _x_esteiras(_a):
 				m.produtos.erase(p); p.free()
 		if i % 1200 == 1199:
 			print("RES esteiras aos ", (i + 1) / 60, " s: ", Partida.potes_por_minuto(), " potes/min (16 embaladoras = 240); soltos ", m.produtos.size())
-
-func _x_ordenha(_a):
-	await novo_mundo()
-	var j: Jogador = m.jogador
-	for c in [Vector2i(-4, 6), Vector2i(-4, 2), Vector2i(3, 6), Vector2i(3, 2)]:
-		m.prender_vaca(m.chegar_vaca("holandesa"), m.colocar("cercado", c, 0))
-	var rec: Peca = m.pecas[1]
-	m.retirar(m.pecas[2])
-	j.global_position = Vector3(1, 0.1, 5)
-	j.ferramenta = 3
-	await passos(5)
-	var v: Vaca = m.vacas[1]
-	j.alvo = v; j.usar(DT)
-	print("RES ordenha: 1 quadro (1/60 s) com o balde tirou ", j.balde, " L de uma vaca a ", snappedf(j.camera.global_position.distance_to(v.global_position), 0.1), " m")
-	for atraso: float in [0.3, 0.5, 0.8]:
-		j.balde = 0.0; rec.estoque = 0.0
-		var total := 0.0; var espera := 0; var saldo := Partida.saldo; var despeja := false; var alvo_v: Object = null
-		for i in 3600:
-			j.alvo = alvo_v
-			if espera > 0:
-				espera -= 1
-			elif not despeja:
-				var v2: Vaca = m.vacas.slice(1).reduce(func(a, b): return b if b.leite > a.leite else a)
-				if j.alvo != v2 and (j.alvo == rec or j.alvo == null or j.alvo.leite < 0.5):
-					espera = roundi(atraso * 60)      # troca de alvo
-					j.alvo = v2
-				elif j.alvo is Vaca:
-					pass
-				else:
-					j.alvo = v2
-				alvo_v = j.alvo
-				j.usar(DT)
-				if j.balde >= 49.9:
-					despeja = true
-					espera = roundi(atraso * 60)
-			else:
-				j.alvo = rec
-				j.usar(DT)
-				if j.balde <= 0.01:
-					despeja = false
-					alvo_v = null
-			total += rec.estoque; rec.estoque = 0.0
-			await get_tree().physics_frame
-		print("RES ordenha: mirando em %.1f s, as mãos levam %d L/min = %.1f potes/min (posto: 10), ração $ %d/min; o posto pagaria mais $ %d/min de salário" % [atraso, total, total / 150.0, saldo - Partida.saldo, total / 50.0 * 5.0])
 
 func _x_receptores(_a):
 	for caso in ["mesma rede", "redes separadas", "encostadas"]:

@@ -77,6 +77,7 @@ func _montar_inicio() -> void:
 	colocar("receptor", Vector2i(0, 4), 0)
 	colocar("maquina", Vector2i(0, 1), 0)
 	colocar("embaladora", Vector2i(0, -1), 0)
+	colocar("posto", Vector2i(0, 6), 0)
 	chegar_vaca("gir")
 
 
@@ -670,7 +671,7 @@ func gargalo() -> String:
 	if no_chao >= Dados.LIMITE_SOLTOS:
 		return "chão cheio"
 	if quantas("posto") == 0:
-		return "ordenha à mão"
+		return "coleta"
 	var caps := {"leite": leite, "coleta": quantas("posto") * Partida.ppm("posto"), "máquinas": quantas("maquina") * Partida.ppm("maquina"), "embaladoras": quantas("embaladora") * Partida.ppm("embaladora")}
 	if quantas("encaixotadora") > 0:
 		caps["encaixotadoras"] = quantas("encaixotadora") * Partida.ppm("encaixotadora")

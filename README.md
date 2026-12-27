@@ -16,17 +16,17 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 ## Primeiros passos no jogo
 
 1. Segure a vaca com o botão esquerdo e leve até o cercado.
-2. Aperte **3** e ordenhe com o balde. Despeje no receptor. São 3 baldes por pote.
-3. Aperte **1**, pegue o pote e solte sobre o caminhão.
+2. O posto de coleta tira o leite sozinho. O primeiro pote sai em menos de 1 minuto.
+3. Segure o pote com o botão esquerdo e solte sobre o caminhão.
 4. Aperte **E** no caminhão para vender.
 5. Aperte **B** para abrir a loja e crescer.
 
 | Comando | Função |
 |---|---|
 | W A S D, espaço | Andar e pular |
-| 1, 2, 3 | Manuseio, chave inglesa, balde |
-| Botão esquerdo | Segurar ou usar a ferramenta |
-| Botão direito | Fixar a peça ou lançar o produto. Esteira e tubo: arrastar |
+| 1, 2 | Manuseio, chave inglesa |
+| Botão esquerdo | Segurar, usar a ferramenta ou colocar a peça comprada. Para mudar uma peça de lugar: segure, leve e solte. Esteira e tubo: segure e arraste |
+| Botão direito | Lançar o produto, ou cancelar a compra ou a mudança |
 | Roda, R | Aproximar ou afastar; girar |
 | E | Despachar o caminhão, encher o cocho |
 | B, Shift | Loja; repetir a última compra |
@@ -35,7 +35,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 
 ## O que já funciona
 
-- Ciclo completo: vaca, balde ou posto, receptor, máquina, embaladora, encaixotadora e caminhão
+- Ciclo completo: vaca, posto, receptor, máquina, embaladora, encaixotadora e caminhão
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; peças encostadas se ligam sozinhas; esteiras com física
 - Saldo negativo, frete, salário, ração, cocho e quebra a cada $ 50.000
@@ -53,7 +53,6 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto no cercado
-- Balde que derrama
 - Peças em alturas diferentes (hoje só o tubo passa no alto)
 - Pilha de 20 potes contando como 1 objeto
 - Ligar o ranking mundial: falta pôr o servidor na AWS (`servidor/LEIA-ME.md`)
@@ -78,4 +77,6 @@ Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salv
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
 
-O GDD não define seis números que o protótipo usa: o receptor guarda até 600 L, um conserto leva 3 segundos, 1 em cada 20 produtos cai na curva, a encaixotadora trava após 1 minuto de fila, o balde enche em 2 segundos e a fábrica aceita até 400 produtos soltos (chão mais esteiras).
+O GDD não define cinco números que o protótipo usa: o receptor guarda até 600 L, um conserto leva 3 segundos, 1 em cada 20 produtos cai na curva, a encaixotadora trava após 1 minuto de fila e a fábrica aceita até 400 produtos soltos (chão mais esteiras).
+
+A versão 0.3 mudou o que o GDD v0.20 diz sobre o começo: não há mais balde, o posto de coleta já vem montado e o saldo inicial é $ 4.000 (os $ 7.000 menos os $ 3.000 do posto).

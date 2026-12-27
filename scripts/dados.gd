@@ -3,7 +3,7 @@ class_name Dados
 ## Para mudar o balanceamento, altere só este arquivo.
 
 const META := 1_000_000.0
-const SALDO_INICIAL := 7000.0
+const SALDO_INICIAL := 4000.0    # eram $ 7.000: o posto de coleta, de $ 3.000, já vem montado
 const METROS_GRATIS := 20
 
 # Produto e venda
@@ -18,15 +18,13 @@ const SALARIO_50L := 5.0
 
 # Regras gerais
 const AUMENTO := 1.05            # cada unidade custa 5% a mais que a anterior
-const BALDE_L := 50.0
-const UBERE_L := 50.0            # leite que a vaca guarda para o balde
+const UBERE_L := 50.0            # leite que a vaca guarda até o posto tirar
 const COCHO_S := 1200.0          # cocho cheio: 20 minutos reais
 const ALCANCE_POSTO := 5.0
 const ALCANCE_ALIMENTADOR := 5.0
 const VACAS_ALIMENTADOR := 6
 const LIMITE_SOLTOS := 200       # objetos no chão: acima disto, as embaladoras param
 const LIMITE_TOTAL := 400        # chão + esteiras: segurança para o jogo não ficar lento
-const ORDENHA_L_S := 25.0        # balde: 50 L em 2 segundos
 const SOBRA_S := 10.0            # a sobra que deu a volta numa esteira em círculo segura a fila por este tempo
 const FILA_PARADO := 0.3         # m/s: mais devagar que isto na entrada, o pote está esperando
 const VAO_POTE := 0.49           # metros entre potes na esteira: dá 120 potes/min a 1 m/s e 240 a 2 m/s

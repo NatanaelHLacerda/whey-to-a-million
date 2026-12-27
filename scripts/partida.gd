@@ -36,7 +36,7 @@ func reiniciar() -> void:
 	tempo = 0.0
 	tempo_final = 0.0
 	jogando = false
-	compradas = {}
+	compradas = {"posto": 1}         # o do começo conta no aumento de 5%
 	metros_gratis = Dados.METROS_GRATIS
 	potes_vendidos = 0
 	skills.clear()
