@@ -53,7 +53,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto no cercado
-- Peças em alturas diferentes (hoje só o tubo passa no alto)
+- Peças em alturas diferentes
 - Pilha de 20 potes contando como 1 objeto
 - Ligar o ranking mundial: falta pôr o servidor na AWS (`servidor/LEIA-ME.md`)
 - Treino, sons e modelos finais

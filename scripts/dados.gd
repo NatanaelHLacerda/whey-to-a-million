@@ -87,7 +87,7 @@ const PECAS := {
 	"encaixotadora": {"nome": "Encaixotadora", "tam": Vector2i(2, 3), "preco": 3000.0, "ppm": 20.0, "nota": "20 potes/min"},
 	"esteira": {"nome": "Esteira", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, 1 m/s"},
 	"rapida": {"nome": "Esteira rápida", "tam": Vector2i(1, 1), "preco": 300.0, "ppm": 240.0, "nota": "por metro, 2 m/s"},
-	"tubo": {"nome": "Tubo", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, leva leite e whey pelo alto"},
+	"tubo": {"nome": "Tubo", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, leva leite e whey"},
 	"vaga": {"nome": "Caminhão extra", "tam": Vector2i(3, 8), "preco": 15000.0, "ppm": 0.0, "nota": "5 caixas por viagem"},
 }
 

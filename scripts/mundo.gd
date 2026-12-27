@@ -10,7 +10,7 @@ var pecas: Array[Peca] = []
 var vacas: Array[Vaca] = []
 var produtos: Array[Produto] = []
 var chao := {}        # célula -> peça no chão
-var alto := {}        # célula -> tubo
+var canos := {}       # célula -> tubo
 var caminhao: Caminhao             # o primeiro, na rua
 var caminhoes: Array[Caminhao] = []
 var jogador: Jogador
@@ -386,11 +386,11 @@ func pode_colocar(tipo: String, cel: Vector2i, giro: int, trocar := false) -> bo
 			var c := Vector2i(x, z)
 			var p: Peca = chao.get(c)
 			if tipo == "tubo":
-				if alto.has(c) or (p and p.tipo != "cercado" and not p.tipo in Dados.ESTEIRAS):
+				if canos.has(c) or (p and p.tipo != "cercado" and not p.tipo in Dados.ESTEIRAS):
 					return false
 			elif trocar and tipo == "rapida" and p and p.tipo == "esteira":
 				continue
-			elif p or (alto.has(c) and tipo != "cercado" and not tipo in Dados.ESTEIRAS):
+			elif p or (canos.has(c) and tipo != "cercado" and not tipo in Dados.ESTEIRAS):
 				return false
 	return true
 
@@ -459,7 +459,7 @@ func retirar(p: Peca) -> void:
 
 
 func _marcar(p: Peca, por: bool) -> void:
-	var mapa := alto if p.tipo == "tubo" else chao
+	var mapa := canos if p.tipo == "tubo" else chao
 	var r := p.area()
 	for x in range(r.position.x, r.end.x):
 		for z in range(r.position.y, r.end.y):
@@ -522,7 +522,7 @@ func construir_reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
 			velha.queue_free()
 		por_peca(tipo, c, g)
 	recalcular()
-	if tipo == "tubo" and o_que_liga(alto[cels[0]]).begins_with("não"):
+	if tipo == "tubo" and o_que_liga(canos[cels[0]]).begins_with("não"):
 		Partida.aviso.emit("Este tubo ainda não liga nada. Leva só leite e whey; pote vai pela esteira")
 	return true
 
@@ -562,17 +562,22 @@ const COM_TUBO := ["posto", "receptor", "maquina", "embaladora"]
 func _desenhar_tubo(p: Peca) -> void:
 	var viz: Array[int] = []
 	for d in LADOS:
-		var q: Peca = chao.get(p.celula + d)
-		viz.append(1 if alto.has(p.celula + d) else 0 if not q or not q.tipo in COM_TUBO else 3 if q.tipo == "receptor" else 2)
-	var reto := (viz[0] == 1 and viz[1] == 1) or (viz[2] == 1 and viz[3] == 1)
-	var pe: bool = (not reto or posmod(p.celula.x + p.celula.y, 4) == 0) and viz.max() < 2
-	p.desenhar_tubo(viz, pe and not chao.has(p.celula) and not VIA.has_point(p.celula))
+		var c := p.celula + d
+		var q: Peca = chao.get(c)
+		viz.append((3 if _enterra(c) else 1) if canos.has(c) else 2 if q and q.tipo in COM_TUBO else 0)
+	p.desenhar_tubo(viz, _enterra(p.celula), chao.has(p.celula))
+
+
+## Onde passam caminhão e vacas, o tubo vai por baixo da terra.
+func _enterra(c: Vector2i) -> bool:
+	return VIA.has_point(c) or (chao.has(c) and chao[c].tipo == "cercado")
 
 
 ## O que o encanamento deste tubo está ligando, para a dica na tela.
 func o_que_liga(tubo: Peca) -> String:
 	var n := {"posto": {}, "receptor": {}, "maquina": {}, "embaladora": {}}
 	var vistos := {}
+	var vazao := 0.0
 	var fila: Array[Vector2i] = [tubo.celula]
 	while not fila.is_empty():
 		var c: Vector2i = fila.pop_back()
@@ -581,13 +586,15 @@ func o_que_liga(tubo: Peca) -> String:
 		vistos[c] = true
 		for d in LADOS:
 			var q: Peca = chao.get(c + d)
-			if alto.has(c + d):
+			if canos.has(c + d):
 				fila.append(c + d)
 			elif q and q.tipo in COM_TUBO:
 				n[q.tipo][q] = true
 	var l: Array[String] = []
 	if n.posto and n.receptor:
-		l.append("leite do posto para o receptor")
+		for q: Peca in n.posto:
+			vazao += q._vazao
+		l.append("leite do posto para o receptor (%s)" % ("%s L por segundo" % Peca._numero(vazao) if vazao >= 0.05 else "parado agora"))
 	if n.receptor and n.maquina:
 		l.append("leite do receptor para a máquina")
 	if n.maquina and n.embaladora:
@@ -607,7 +614,7 @@ func _alcancar(p: Peca, tipo: String) -> Array[Peca]:
 		var q: Peca = chao.get(c)
 		if q and q != p and q.tipo == tipo and not q in achadas:
 			achadas.append(q)
-		if alto.has(c):
+		if canos.has(c):
 			fila.append_array(_em_volta(Rect2i(c, Vector2i.ONE)))
 	return achadas
 
@@ -674,7 +681,8 @@ func _vaga_na_pilha(p: Peca, eh_caixa: bool, alt: float) -> Vector3:
 		for j in lins:
 			for i in cols:
 				var g := p.to_global(Vector3((i - (cols - 1) / 2.0) * passo, 0.01 + alt * (k + 0.5), fundo - 0.45 - j * passo))
-				if chao.has(Vector2i(floori(g.x), floori(g.z))) or VIA.has_point(Vector2i(floori(g.x), floori(g.z))):
+				var c := Vector2i(floori(g.x), floori(g.z))
+				if chao.has(c) or canos.has(c) or VIA.has_point(c):
 					continue
 				if _livre(g, 0.3):
 					return g

@@ -314,14 +314,28 @@ func _linha_automatica() -> void:
 	ok(m2.fontes.is_empty(), "peças longe não se ligam")
 	m.construir_reta("tubo", Vector2i(22, 20), Vector2i(27, 20), 0)
 	ok(m2.fontes == ([r2] as Array[Peca]), "tubo liga receptor e máquina")
-	var t0: Peca = m.alto[Vector2i(22, 20)]
+	var t0: Peca = m.canos[Vector2i(22, 20)]
 	ok(t0.descricao() == "Tubo: leva leite do receptor para a máquina", "a tela diz o que o tubo leva (%s)" % t0.descricao())
-	ok(t0._forma[0] == [1, 3, 0, 0] and m.alto[Vector2i(27, 20)]._forma[0] == [2, 1, 0, 0], "as duas pontas descem nas peças")
-	ok(m.alto.values().any(func(q: Peca) -> bool: return q._forma[1]), "o tubo tem pé de apoio")
+	ok(t0._forma[0] == [1, 2, 0, 0] and m.canos[Vector2i(27, 20)]._forma[0] == [2, 1, 0, 0], "as duas pontas encaixam nas peças")
 	m.retirar(m2)
-	ok(m.alto[Vector2i(27, 20)]._forma[0] == [0, 1, 0, 0] and "não liga nada" in t0.descricao(), "sem a máquina, a ponta fica solta e a tela avisa")
+	ok(m.canos[Vector2i(27, 20)]._forma[0] == [0, 1, 0, 0] and "não liga nada" in t0.descricao(), "sem a máquina, a ponta fica solta e a tela avisa")
 	m.fixar(m2, Vector2i(28, 20), 0)
 	ok(m2.fontes == ([r2] as Array[Peca]), "devolvendo a máquina, liga de novo")
+	# posto longe: o leite só chega pelo tubo, que passa por baixo de uma esteira e de um cercado
+	await novo_mundo()
+	var coleta: Peca = m.pecas[4]
+	m.retirar(coleta)
+	m.fixar(coleta, Vector2i(-8, 6), 0)
+	m.colocar("esteira", Vector2i(-6, 6), 0)
+	m.prender_vaca(m.vacas[0], m.colocar("cercado", Vector2i(-5, 5), 0))
+	ok(m.construir_reta("tubo", Vector2i(-7, 6), Vector2i(0, 6), 0), "tubo passa sob a esteira e o cercado")
+	var tubos := range(-7, 1).map(func(x: int) -> Peca: return m.canos[Vector2i(x, 6)])
+	ok(tubos.map(func(q: Peca) -> bool: return q._forma[1]) == [false, false, true, true, true, false, false, false], "e vai por baixo da terra só no cercado")
+	ok(tubos.map(func(q: Peca) -> int: return q.collision_layer) == [1, 8, 8, 8, 8, 1, 1, 1], "onde ele aparece, é sólido")
+	ok(tubos.all(func(q: Peca) -> bool: return q._cano.get_child_count() > 0 and q.position.y == 0.0 and Peca.ALTURA_TUBO < 0.5), "o tubo fica perto do chão")
+	await passos(10)
+	perto(m.pecas[1].estoque, 50, 1, "o leite chega ao receptor só pelo tubo")
+	ok(tubos[0].descricao() == "Tubo: leva leite do posto para o receptor (5 L por segundo)", "e o tubo mostra o leite passando (%s)" % tubos[0].descricao())
 	saiu += 0
 
 

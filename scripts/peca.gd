@@ -7,8 +7,10 @@ enum Luz { ESPERA, TRABALHA, PARADA }
 
 const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e")]
 const SIMBOLO := ["II", "OK", "!"]       # símbolo junto da cor, para daltônicos
-const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "encaixotadora": 1.9, "esteira": 0.6, "rapida": 0.6, "tubo": 0.3, "alimentador": 2.1, "vaga": 2.5}
-const ALTURA_TUBO := 2.55
+const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "encaixotadora": 1.9, "esteira": 0.6, "rapida": 0.6, "tubo": 0.5, "alimentador": 2.1, "vaga": 2.5}
+const ALTURA_TUBO := 0.35      # o centro do tubo: passa por baixo da esteira e dá para pular por cima
+const RAIO_TUBO := 0.11
+const DIRECOES: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]
 
 var tipo := ""
 var celula := Vector2i.ZERO
@@ -118,7 +120,7 @@ func descricao() -> String:
 	return nome()
 
 
-func _numero(v: float) -> String:
+static func _numero(v: float) -> String:
 	return ("%.1f" % v).trim_suffix(".0").replace(".", ",")
 
 
@@ -342,9 +344,9 @@ func tem_passo() -> bool:
 	return not (tipo in Dados.POR_METRO or tipo == "vaga")
 
 
-## Tubo e vaga só servem para mirar: ninguém bate neles.
+## A vaga e o tubo enterrado ou sob a esteira só servem para mirar: ninguém bate neles.
 func camada() -> int:
-	return 8 if tipo in ["tubo", "vaga"] else 1
+	return 8 if tipo == "vaga" or (tipo == "tubo" and _forma and (_forma[1] or _forma[2])) else 1
 
 
 func _montar() -> void:
@@ -359,8 +361,7 @@ func _montar() -> void:
 			_montar_cercado()
 			return
 		"tubo":
-			Malhas.colisao(self, Vector3(1, 0.3, 1), Vector3(0, ALTURA_TUBO, 0))
-			return
+			return      # quem desenha é desenhar_tubo(), que precisa conhecer os vizinhos
 		"vaga":
 			Malhas.caixa(self, Vector3(3, 0.02, 8), Vector3(0, 0.01, 0), Color("8d8f8c"))
 			for x in [-1.42, 1.42]:
@@ -467,19 +468,31 @@ func _malha_nivel(meia: float) -> ArrayMesh:
 	return st.commit()
 
 
-## vizinhos: 4 lados (+x, −x, +z, −z), 0 = nada, 1 = outro tubo, 2 = peça ligada, 3 = receptor. O tubo desce nas peças
-## por cima; ponta laranja = solta. pe = apoio até o chão.
-func desenhar_tubo(vizinhos: Array[int], pe: bool) -> void:
-	var forma := [vizinhos, pe, giro]
+## vizinhos: 4 lados (+x, −x, +z, −z), 0 = nada, 1 = tubo, 2 = peça ligada, 3 = tubo enterrado. Ponta laranja = solta.
+## Enterrado: na rua e dentro do cercado, ele passa por baixo da terra. Sob a esteira, passa entre os pés dela.
+func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool) -> void:
+	var forma := [vizinhos, enterrado, sob_esteira, giro]
 	if forma == _forma:
 		return
 	_forma = forma
 	if _cano:
 		_cano.free()
+	for c in find_children("*", "CollisionShape3D", false, false):
+		c.free()
 	_cano = Node3D.new()
 	add_child(_cano)
 	_cano.rotation.y = -rotation.y
 	var azul := Color("4aa3cf")
+	var ferro := Color("c3ccd0")
+	var navy := Color("142b38")
+	var eixo := Vector3(0, ALTURA_TUBO, 0)
+	collision_layer = camada()
+	if enterrado:      # só uma tampa no piso, para saber por onde ele passa
+		Malhas.colisao(self, Vector3(0.9, 0.1, 0.9), Vector3(0, 0.05, 0))
+		for i in 4:
+			if vizinhos[i] > 0:
+				Malhas.caixa(_cano, Vector3(0.5, 0.03, 0.3) if i < 2 else Vector3(0.3, 0.03, 0.5), DIRECOES[i] * 0.25 + Vector3(0, 0.04, 0), navy)
+		return
 	var lados: Array[int] = []
 	for i in 4:
 		if vizinhos[i] > 0:
@@ -490,21 +503,32 @@ func desenhar_tubo(vizinhos: Array[int], pe: bool) -> void:
 	elif lados.size() == 1:
 		soltos.append(lados[0] ^ 1)
 	for i: int in lados + soltos:
-		var d: Vector3 = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD][i]
-		var l := 0.85 if vizinhos[i] >= 2 else 0.5
+		var d := DIRECOES[i]
 		var deitado := Vector3(0, 0, 90) if i < 2 else Vector3(90, 0, 0)
-		Malhas.cilindro(_cano, 0.13, l, d * l / 2.0 + Vector3(0, ALTURA_TUBO, 0), azul, deitado)
-		if vizinhos[i] >= 2:      # curva e descida até dentro da peça; no tanque redondo, só até a tampa
-			var fim := 2.2 if vizinhos[i] == 3 else 1.1
-			Malhas.esfera(_cano, 0.13, d * l + Vector3(0, ALTURA_TUBO, 0), azul)
-			Malhas.cilindro(_cano, 0.13, ALTURA_TUBO - fim, d * l + Vector3(0, (ALTURA_TUBO + fim) / 2.0, 0), azul)
-		elif vizinhos[i] == 0:
-			Malhas.cilindro(_cano, 0.18, 0.1, d * 0.46 + Vector3(0, ALTURA_TUBO, 0), Color("f08a24"), deitado)
-	if lados.size() > 1:
-		Malhas.esfera(_cano, 0.13, Vector3(0, ALTURA_TUBO, 0), azul)
-	if pe:
-		Malhas.cilindro(_cano, 0.05, ALTURA_TUBO, Vector3(0, ALTURA_TUBO / 2.0, 0), Color("142b38"))
-		Malhas.caixa(_cano, Vector3(0.34, 0.05, 0.34), Vector3(0, 0.025, 0), Color("142b38"))
+		var l := 0.35 if vizinhos[i] == 3 else 0.5
+		Malhas.cilindro(_cano, RAIO_TUBO, l, d * l / 2.0 + eixo, azul, deitado)
+		match vizinhos[i]:
+			0:
+				Malhas.cilindro(_cano, 0.16, 0.08, d * 0.46 + eixo, Color("f08a24"), deitado)
+			2:      # bocal da peça, com a flange onde o tubo encaixa
+				Malhas.cilindro(_cano, 0.14, 0.4, d * 0.68 + eixo, ferro, deitado)
+				Malhas.cilindro(_cano, 0.2, 0.07, d * 0.47 + eixo, navy, deitado)
+			3:      # curva e desce para a terra
+				Malhas.esfera(_cano, RAIO_TUBO, d * l + eixo, azul)
+				Malhas.cilindro(_cano, RAIO_TUBO, ALTURA_TUBO, d * l + eixo / 2.0, azul)
+		var b := basis.inverse()
+		var caixa := CollisionShape3D.new()
+		var forma_caixa := BoxShape3D.new()
+		forma_caixa.size = Vector3(0.5, ALTURA_TUBO + RAIO_TUBO, 0.3) if i < 2 else Vector3(0.3, ALTURA_TUBO + RAIO_TUBO, 0.5)
+		caixa.shape = forma_caixa
+		caixa.transform = Transform3D(b, b * (d * 0.25 + Vector3(0, forma_caixa.size.y / 2.0, 0)))
+		add_child(caixa)
+	Malhas.esfera(_cano, RAIO_TUBO, eixo, azul)
+	if not sob_esteira:      # suporte a cada metro: base, coluna e braçadeira
+		var ao_longo_x: bool = (lados + soltos)[0] < 2
+		Malhas.caixa(_cano, Vector3(0.36, 0.04, 0.36), Vector3(0, 0.02, 0), navy)
+		Malhas.caixa(_cano, Vector3(0.1, ALTURA_TUBO, 0.1), eixo / 2.0, navy)
+		Malhas.cilindro(_cano, RAIO_TUBO + 0.025, 0.1, eixo, navy, Vector3(0, 0, 90) if ao_longo_x else Vector3(90, 0, 0))
 
 
 func _montar_cercado() -> void:

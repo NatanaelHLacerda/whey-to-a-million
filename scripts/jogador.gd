@@ -316,9 +316,7 @@ func _mostrar_molde() -> void:
 	var t: Vector2i = Dados.PECAS[construindo].tam
 	var fundo := t.y * cels.size()
 	var alt: float = Peca.ALTURA[construindo]
-	if construindo == "tubo":      # do chão até o alto, para ver em cima de que metro ele fica
-		alt = Peca.ALTURA_TUBO + 0.13
-	(_molde.mesh as BoxMesh).size = Vector3(0.26 if construindo == "tubo" else float(t.x), alt, fundo)
+	(_molde.mesh as BoxMesh).size = Vector3(0.36 if construindo == "tubo" else float(t.x), alt, fundo)
 	var a := Vector2(cels[0]) + Vector2(Peca.tamanho(construindo, g)) / 2.0
 	var b := Vector2(cels[-1]) + Vector2(Peca.tamanho(construindo, g)) / 2.0
 	var m := (a + b) / 2.0
