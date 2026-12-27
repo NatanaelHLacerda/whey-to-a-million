@@ -3,10 +3,10 @@ extends StaticBody3D
 ## Uma peça da fábrica: cercado, posto, receptor, máquina, embaladora, encaixotadora, esteira, tubo, alimentador ou vaga de caminhão.
 ## A frente da peça aponta para -Z quando giro = 0; é por ela que os produtos saem.
 
-enum Luz { ESPERA, TRABALHA, PARADA }
+enum Luz { ESPERA, TRABALHA, PARADA, SOLTA }
 
-const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e")]
-const SIMBOLO := ["II", "OK", "!"]       # símbolo junto da cor, para daltônicos
+const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e"), Color("8b959a")]
+const SIMBOLO := ["II", "OK", "!", "SEM ENCAIXE"]       # símbolo junto da cor, para daltônicos
 const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "encaixotadora": 1.9, "esteira": 0.6, "rapida": 0.6, "tubo": 0.5, "alimentador": 2.1, "vaga": 2.5}
 const ALTURA_TUBO := 0.35      # o centro do tubo: passa por baixo da esteira e dá para pular por cima
 const RAIO_TUBO := 0.11
@@ -23,6 +23,7 @@ var racao := Dados.COCHO_S  # só cercado
 var vacas: Array[Vaca] = [] # só cercado
 var fontes: Array[Peca] = []   # de onde esta peça puxa
 var destinos: Array[Peca] = [] # receptores do posto, ou cercados do alimentador
+var falta := ""                # o que falta encaixar. Com algo aqui, a máquina não opera
 var caminhao: Caminhao = null  # só vaga
 var quebrada := false
 var conserto := 0.0
@@ -93,6 +94,8 @@ func descricao() -> String:
 		return nome() + ": quebrada. Use a chave inglesa [2]"
 	if travada:
 		return nome() + (": travada. Retire %d %s da entrada" % [presos.size(), "pote vermelho" if presos.size() == 1 else "potes vermelhos"] if presos.size() > 0 else ": travada. Religue com a chave inglesa [2]")
+	if falta != "":
+		return "%s sem operar: %s" % [nome(), falta]
 	match tipo:
 		"cercado":
 			return "%s: %s, %s" % [nome(), "vazio" if vacas.is_empty() else vacas[0].nome(), "ração automática" if mundo.tem_alimentador(self) else "ração para %d min" % ceili(racao / 60.0)]
@@ -101,18 +104,18 @@ func descricao() -> String:
 		"receptor":
 			return "%s: %d L de leite   •   %s   •   cada pote usa %d L" % [nome(), floori(estoque + 0.001), "sem leite chegando" if _vazao < 0.05 else "+%s L por segundo" % _numero(_vazao), roundi(Partida.litros_pote())]
 		"posto":
-			if destinos.is_empty():
-				return nome() + ": sem receptor ligado"
 			var perto: Array = mundo.vacas_perto(self)
 			if perto.is_empty():
 				return "%s: nenhuma vaca em cercado a até %d m" % [nome(), Dados.ALCANCE_POSTO]
+			if destinos.all(func(r: Peca) -> bool: return r.falta != ""):
+				return nome() + ": esperando o receptor, que está sem encaixe"
 			if _vazao < 0.05:
 				return nome() + (": o receptor está cheio" if destinos.all(func(r: Peca) -> bool: return r.estoque >= Dados.RECEPTOR_L - 0.1) else ": esperando leite")
 			return "%s: tirando %s L por segundo de %d %s" % [nome(), _numero(_vazao), perto.size(), "vaca" if perto.size() == 1 else "vacas"]
 		"maquina":
-			return nome() + (": sem receptor ligado" if fontes.is_empty() else ": fazendo whey" if lote > 0.0 else ": esperando %d L no receptor" % roundi(Partida.litros_pote()))
+			return nome() + (": fazendo whey" if lote > 0.0 else ": esperando %d L no receptor" % roundi(Partida.litros_pote()))
 		"embaladora":
-			return nome() + (": sem máquina ligada" if fontes.is_empty() else ": embalando 1 pote" if ciclo > 0.0 else ": esperando whey da máquina" if estoque < 0.01 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
+			return nome() + (": embalando 1 pote" if ciclo > 0.0 else ": esperando whey da máquina" if estoque < 0.01 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
 		"tubo":
 			return nome() + ": " + mundo.o_que_liga(self)
 		"encaixotadora":
@@ -145,7 +148,7 @@ func passo(dt: float) -> void:
 	var fez := false
 	if travada:
 		_soltar_presos()
-	if not parada():
+	if not parada() and falta == "":
 		match tipo:
 			"cercado":
 				if not vacas.is_empty():
@@ -167,7 +170,7 @@ func passo(dt: float) -> void:
 	elif tipo == "cercado":
 		_racao_malha.scale.y = maxf(0.03, racao / Dados.COCHO_S)
 	if _lampada:
-		_mudar_luz(Luz.PARADA if parada() else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
+		_mudar_luz(Luz.PARADA if parada() else Luz.SOLTA if falta != "" else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
 
 
 func _litros_por_s() -> float:
@@ -178,6 +181,8 @@ func _passo_posto(dt: float) -> bool:
 	var resta := _litros_por_s() * dt
 	var fez := false
 	for r in destinos:
+		if r.falta != "":
+			continue
 		for v: Vaca in mundo.vacas_perto(self):
 			var l := v.tirar(minf(resta, Dados.RECEPTOR_L - r.estoque))
 			if l > 0.0:
@@ -215,7 +220,7 @@ func _passo_maquina(dt: float) -> bool:
 func _puxar_lote() -> float:
 	var l := Partida.litros_pote()
 	for r in fontes:
-		if r.estoque >= l - 0.001:
+		if r.falta == "" and r.estoque >= l - 0.001:
 			r.estoque = maxf(0.0, r.estoque - l)
 			return l
 	return 0.0
@@ -356,6 +361,8 @@ func _montar() -> void:
 	var a: float = ALTURA[tipo]
 	var navy := Color("142b38")
 	var teal := Color("0b7e86")
+	if tipo in Dados.ENCAIXES:
+		_montar_encaixes()
 	match tipo:
 		"cercado":
 			_montar_cercado()
@@ -416,8 +423,8 @@ func _montar() -> void:
 			Malhas.cilindro(self, 0.92, 2.0, Vector3(0, 1.2, 0), Color("dfe8ea"))
 			Malhas.cilindro(self, 0.94, 0.12, Vector3(0, 2.25, 0), teal)
 			for x in [-0.6, 0.6]:
-				for z in [-0.6, 0.6]:
-					Malhas.caixa(self, Vector3(0.12, 0.3, 0.12), Vector3(x, 0.15, z), navy)
+				Malhas.caixa(self, Vector3(0.12, 0.3, 0.12), Vector3(x * 1.2, 0.15, 0), navy)
+				Malhas.caixa(self, Vector3(0.12, 0.3, 0.12), Vector3(0, 0.15, x * 1.2), navy)
 			for g in 4:           # visor de nível nos quatro lados
 				var v := Node3D.new()
 				v.rotation_degrees.y = g * 90
@@ -468,10 +475,41 @@ func _malha_nivel(meia: float) -> ArrayMesh:
 	return st.commit()
 
 
+## Bocais: ENTRADA atrás, com anel azul; SAÍDA na frente, com anel amarelo. Um em cada metro de largura.
+func _montar_encaixes() -> void:
+	var t: Vector2i = Dados.PECAS[tipo].tam
+	for lado: String in Dados.ENCAIXES[tipo]:
+		var s := 1.0 if lado == "entra" else -1.0
+		var cor := Color("4aa3cf") if lado == "entra" else Color("f1c84b")
+		for i in t.x:
+			var x := i - (t.x - 1) / 2.0
+			Malhas.cilindro(self, 0.14, 0.4, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.21)), Color("c3ccd0"), Vector3(90, 0, 0))
+			Malhas.cilindro(self, 0.2, 0.08, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.05)), cor, Vector3(90, 0, 0))
+			Malhas.cilindro(self, 0.11, 0.02, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.005)), Color("142b38"), Vector3(90, 0, 0))
+		var face: float = {"posto": 0.76, "receptor": 0.95}.get(tipo, t.y / 2.0 - 0.01)
+		var texto := Malhas.texto(self, "ENTRADA" if lado == "entra" else "SAÍDA", Vector3(0, 0.75 if tipo == "posto" else 0.36, s * face), 20, Color("ffffff"), Vector3(0, 0.0 if s > 0.0 else 180.0, 0))
+		texto.outline_size = 8
+		texto.outline_modulate = Color("142b38")
+
+
+## Cada bocal, no mapa: a célula da máquina, a célula de fora, o que passa e se sai ou entra.
+func encaixes() -> Array[Dictionary]:
+	var l: Array[Dictionary] = []
+	var t: Vector2i = Dados.PECAS[tipo].tam
+	var f := Vector2(0, -1).rotated(giro * PI / 2.0)
+	var meio := Vector2(celula) + Vector2(tamanho(tipo, giro)) / 2.0
+	for lado: String in Dados.ENCAIXES.get(tipo, {}):
+		var s := -1.0 if lado == "entra" else 1.0
+		for i in t.x:
+			var p := meio + f.orthogonal() * (i - (t.x - 1) / 2.0)
+			l.append({"dentro": Vector2i((p + f * s * (t.y / 2.0 - 0.5)).floor()), "fora": Vector2i((p + f * s * (t.y / 2.0 + 0.5)).floor()), "sai": lado == "sai", "passa": Dados.ENCAIXES[tipo][lado]})
+	return l
+
+
 ## vizinhos: 4 lados (+x, −x, +z, −z), 0 = nada, 1 = tubo, 2 = peça ligada, 3 = tubo enterrado. Ponta laranja = solta.
 ## Enterrado: na rua e dentro do cercado, ele passa por baixo da terra. Sob a esteira, passa entre os pés dela.
-func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool) -> void:
-	var forma := [vizinhos, enterrado, sob_esteira, giro]
+func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool, util: bool) -> void:
+	var forma := [vizinhos, enterrado, sob_esteira, giro, util]
 	if forma == _forma:
 		return
 	_forma = forma
@@ -482,8 +520,7 @@ func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool) -> 
 	_cano = Node3D.new()
 	add_child(_cano)
 	_cano.rotation.y = -rotation.y
-	var azul := Color("4aa3cf")
-	var ferro := Color("c3ccd0")
+	var azul := Color("4aa3cf") if util else Color("9aa5aa")      # cinza: não liga nada
 	var navy := Color("142b38")
 	var eixo := Vector3(0, ALTURA_TUBO, 0)
 	collision_layer = camada()
@@ -510,8 +547,7 @@ func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool) -> 
 		match vizinhos[i]:
 			0:
 				Malhas.cilindro(_cano, 0.16, 0.08, d * 0.46 + eixo, Color("f08a24"), deitado)
-			2:      # bocal da peça, com a flange onde o tubo encaixa
-				Malhas.cilindro(_cano, 0.14, 0.4, d * 0.68 + eixo, ferro, deitado)
+			2:      # flange que encosta no bocal da máquina
 				Malhas.cilindro(_cano, 0.2, 0.07, d * 0.47 + eixo, navy, deitado)
 			3:      # curva e desce para a terra
 				Malhas.esfera(_cano, RAIO_TUBO, d * l + eixo, azul)

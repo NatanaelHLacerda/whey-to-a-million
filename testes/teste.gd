@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "ranking": _ranking}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "trava": _trava, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "ranking": _ranking}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -116,9 +116,9 @@ func _primeira_venda() -> void:
 	await passos(12)
 	perto(v.leite, 50, 0.01, "sem posto por perto, a vaca guarda até 50 L")
 	ok(m.gargalo() == "coleta", "e o gargalo mostra a coleta")
-	ok("sem leite chegando" in m.pecas[1].descricao(), "o receptor avisa que não chega leite")
+	ok(m.pecas[1].descricao() == "Receptor sem operar: ligue a ENTRADA a um posto", "o receptor avisa o que falta (%s)" % m.pecas[1].descricao())
 	var longe: Peca = m.colocar("posto", Vector2i(30, 30), 0)
-	m.colocar("receptor", Vector2i(31, 30), 0)
+	m.colocar("receptor", Vector2i(30, 28), 0)
 	ok("nenhuma vaca" in longe.descricao(), "posto longe das vacas avisa (%s)" % longe.descricao())
 	if m.produtos.is_empty():
 		return
@@ -146,17 +146,82 @@ func _vender_a_mao(p: Produto) -> void:
 	await passos(0.5)
 
 
+## Só opera a máquina com ENTRADA e SAÍDA encaixadas.
+func _encaixes() -> void:
+	print("Encaixes")
+	await novo_mundo()
+	ok(m.pecas.all(func(q: Peca) -> bool: return q.falta == ""), "a fábrica do começo vem toda encaixada")
+	m.prender_vaca(m.vacas[0], m.pecas[0])
+	await passos(35)
+	# máquina virada: entrada e saída trocadas
+	var maq: Peca = m.pecas[2]
+	m.retirar(maq)
+	m.fixar(maq, Vector2i(0, 1), 2)
+	ok(maq.falta == "ligue a ENTRADA a um receptor e a SAÍDA a uma embaladora", "máquina virada ao contrário não liga (%s)" % maq.falta)
+	var rec: Peca = m.pecas[1]
+	var litros := rec.estoque
+	var saldo := Partida.saldo
+	var potes: int = m.produtos.size()
+	await passos(40)
+	ok(m.pecas.filter(func(q: Peca) -> bool: return q.luz == Peca.Luz.SOLTA).size() == 3, "receptor, máquina e embaladora ficam com a luz de SEM ENCAIXE")
+	perto(rec.estoque, litros, 0.01, "nada entra nem sai do receptor desligado")
+	ok(m.produtos.size() == potes and Partida.saldo > saldo - 3.0, "nenhum pote sai, e a coleta não cobra salário")
+	ok("receptor, que está sem encaixe" in m.pecas.filter(func(q: Peca) -> bool: return q.tipo == "posto")[0].descricao(), "o posto diz por que espera")
+	m.retirar(maq)
+	m.fixar(maq, Vector2i(0, 1), 0)
+	await passos(40)
+	ok(m.pecas.all(func(q: Peca) -> bool: return q.falta == "") and m.produtos.size() > potes, "desvirando, volta a operar")
+	# a mesma linha nos quatro giros, e o bocal desenhado no lugar em que ele liga
+	for g in 4:
+		await novo_mundo()
+		var linha: Array[Peca] = []
+		var ponta := Vector2(20, 20)      # canto de trás do posto; cada peça começa onde a anterior termina
+		var f := Vector2(0, -1).rotated(g * PI / 2.0).round()
+		var l := f.orthogonal().round()
+		for t: String in ["posto", "receptor", "maquina", "embaladora"]:
+			var tam: Vector2i = Dados.PECAS[t].tam
+			var a := ponta
+			var b := ponta + f * tam.y + l * tam.x
+			linha.append(m.colocar(t, Vector2i(a.min(b).round()), g))
+			ponta += f * tam.y
+		ok(linha.all(func(q: Peca) -> bool: return q.falta == ""), "linha encostada liga no giro %d %s" % [g, linha.map(func(q: Peca) -> String: return q.falta)])
+		var certo := true
+		for q in linha:
+			for e in q.encaixes():
+				var d := q.to_local(Vector3(e.fora.x + 0.5, 0, e.fora.y + 0.5))
+				var tam: Vector2i = Dados.PECAS[q.tipo].tam
+				certo = certo and absf(d.z - (-1.0 if e.sai else 1.0) * (tam.y / 2.0 + 0.5)) < 0.01 and absf(d.x) < tam.x / 2.0 and q.area().has_point(e.dentro) and not q.area().has_point(e.fora)
+		ok(certo, "saída na frente e entrada atrás no giro %d" % g)
+	# de lado não liga, nem encostado nem pelo tubo
+	await novo_mundo()
+	var lado: Peca = m.colocar("posto", Vector2i(-1, 4), 0)
+	ok(lado.destinos.is_empty(), "posto encostado do lado do receptor não liga")
+	m.colocar("tubo", Vector2i(-1, 3), 0)
+	ok(lado.destinos.is_empty() and m.canos[Vector2i(-1, 3)]._forma[0] == [0, 0, 2, 0], "o tubo encaixa na saída do posto, mas não no lado da máquina")
+	ok(m.canos[Vector2i(-1, 3)].descricao() == "Tubo: não liga nada: falta chegar à ENTRADA do receptor", "e diz o que falta (%s)" % m.canos[Vector2i(-1, 3)].descricao())
+	for c: Vector2i in [Vector2i(-2, 3), Vector2i(-2, 4), Vector2i(-2, 5), Vector2i(-2, 6), Vector2i(-1, 6)]:
+		m.colocar("tubo", c, 0)
+	m.retirar(m.pecas[4])
+	m.colocar("tubo", Vector2i(0, 6), 0)
+	ok(lado.falta == "" and lado.destinos == ([m.pecas[1]] as Array[Peca]), "dando a volta até a ENTRADA, o tubo liga")
+	var direto: Peca = m.colocar("posto", Vector2i(20, 23), 0)
+	m.colocar("maquina", Vector2i(20, 20), 0)
+	ok(direto.falta != "" and m.pecas[-1].fontes.is_empty(), "posto não liga direto na máquina: precisa do receptor")
+
+
 ## Puxar o leite de pote em pote não pode reduzir a produção.
 func _lotes() -> void:
 	print("Leite em lotes")
 	for caso: Array in [[8, 200.0, 80.0], [8, 100.0, 40.0], [3, 40.0, 16.0], [1, 5.0, 2.0]]:      # máquinas, L/s que chegam, potes/min
 		await novo_mundo()
 		var r: Peca = m.por_peca("receptor", Vector2i(20, 20), 0)
+		m.por_peca("posto", Vector2i(20, 22), 0)
 		for x in range(20, 38):
-			m.por_peca("tubo", Vector2i(x, 22), 0)
+			m.por_peca("tubo", Vector2i(x, 19), 0)
 		var ms: Array[Peca] = []
 		for i in caso[0]:
-			ms.append(m.por_peca("maquina", Vector2i(20 + 2 * i, 23), 0))
+			ms.append(m.por_peca("maquina", Vector2i(20 + 2 * i, 16), 0))
+			m.por_peca("embaladora", Vector2i(20 + 2 * i, 14), 0).quebrada = true      # encaixada, mas sem puxar o whey: quem conta é o teste
 		m.recalcular()
 		var feito := 0.0
 		var perdido := 0.0
@@ -276,8 +341,11 @@ func _linha_automatica() -> void:
 		m.prender_vaca(m.chegar_vaca("holandesa"), c)
 	# esteira da embaladora até a encaixotadora, e dela até o caminhão
 	m.retirar(m.pecas[3])
-	var emb: Peca = m.colocar("embaladora", Vector2i(2, 1), 1)
-	ok(emb.fontes.size() == 1, "embaladora encostada na máquina se liga sozinha")
+	var emb: Peca = m.colocar("embaladora", Vector2i(3, -1), 1)
+	ok(emb.fontes.is_empty() and m.pecas[2].falta != "", "embaladora longe: a máquina fica sem operar")
+	for x in 3:
+		m.colocar("tubo", Vector2i(x, 0), 0)
+	ok(emb.fontes.size() == 1 and m.pecas[2].falta == "", "o tubo leva o whey da máquina até ela")
 	var s := emb.saida()
 	var cel := Vector2i(floori(s.x), floori(s.z))
 	ok(m.construir_reta("esteira", cel, cel + Vector2i(3, 0), 0), "esteira criada arrastando")
@@ -309,8 +377,8 @@ func _linha_automatica() -> void:
 	await passos(1.5)
 	ok(m.caminhao.fora, "5 caixas: caminhão sai sozinho")
 	# tubo leva leite para longe
-	var r2: Peca = m.colocar("receptor", Vector2i(20, 20), 0)
-	var m2: Peca = m.colocar("maquina", Vector2i(28, 20), 0)
+	var r2: Peca = m.colocar("receptor", Vector2i(20, 20), 1)
+	var m2: Peca = m.colocar("maquina", Vector2i(28, 20), 1)
 	ok(m2.fontes.is_empty(), "peças longe não se ligam")
 	m.construir_reta("tubo", Vector2i(22, 20), Vector2i(27, 20), 0)
 	ok(m2.fontes == ([r2] as Array[Peca]), "tubo liga receptor e máquina")
@@ -319,13 +387,13 @@ func _linha_automatica() -> void:
 	ok(t0._forma[0] == [1, 2, 0, 0] and m.canos[Vector2i(27, 20)]._forma[0] == [2, 1, 0, 0], "as duas pontas encaixam nas peças")
 	m.retirar(m2)
 	ok(m.canos[Vector2i(27, 20)]._forma[0] == [0, 1, 0, 0] and "não liga nada" in t0.descricao(), "sem a máquina, a ponta fica solta e a tela avisa")
-	m.fixar(m2, Vector2i(28, 20), 0)
+	m.fixar(m2, Vector2i(28, 20), 1)
 	ok(m2.fontes == ([r2] as Array[Peca]), "devolvendo a máquina, liga de novo")
 	# posto longe: o leite só chega pelo tubo, que passa por baixo de uma esteira e de um cercado
 	await novo_mundo()
 	var coleta: Peca = m.pecas[4]
 	m.retirar(coleta)
-	m.fixar(coleta, Vector2i(-8, 6), 0)
+	m.fixar(coleta, Vector2i(-9, 6), 1)
 	m.colocar("esteira", Vector2i(-6, 6), 0)
 	m.prender_vaca(m.vacas[0], m.colocar("cercado", Vector2i(-5, 5), 0))
 	ok(m.construir_reta("tubo", Vector2i(-7, 6), Vector2i(0, 6), 0), "tubo passa sob a esteira e o cercado")
@@ -486,6 +554,7 @@ func _skills() -> void:
 	_aprender(["concentrado"])
 	perto(Partida.litros_pote(), 120, 0, "Whey concentrado: 120 L por pote")
 	# na fábrica de verdade: 120 L fazem 1 pote
+	m.colocar("posto", Vector2i(0, 6), 0).quebrada = true      # encaixado, mas sem trazer mais leite
 	var antes_de: int = m.produtos.size()
 	m.pecas[1].estoque = 120.0
 	await passos(25)
@@ -1200,10 +1269,10 @@ func _brechas() -> void:
 	var r1: Peca = m.por_peca("receptor", Vector2i(20, 20), 0)
 	var r2: Peca = m.por_peca("receptor", Vector2i(22, 20), 0)
 	for x in range(20, 58):
-		m.por_peca("tubo", Vector2i(x, 22), 0)
+		m.por_peca("tubo", Vector2i(x, 19), 0)
 	var ms: Array[Peca] = []
 	for i in 17:
-		ms.append(m.por_peca("maquina", Vector2i(24 + 2 * i, 23), 0))
+		ms.append(m.por_peca("maquina", Vector2i(24 + 2 * i, 16), 0))
 	m.recalcular()
 	var em1: int = ms.filter(func(q: Peca) -> bool: return q.fontes == ([r1] as Array[Peca])).size()
 	var em2: int = ms.filter(func(q: Peca) -> bool: return q.fontes == ([r2] as Array[Peca])).size()

@@ -113,6 +113,13 @@ const SKILLS := {
 	],
 }
 
+## O que entra por trás e o que sai pela frente de cada máquina. Só liga quando uma SAÍDA encontra a ENTRADA certa.
+const ENCAIXES := {
+	"posto": {"sai": "leite cru"},
+	"receptor": {"entra": "leite cru", "sai": "leite"},
+	"maquina": {"entra": "leite", "sai": "whey"},
+	"embaladora": {"entra": "whey"},
+}
 const POR_METRO := ["esteira", "rapida", "tubo"]
 const ESTEIRAS := {"esteira": 1.0, "rapida": 2.0}      # metros por segundo
 const COM_METROS_GRATIS := ["esteira", "tubo"]

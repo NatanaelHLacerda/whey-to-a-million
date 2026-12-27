@@ -11,6 +11,8 @@ var vacas: Array[Vaca] = []
 var produtos: Array[Produto] = []
 var chao := {}        # célula -> peça no chão
 var canos := {}       # célula -> tubo
+var _redes: Array[Dictionary] = []      # tubos encostados: o que sai e o que entra em cada conjunto
+var _rede_de := {}      # célula -> número da rede
 var caminhao: Caminhao             # o primeiro, na rua
 var caminhoes: Array[Caminhao] = []
 var jogador: Jogador
@@ -523,40 +525,106 @@ func construir_reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
 		por_peca(tipo, c, g)
 	recalcular()
 	if tipo == "tubo" and o_que_liga(canos[cels[0]]).begins_with("não"):
-		Partida.aviso.emit("Este tubo ainda não liga nada. Leva só leite e whey; pote vai pela esteira")
+		Partida.aviso.emit("O tubo ainda não liga nada: leve de uma SAÍDA até uma ENTRADA")
 	return true
 
 
 # ------------------------------------------------------------------ ligações
 
-## Refaz quem está ligado a quem. Peças encostadas se ligam sozinhas; tubos levam mais longe.
+## Refaz quem está ligado a quem. Só liga SAÍDA com ENTRADA do mesmo produto: bocal com bocal, ou pelo tubo.
 func recalcular() -> void:
 	_perto.clear()
-	var maquinas_no := {}
+	_achar_redes()
+	var recebe := {}      # máquina -> as que podem alimentá-la
 	for p in pecas:
 		p.fontes.clear()
 		p.destinos.clear()
-	for p in pecas:
+		p.falta = ""
+		if p.tipo in Dados.ENCAIXES:
+			recebe[p] = {}
+	for p: Peca in recebe:
+		for e in p.encaixes():
+			if canos.has(e.fora):
+				var r: Dictionary = _redes[_rede_de[e.fora]]
+				(r.sai if e.sai else r.entra).get_or_add(e.passa, {})[p] = true
+			elif e.sai:
+				var q: Peca = chao.get(e.fora)
+				if q and _bocal(q, e.fora, e.dentro, e.passa):
+					recebe[q][p] = true
+	for r in _redes:
+		for passa: String in r.sai:
+			for q: Peca in r.entra.get(passa, {}):
+				recebe[q].merge(r.sai[passa])
+				r.util = true
+	var maquinas_no := {}
+	var com_saida := {}
+	for p: Peca in recebe:
 		match p.tipo:
-			"posto":
-				p.destinos = _alcancar(p, "receptor")
+			"receptor":
+				for q: Peca in recebe[p]:
+					q.destinos.append(p)
 			"maquina":
 				var menos: Peca = null      # ocupa vaga em um receptor só: o que tem menos máquinas
-				for r in _alcancar(p, "receptor"):
+				for r: Peca in recebe[p]:
 					if maquinas_no.get(r, 0) < 8 and (menos == null or maquinas_no.get(r, 0) < maquinas_no.get(menos, 0)):
 						menos = r
 				if menos:
 					maquinas_no[menos] = maquinas_no.get(menos, 0) + 1
 					p.fontes.append(menos)
 			"embaladora":
-				p.fontes = _alcancar(p, "maquina")
-			"tubo":
-				_desenhar_tubo(p)
+				p.fontes.assign(recebe[p].keys())
+				com_saida.merge(recebe[p])
+	for p: Peca in recebe:
+		var l: Array[String] = []
+		match p.tipo:
+			"posto":
+				if p.destinos.is_empty():
+					l.append("a SAÍDA a um receptor")
+			"receptor":
+				if recebe[p].is_empty():
+					l.append("a ENTRADA a um posto")
+				if not maquinas_no.has(p):
+					l.append("a SAÍDA a uma máquina")
+			"maquina":
+				if p.fontes.is_empty():
+					l.append("a ENTRADA a um receptor" + ("" if recebe[p].is_empty() else " com vaga (cada um atende 8)"))
+				if not com_saida.has(p):
+					l.append("a SAÍDA a uma embaladora")
+			"embaladora":
+				if p.fontes.is_empty():
+					l.append("a ENTRADA a uma máquina")
+		if l:
+			p.falta = "ligue " + " e ".join(l)
+	for c: Vector2i in canos:
+		_desenhar_tubo(canos[c])
 	_ligar_alimentadores()
 
 
+## Tubos encostados formam uma rede só.
+func _achar_redes() -> void:
+	_redes.clear()
+	_rede_de.clear()
+	for inicio: Vector2i in canos:
+		if _rede_de.has(inicio):
+			continue
+		var fila: Array[Vector2i] = [inicio]
+		while not fila.is_empty():
+			var c: Vector2i = fila.pop_back()
+			if _rede_de.has(c):
+				continue
+			_rede_de[c] = _redes.size()
+			for d in LADOS:
+				if canos.has(c + d):
+					fila.append(c + d)
+		_redes.append({"sai": {}, "entra": {}, "util": false})
+
+
+## A peça tem um bocal na célula "dentro" virado para a célula "fora"? Com passa, só a ENTRADA desse produto.
+func _bocal(q: Peca, dentro: Vector2i, fora: Vector2i, passa := "") -> bool:
+	return q.encaixes().any(func(e: Dictionary) -> bool: return e.dentro == dentro and e.fora == fora and (passa == "" or (not e.sai and e.passa == passa)))
+
+
 const LADOS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
-const COM_TUBO := ["posto", "receptor", "maquina", "embaladora"]
 
 
 func _desenhar_tubo(p: Peca) -> void:
@@ -564,8 +632,8 @@ func _desenhar_tubo(p: Peca) -> void:
 	for d in LADOS:
 		var c := p.celula + d
 		var q: Peca = chao.get(c)
-		viz.append((3 if _enterra(c) else 1) if canos.has(c) else 2 if q and q.tipo in COM_TUBO else 0)
-	p.desenhar_tubo(viz, _enterra(p.celula), chao.has(p.celula))
+		viz.append((3 if _enterra(c) else 1) if canos.has(c) else 2 if q and q.tipo in Dados.ENCAIXES and _bocal(q, c, p.celula) else 0)
+	p.desenhar_tubo(viz, _enterra(p.celula), chao.has(p.celula), _redes[_rede_de[p.celula]].util)
 
 
 ## Onde passam caminhão e vacas, o tubo vai por baixo da terra.
@@ -573,61 +641,31 @@ func _enterra(c: Vector2i) -> bool:
 	return VIA.has_point(c) or (chao.has(c) and chao[c].tipo == "cercado")
 
 
+const QUEM_SAI := {"leite cru": "do posto", "leite": "do receptor", "whey": "da máquina"}
+const QUEM_ENTRA := {"leite cru": "o receptor", "leite": "a máquina", "whey": "a embaladora"}
+
+
 ## O que o encanamento deste tubo está ligando, para a dica na tela.
 func o_que_liga(tubo: Peca) -> String:
-	var n := {"posto": {}, "receptor": {}, "maquina": {}, "embaladora": {}}
-	var vistos := {}
-	var vazao := 0.0
-	var fila: Array[Vector2i] = [tubo.celula]
-	while not fila.is_empty():
-		var c: Vector2i = fila.pop_back()
-		if vistos.has(c):
-			continue
-		vistos[c] = true
-		for d in LADOS:
-			var q: Peca = chao.get(c + d)
-			if canos.has(c + d):
-				fila.append(c + d)
-			elif q and q.tipo in COM_TUBO:
-				n[q.tipo][q] = true
+	var r: Dictionary = _redes[_rede_de[tubo.celula]]
 	var l: Array[String] = []
-	if n.posto and n.receptor:
-		for q: Peca in n.posto:
-			vazao += q._vazao
-		l.append("leite do posto para o receptor (%s)" % ("%s L por segundo" % Peca._numero(vazao) if vazao >= 0.05 else "parado agora"))
-	if n.receptor and n.maquina:
-		l.append("leite do receptor para a máquina")
-	if n.maquina and n.embaladora:
-		l.append("whey da máquina para a embaladora")
-	return "leva " + " e ".join(l) if l else "não liga nada. Leva só leite e whey; pote vai pela esteira"
-
-
-func _alcancar(p: Peca, tipo: String) -> Array[Peca]:
-	var achadas: Array[Peca] = []
-	var vistos := {}
-	var fila: Array[Vector2i] = _em_volta(p.area())
-	while not fila.is_empty():
-		var c: Vector2i = fila.pop_back()
-		if vistos.has(c):
-			continue
-		vistos[c] = true
-		var q: Peca = chao.get(c)
-		if q and q != p and q.tipo == tipo and not q in achadas:
-			achadas.append(q)
-		if canos.has(c):
-			fila.append_array(_em_volta(Rect2i(c, Vector2i.ONE)))
-	return achadas
-
-
-static func _em_volta(r: Rect2i) -> Array[Vector2i]:
-	var l: Array[Vector2i] = []
-	for x in range(r.position.x, r.end.x):
-		l.append(Vector2i(x, r.position.y - 1))
-		l.append(Vector2i(x, r.end.y))
-	for z in range(r.position.y, r.end.y):
-		l.append(Vector2i(r.position.x - 1, z))
-		l.append(Vector2i(r.end.x, z))
-	return l
+	var solto: Array[String] = []
+	for passa: String in QUEM_SAI:
+		if r.sai.has(passa) and r.entra.has(passa):
+			var t := "%s %s para %s" % [passa.trim_suffix(" cru"), QUEM_SAI[passa], QUEM_ENTRA[passa]]
+			if passa == "leite cru":
+				var vazao := 0.0
+				for q: Peca in r.sai[passa]:
+					vazao += q._vazao
+				t += " (%s)" % ("%s L por segundo" % Peca._numero(vazao) if vazao >= 0.05 else "parado agora")
+			l.append(t)
+		elif r.sai.has(passa):
+			solto.append("falta chegar à ENTRADA d" + QUEM_ENTRA[passa])
+		elif r.entra.has(passa):
+			solto.append("falta vir da SAÍDA " + QUEM_SAI[passa])
+	if l:
+		return "leva " + " e ".join(l)
+	return "não liga nada: " + (" e ".join(solto) if solto else "encoste as pontas nos bocais das máquinas")
 
 
 # ------------------------------------------------------------------ produtos
@@ -709,7 +747,7 @@ func _quebrar(numero: int) -> void:
 
 
 func quantas(tipo: String) -> int:
-	return pecas.reduce(func(n: int, p: Peca) -> int: return n + int(p.tipo == tipo and not p.parada()), 0)
+	return pecas.reduce(func(n: int, p: Peca) -> int: return n + int(p.tipo == tipo and not p.parada() and p.falta == ""), 0)
 
 
 ## Etapa que mais limita a produção agora.

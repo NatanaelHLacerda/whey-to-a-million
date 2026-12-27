@@ -324,6 +324,8 @@ func _mostrar_molde() -> void:
 	_molde.rotation = Vector3(0, -g * PI / 2.0, 0)
 	_molde.material_override = Malhas.material(Color(0.2, 0.8, 0.5, 0.45) if ok else Color(0.9, 0.25, 0.2, 0.45), 0.0, true)
 	_seta.position = Vector3(0, alt / 2.0 + 0.1, -fundo / 2.0 + 0.2)
+	if construindo in Dados.ENCAIXES:      # no chão, em frente à saída
+		_seta.position = Vector3(0, -alt / 2.0 + 0.15, -fundo / 2.0 - 0.4)
 
 
 # ------------------------------------------------------------------ a cada passo
@@ -404,12 +406,12 @@ func dica() -> String:
 		if _arrasto != null:
 			n = mundo.reta(_arrasto, celula).size()
 		if movendo:
-			return "Solte para colocar aqui   •   [R] gira   •   botão direito cancela"
+			return "Solte para colocar aqui   •   [R] gira%s   •   botão direito cancela" % (": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else "")
 		if construindo in Dados.POR_METRO:
 			return "%s: %d m por %s   •   segure o botão esquerdo e arraste   •   direito cancela" % [Dados.PECAS[construindo].nome, n, Dados.dinheiro(Partida.preco_metros(construindo, n))]
 		if construindo == "vaga":
 			return "Caminhão extra por %s   •   encoste na rua   •   botão esquerdo coloca   •   direito cancela" % Dados.dinheiro(Partida.preco(construindo))
-		return "%s por %s   •   botão esquerdo coloca   •   [R] gira   •   direito cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo))]
+		return "%s por %s   •   botão esquerdo coloca   •   [R] gira%s   •   direito cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo)), ": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else ""]
 	if segurando:
 		if segurando is Vaca:
 			var c: Peca = mundo.cercado_em(segurando.global_position, segurando.raca)

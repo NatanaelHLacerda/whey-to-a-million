@@ -62,7 +62,7 @@ func _x_cascata(caso: String):
 	var encs := []
 	for i in 2:
 		var x := 20 + 10 * i
-		var e: Peca = m.colocar("embaladora", Vector2i(x, 20), 0); e.estoque = 1e6
+		m.colocar("maquina", Vector2i(x, 22), 0); var e: Peca = m.colocar("embaladora", Vector2i(x, 20), 0); e.estoque = 1e6
 		for z in [19, 18, 17, 16, 15]: m.colocar("esteira", Vector2i(x, z), 0)
 		encs.append(m.colocar("encaixotadora", Vector2i(x, 12), 0))
 	_caidos(int(caso))
@@ -76,7 +76,7 @@ func _x_esteiras(_a):
 	await novo_mundo()
 	for i in 16:
 		var x := -46 + 2 * i
-		var e: Peca = m.por_peca("embaladora", Vector2i(x, 39), 0); e.estoque = 1e6
+		m.por_peca("maquina", Vector2i(x, 41), 0); var e: Peca = m.por_peca("embaladora", Vector2i(x, 39), 0); e.estoque = 1e6
 		for z in range(38, -22, -1): m.por_peca("esteira", Vector2i(x, z), 0)
 	m.recalcular()
 	for i in 60 * 200:
@@ -92,14 +92,18 @@ func _x_receptores(_a):
 		await novo_mundo()
 		var rs := []; var ms := []
 		if caso == "encostadas":      # 2 receptores lado a lado, máquinas encostadas nos dois
-			rs = [m.por_peca("receptor", Vector2i(20, 20), 0), m.por_peca("receptor", Vector2i(20, 22), 0)]
-			for i in 2:      # máquina 2x3 deitada (giro 1 = 3x2) encostada nos dois receptores
-				ms.append(m.por_peca("maquina", Vector2i(22 if i == 0 else 18, 20), 0))
-			for k in 14: ms.append(m.por_peca("maquina", Vector2i(30 + 3 * k, 40), 0))
+			rs = [m.por_peca("receptor", Vector2i(20, 20), 0), m.por_peca("receptor", Vector2i(22, 20), 0)]
+			for i in 2: m.por_peca("posto", Vector2i(20 + 2 * i, 22), 0)
+			for i in 3:      # a do meio encaixa nos dois receptores
+				ms.append(m.por_peca("maquina", Vector2i(19 + 2 * i, 17), 0)); m.por_peca("embaladora", Vector2i(19 + 2 * i, 15), 0).quebrada = true
+			for k in 13: ms.append(m.por_peca("maquina", Vector2i(30 + 3 * k, 40), 0))
 		else:
 			rs = [m.por_peca("receptor", Vector2i(20, 20), 0), m.por_peca("receptor", Vector2i(40 if caso == "redes separadas" else 22, 20), 0)]
-			for x in range(20, 56): if caso == "mesma rede" or x != 39: m.por_peca("tubo", Vector2i(x, 22), 0)
-			for i in 16: ms.append(m.por_peca("maquina", Vector2i(24 + 2 * i, 23), 0))
+			for x in range(20, 56): if caso == "mesma rede" or x != 39: m.por_peca("tubo", Vector2i(x, 19), 0)
+			for i in 16:
+				ms.append(m.por_peca("maquina", Vector2i(24 + 2 * i, 16), 0))
+				m.por_peca("embaladora", Vector2i(24 + 2 * i, 14), 0).quebrada = true
+			for q in rs: m.por_peca("posto", q.celula + Vector2i(0, 2), 0)
 		m.recalcular()
 		var total := 0.0
 		for i in 1800:

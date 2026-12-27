@@ -37,7 +37,7 @@ Este é o **protótipo 0.1**: as formas são simples de propósito, para testar 
 
 - Ciclo completo: vaca, posto, receptor, máquina, embaladora, encaixotadora e caminhão
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
-- Construção livre em grade de 1 m; peças encostadas se ligam sozinhas; esteiras com física
+- Construção livre em grade de 1 m; máquinas só operam com a SAÍDA de uma na ENTRADA da outra, encostadas ou por tubo; esteiras com física
 - Saldo negativo, frete, salário, ração, cocho e quebra a cada $ 50.000
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Cronômetro, meta e tela de vitória
