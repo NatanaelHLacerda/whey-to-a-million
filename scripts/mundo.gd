@@ -702,6 +702,8 @@ func _achar_docas() -> void:
 ## Refaz quem está ligado a quem. Só liga SAÍDA com ENTRADA do mesmo produto: bocal com bocal, ou pelo tubo.
 func recalcular() -> void:
 	_achar_redes()
+	while not visitando and _ligar_uma_ponta():
+		_achar_redes()
 	_achar_docas()
 	var recebe := {}      # máquina -> as que podem alimentá-la
 	for p in pecas:
@@ -715,7 +717,6 @@ func recalcular() -> void:
 			if canos.has(e.fora):
 				var r: Dictionary = _redes[_rede_de[e.fora]]
 				(r.sai if e.sai else r.entra).get_or_add(e.passa, {})[p] = true
-				r.toca["sai" if e.sai else "entra"][e.passa] = true
 			elif e.sai:
 				var f := _encaixe(e.fora, e.dentro)
 				if f and not f.sai and f.passa == e.passa:
@@ -806,6 +807,54 @@ func _achar_redes() -> void:
 				if canos[c].ramos >> i & 1:
 					fila.append(c + LADOS[i])
 		_redes.append({"sai": {}, "entra": {}, "util": false, "toca": {"sai": {}, "entra": {}}})
+	for p in pecas:
+		if p.tipo in Dados.ENCAIXES:
+			for e in p.encaixes():
+				if canos.has(e.fora):
+					_redes[_rede_de[e.fora]].toca["sai" if e.sai else "entra"][e.passa] = true
+
+
+## Os lados em que este cano termina aberto, com a tampa laranja: o oposto da única ligação, ou os dois se não há nenhuma.
+func _abertos(c: Vector2i) -> Array[Vector2i]:
+	var ligados := LADOS.filter(func(d: Vector2i) -> bool: return (canos.has(c + d) and juntos(c, c + d)) or not _encaixe(c + d, c).is_empty())
+	var l: Array[Vector2i] = []
+	if ligados.is_empty():
+		l.assign([Vector2i.DOWN, Vector2i.UP] if canos[c].giro % 2 == 0 else [Vector2i.RIGHT, Vector2i.LEFT])
+	elif ligados.size() == 1:
+		l.append(-ligados[0])
+	return l
+
+
+## Uma ponta aberta encostada em outro cano liga nele, se faz sentido. Falso = não há mais o que ligar.
+## Canos lado a lado só se ligam se os dois terminam ali e isso leva o produto a uma ENTRADA que ainda não o recebia.
+func _ligar_uma_ponta() -> bool:
+	for c: Vector2i in canos:
+		var abertos := _abertos(c)
+		if abertos.is_empty():
+			continue
+		for d in LADOS:
+			var v := c + d
+			if canos.has(v) and not juntos(c, v) and (d in abertos or (_abertos(v) and _completa(c, v))) and sem_sentido([], c, [[c, v]]) == "":
+				juntar(c, v)
+				return true
+	return false
+
+
+func _completa(a: Vector2i, b: Vector2i) -> bool:
+	var x: Dictionary = _redes[_rede_de[a]].toca
+	var y: Dictionary = _redes[_rede_de[b]].toca
+	return QUEM_SAI.keys().any(func(t: String) -> bool:
+		return (x.sai.has(t) and y.entra.has(t) and not y.sai.has(t)) or (y.sai.has(t) and x.entra.has(t) and not x.sai.has(t)))
+
+
+## A ponta aberta encosta em um cano e não ligou: por quê.
+func por_que_nao(c: Vector2i) -> String:
+	for d in _abertos(c):
+		if canos.has(c + d) and not juntos(c, c + d):
+			var m := sem_sentido([], c, [[c, c + d]])
+			if m != "":
+				return m
+	return ""
 
 
 func juntar(a: Vector2i, b: Vector2i) -> void:

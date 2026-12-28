@@ -334,7 +334,7 @@ func _canos() -> void:
 	ok(t.cels[-1] == eq and t.cabe(), "mirando na máquina, o cano para na frente da ENTRADA")
 	ok(t.construir() and t.chegou() and q.fontes == ([r] as Array[Peca]), "e a construção termina quando encaixa")
 	# o cano de whey passa colado no de leite
-	var lado := Vector2i(sr.x + 1, eq.y + 1)
+	var lado := Vector2i(sr.x + 1, eq.y + 2)
 	ok(_reta("tubo", lado, lado + Vector2i(0, 3), 0), "um cano passa colado em outro")
 	ok(not ligado.call(lado, lado + Vector2i(-1, 0)) and m._rede_de[lado] != m._rede_de[sr], "e eles não se juntam")
 	ok(m.canos[lado]._forma[0][1] == 0 and m.canos[lado + Vector2i(-1, 0)]._forma[0][0] == 0, "nem no desenho")
@@ -386,6 +386,36 @@ func _canos() -> void:
 	m.retirar(meio)
 	m.fixar(meio, eq + Vector2i(-1, 0), 0)
 	ok(q.fontes == ([r] as Array[Peca]), "e de volta ao buraco, a máquina volta a receber leite")
+	# pontas abertas
+	var longe := Vector2i(-40, -30)
+	_reta("tubo", longe, longe + Vector2i(0, 6), 0)
+	_reta("tubo", longe + Vector2i(1, 3), longe + Vector2i(1, 3), 1)
+	ok(ligado.call(longe + Vector2i(0, 3), longe + Vector2i(1, 3)), "um metro solto, com a ponta no meio de outro cano, liga nele")
+	_reta("tubo", longe + Vector2i(5, 1), longe + Vector2i(1, 1), 0)
+	ok(ligado.call(longe + Vector2i(0, 1), longe + Vector2i(1, 1)), "e a ponta de um trecho também")
+	_reta("tubo", longe + Vector2i(-1, 0), longe + Vector2i(-1, 5), 0)
+	ok(range(0, 6).all(func(z: int) -> bool: return not ligado.call(longe + Vector2i(-1, z), longe + Vector2i(0, z))), "mas quem só passa do lado continua separado")
+	var e3: Peca = m.colocar("embaladora", Vector2i(38, 0), 0)
+	var ee3: Vector2i = e3.encaixes()[0].fora
+	_reta("tubo", ee3, ee3, 0)
+	_reta("tubo", Vector2i(ee.x, ee.y), Vector2i(ee.x, ee.y - 3), 0)
+	var y := Traco.new(m, "tubo")
+	y.mirar(Vector2i(ee.x, ee.y - 3), 0)
+	y.comecar()
+	y.mirar(Vector2i(ee3.x + 1, ee.y - 3), 0)
+	y.construir()
+	y.mirar(Vector2i(ee3.x + 1, ee3.y), 0)
+	ok(y.construir() and y.chegou() and e3.fontes == ([q] as Array[Peca]), "em esquina, o cano de whey liga na ENTRADA que ainda não o recebia")
+	avisos.clear()
+	_reta("tubo", sq + Vector2i(1, -4), sq + Vector2i(1, -8), 0)
+	var dw := sq + Vector2i(1, -8)
+	_reta("tubo", dw + Vector2i(-6, -1), dw + Vector2i(6, -1), 0)
+	ok(m._rede_de[dw] == m._rede_de[dw + Vector2i(0, -1)], "um cano que ainda não leva nada aceita qualquer produto")
+	var r5: Peca = m.colocar("receptor", Vector2i(sq.x - 4, sq.y), 0)
+	var s5: Vector2i = r5.encaixes().filter(func(b: Dictionary) -> bool: return b.sai)[0].fora
+	_reta("tubo", s5, Vector2i(s5.x, dw.y), 0)
+	var topo := Vector2i(s5.x, dw.y)
+	ok(m.canos.has(topo + Vector2i(0, -1)) and not ligado.call(topo, topo + Vector2i(0, -1)) and "Não dá para ligar" in avisos[-1] and "Não dá para ligar" in m.canos[topo].descricao(), "leite com a ponta no cano de whey não liga, e o jogo diz por quê")
 	# salvar e visitar
 	var ramos := {}
 	for c: Vector2i in m.canos:

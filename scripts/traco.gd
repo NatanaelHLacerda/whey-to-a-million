@@ -180,6 +180,8 @@ func construir() -> bool:
 	ponta = true
 	travado = false
 	eixo = -1
+	if tipo == "tubo" and mundo.por_que_nao(inicio) != "":
+		Partida.aviso.emit(mundo.por_que_nao(inicio))
 	return true
 
 

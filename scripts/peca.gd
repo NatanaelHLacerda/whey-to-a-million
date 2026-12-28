@@ -110,7 +110,8 @@ func descricao() -> String:
 		"embaladora":
 			return nome() + (": embalando 1 pote" if ciclo > 0.0 else ": esperando whey da máquina" if estoque < 0.01 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
 		"tubo":
-			return nome() + ": " + mundo.o_que_liga(self)
+			var nao: String = mundo.por_que_nao(celula)
+			return nome() + ": " + (nao if nao != "" else mundo.o_que_liga(self))
 	return nome()
 
 
