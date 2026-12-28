@@ -27,7 +27,7 @@ C=$(docker run -d -p 127.0.0.1:8099:8080 -e TABELA=nenhuma -e AWS_REGION=sa-east
 certo() {      # endereço do site: a versão é a nova e as páginas abrem?
   for i in $(seq "$2"); do
     [ "$(curl -fsS -m 25 "$1/versao.json" 2>/dev/null | python3 -Ic 'import json,sys; d=json.load(sys.stdin); print(d["versao"], d["site"])' 2>/dev/null)" = "$V $N" ] &&
-      for p in / /baixar /vip /novidades; do curl -fsS -m 25 -o /dev/null "$1$p" || return 1; done && return 0
+      for p in / /baixar /comprar /novidades; do curl -fsS -m 25 -o /dev/null "$1$p" || return 1; done && return 0
     sleep 3
   done; return 1
 }

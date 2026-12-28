@@ -25,7 +25,11 @@ var mapa_em := 0.0                       # quando o último chegou: a hora vale 
 var tirar_mapa := false                  # desligou, e o servidor ainda precisa apagar o mapa
 var respondeu: bool                      # já escolheu entre jogar com ou sem ranking
 var cara := 0                            # o personagem que os outros veem
-var aberta := false                      # a minha fazenda recebe visitas
+var porta := 0                           # quem entra na minha fazenda: 0 todos, 1 campainha, 2 senha
+var senha_porta := ""
+var senha_foi := false                   # o servidor já tem esta senha
+var soube_porta := false                 # já foi avisado de que a fazenda recebe visitas
+var batendo := ""                        # a fazenda em que estou tentando entrar
 var voz := false                         # conversa por voz nas visitas. Começa desligada até a primeira resposta
 var respondeu_voz := false
 var microfone := true
@@ -33,7 +37,6 @@ var volume_voz := 1.0
 var aparelho := ""                       # nome do microfone escolhido. Vazio = o padrão do computador
 var mudos := {}                          # jogador -> nome de quem eu silenciei
 var visita := {}                         # a fazenda que estou visitando, ou vazio na minha
-var vip_ate := 0.0                       # até quando vale o VIP, no relógio deste computador
 var voltou := false                      # acabou de voltar de uma visita
 var resultado := ""                      # o que aconteceu com o último tempo enviado
 var relogio := Time.get_unix_time_from_system      # os testes trocam
@@ -80,7 +83,10 @@ func carregar() -> void:
 	tirar_mapa = c.get_value("jogador", "tirar_mapa", false)
 	mapa_em = c.get_value("jogador", "mapa_em", 0.0)
 	cara = clampi(c.get_value("jogador", "cara", 0), 0, Dados.PERSONAGENS - 1)
-	aberta = c.get_value("jogador", "aberta", false)
+	porta = clampi(c.get_value("jogador", "porta", 0), 0, 2)
+	senha_porta = c.get_value("jogador", "senha_porta", "")
+	senha_foi = c.get_value("jogador", "senha_foi", false)
+	soube_porta = c.get_value("jogador", "soube_porta", false)
 	voz = c.get_value("jogador", "voz", false)
 	respondeu_voz = c.get_value("jogador", "respondeu_voz", false)
 	microfone = c.get_value("jogador", "microfone", true)
@@ -93,7 +99,7 @@ func carregar() -> void:
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "aberta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos"]:
 		c.set_value("jogador", k, get(k))
 	c.save(arquivo)
 	mudou.emit()
@@ -157,7 +163,9 @@ func apagar_dados() -> String:
 	mapa = false
 	tirar_mapa = false
 	mapa_em = 0.0
-	aberta = false
+	porta = 0
+	senha_porta = ""
+	senha_foi = false
 	gravar()
 	return ""
 
@@ -358,32 +366,21 @@ func fazendas(procura := "") -> Dictionary:
 	return ou_erro(r, "Sem internet: não consegui abrir a lista")
 
 
-func ver_fazenda(quem: String) -> Dictionary:
-	var d := ou_erro(await _pedir("/fazenda?jogador=" + quem), "Sem internet: não consegui entrar")
+## Pede para entrar. {"toca": true} enquanto o dono não atende a campainha.
+func ver_fazenda(quem: String, senha := "") -> Dictionary:
+	var c := {"chave": chave, "dono": quem}
+	if senha != "":
+		c.senha = senha
+	var r := await _pedir("/entrar", c)
+	if r.codigo == 404 and r.dados.get("erro", "") == "não existe":      # servidor de antes da 0.15
+		r = await _pedir("/fazenda?jogador=" + quem)
+	var d := ou_erro(r, "Sem internet: não consegui entrar")
 	if d.has("planta"):      # os números chegam como decimais
 		for k: String in ["planta", "vacas"]:
 			d[k] = d[k].map(func(n: float) -> int: return int(n))
 		for k: String in ["fat", "missao", "v"]:
 			d[k] = int(d[k])
 	return d
-
-
-## O VIP e o endereço do site. Com entrar, vem também o código que identifica o jogador no site.
-func ver_vip(entrar := false) -> Dictionary:
-	var r := await _pedir("/vip", {"chave": chave, "entrar": entrar})
-	if r.codigo == 404:
-		return {"erro": "O servidor ainda não tem o VIP. Tente mais tarde"}
-	var d := ou_erro(r, "Sem internet: não consegui ver o VIP")
-	if d.has("erro"):
-		return d
-	vip_ate = relogio.call() + d.vip - d.agora if d.vip > 0 else 0.0
-	if entrar and not (d.site.begins_with("https://") or servidor.begins_with("http://127.0.0.1")):
-		return {"erro": "O endereço do site veio errado"}
-	return d
-
-
-func vip_falta() -> float:
-	return maxf(0.0, vip_ate - relogio.call())
 
 
 func ou_erro(r: Dictionary, sem_internet: String) -> Dictionary:
@@ -394,10 +391,22 @@ func ou_erro(r: Dictionary, sem_internet: String) -> Dictionary:
 
 
 ## Guarda a minha partida e entra na fazenda de outro. Texto do erro, ou vazio se deu certo.
-func visitar(quem: String) -> String:
+func visitar(quem: String, senha := "") -> String:
 	if nome == "":
 		return "Escolha um nome primeiro"
-	var d := await ver_fazenda(quem)
+	batendo = quem
+	var d := await ver_fazenda(quem, senha)
+	var ate := Time.get_ticks_msec() + int(Dados.CAMPAINHA_S * 1000.0)
+	while d.has("toca") and batendo == quem and Time.get_ticks_msec() < ate:
+		await get_tree().create_timer(2.0).timeout
+		if batendo == quem:
+			d = await ver_fazenda(quem)
+	var desistiu := batendo != quem
+	batendo = ""
+	if desistiu:
+		return "Você parou de tocar"
+	if d.has("toca"):
+		return "Ninguém atendeu a campainha"
 	if d.has("erro"):
 		return d.erro
 	if visita.is_empty() and Partida.tempo > 0.0 and not mundo.salvar():
@@ -415,17 +424,24 @@ func voltar() -> void:
 	recarregar.call()
 
 
-## Fechar tira do servidor a cópia da fazenda e manda as visitas embora.
-func abrir_fazenda(abrir: bool) -> String:
-	if not abrir:
-		var r := await _pedir("/fazenda", {"chave": chave, "aberta": false})
-		if r.codigo != 200:
-			return r.dados.get("erro", "Sem internet: não consegui fechar")
-	elif visita.is_empty():      # numa visita, ela abre quando o dono voltar
+## Quem entra na minha fazenda: 0 qualquer um, 1 quem toca a campainha e eu aceito, 2 quem sabe a senha.
+## Texto do erro, ou vazio se deu certo.
+func definir_porta(qual: int, senha := "") -> String:
+	senha = senha.strip_edges()
+	if qual == 2 and senha.length() < 3:
+		return "A senha precisa ter de 3 a 20 letras ou números"
+	var antes := [porta, senha_porta, senha_foi]
+	porta = qual
+	if qual == 2:
+		senha_porta = senha
+		senha_foi = false
+	if visita.is_empty():      # numa visita, vale quando o dono voltar
 		var e: String = await mundo.sala.publicar_agora()
 		if e != "":
+			porta = antes[0]
+			senha_porta = antes[1]
+			senha_foi = antes[2]
 			return e
-	aberta = abrir
 	gravar()
 	return ""
 

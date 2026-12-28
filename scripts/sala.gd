@@ -12,8 +12,10 @@ var mundo: Node3D
 var gente := {}                # jogador -> Visitante
 var dentro := false            # o servidor já me pôs na sala
 var caiu := false
+var tocando: Array = []        # quem está na campainha: [{jogador, nome}]
 var endereco_voz := ""         # vazio enquanto não há com quem falar
 var _linha := Linha.new()
+var _sino := AudioStreamPlayer.new()
 var _visita: bool
 var _dono: String
 var _passos: Array = []        # [ms, lugar, giro]
@@ -41,6 +43,8 @@ func _init(m: Node3D) -> void:
 
 func _ready() -> void:
 	add_child(_linha)
+	_sino.stream = _ding_dong()
+	add_child(_sino)
 	_visita = mundo.visitando
 	_dono = Rede.visita.jogador if _visita else Rede.jogador()
 	if _visita:
@@ -48,9 +52,9 @@ func _ready() -> void:
 	_vez = randi() % 1_000_000
 
 
-## A fazenda do dono só entra no ar depois que ele aperta Continuar.
+## Quem tem nome recebe visitas. A fazenda só entra no ar depois que o dono aperta Continuar.
 func _aberta() -> bool:
-	return Rede.ligada() and Rede.nome != "" and _comecou and (_visita or Rede.aberta) and Time.get_ticks_msec() - _visto < PAUSA_MAX_MS
+	return Rede.ligada() and Rede.nome != "" and _comecou and Time.get_ticks_msec() - _visto < PAUSA_MAX_MS
 
 
 func _process(_dt: float) -> void:
@@ -93,7 +97,7 @@ func _publicar() -> void:
 	var t := Time.get_ticks_msec()
 	_publica = t + int((Dados.PUBLICAR_VISITA_S if gente else Dados.PUBLICAR_S) * 1000.0)
 	var d := _retrato()
-	var marca := hash([d, Partida.patente(), t / 900_000])      # sem mudança, só a cada 15 minutos
+	var marca := hash([d, Rede.porta, Partida.patente(), t / 900_000])      # sem mudança, só a cada 15 minutos
 	if marca == _marca or d.planta.is_empty():
 		return
 	_publicando = true
@@ -105,17 +109,32 @@ func _publicar() -> void:
 
 
 func _enviar(d: Dictionary) -> String:
-	var r := await Rede._pedir("/fazenda", d.merged({"chave": Rede.chave, "aberta": true, "fat": roundi(Partida.faturamento)}))
+	var c := d.merged({"chave": Rede.chave, "aberta": true, "fat": roundi(Partida.faturamento), "porta": Rede.porta})
+	if Rede.porta == 2 and not Rede.senha_foi:
+		c.senha = Rede.senha_porta
+	var r := await Rede._pedir("/fazenda", c)
 	if r.codigo == 200:
 		_v = int(r.dados.v)
+		if c.has("senha") and c.senha == Rede.senha_porta:
+			Rede.senha_foi = true
+			Rede.gravar()
 		return ""
+	if r.codigo == 409 and not c.has("senha"):      # o servidor perdeu a senha: vai de novo na próxima
+		Rede.senha_foi = false
 	return Rede.ou_erro(r, "Sem internet: não consegui abrir a fazenda").erro
 
 
-## Para o botão Abrir: diz na hora se deu certo.
+## Quando o dono muda a porta: diz na hora se deu certo.
 func publicar_agora() -> String:
+	while _publicando:      # senão a notícia antiga poderia chegar depois e abrir a porta
+		await get_tree().process_frame
 	var d := _retrato()
-	return "A fazenda está vazia. Construa algo primeiro" if d.planta.is_empty() else await _enviar(d)
+	if d.planta.is_empty():      # vai junto com a primeira peça
+		return ""
+	_publicando = true
+	var e := await _enviar(d)
+	_publicando = false
+	return e
 
 
 # ------------------------------------------------------------------ ao vivo
@@ -126,7 +145,7 @@ func _trocar() -> void:
 	var passos := []
 	for p: Array in _passos:
 		passos.append_array([t - p[0], roundi(p[1].x * 100.0), roundi(p[1].y * 100.0), roundi(p[1].z * 100.0), posmod(roundi(rad_to_deg(p[2])), 360)])
-	var r := await _linha.pedir("/sala", {"chave": Rede.chave, "dono": _dono, "passos": passos, "cara": Rede.cara, "fala": _fala, "vez": _vez, "v": 0 if _visita else _v})
+	var r := await _linha.pedir("/sala", {"chave": Rede.chave, "dono": _dono, "passos": passos, "cara": Rede.cara, "fala": _fala, "vez": _vez, "v": 0 if _visita else _v, "porta": 0 if _visita else Rede.porta})
 	_ocupada = false
 	var fim := Time.get_ticks_msec()
 	if not _aberta():
@@ -143,6 +162,12 @@ func _trocar() -> void:
 		_ouviu = fim
 		_proxima = maxi(t + int(float(r.dados.espera) * 1000.0), fim + 50)
 		_receber(r.dados.gente, fim + _desvio)
+		if not _visita:
+			_campainha(r.dados.get("toca", []))
+			if not Rede.soube_porta:
+				Rede.soube_porta = true
+				Rede.gravar()
+				mundo.hud.avisar("A sua fazenda está aberta para visitas. Para pôr campainha ou senha: tecla V")
 		if _visita and int(r.dados.v) > _v:
 			_atualizar()
 	elif r.codigo in [403, 404, 409] and _visita:
@@ -160,7 +185,7 @@ func _receber(lista: Array, agora: float) -> void:
 	for p: Dictionary in lista:
 		var v: Visitante = gente.get(p.jogador)
 		if not v:
-			v = Visitante.criar(mundo, p.nome, int(p.cara), p.jogador == _dono, p.get("vip", false))
+			v = Visitante.criar(mundo, p.nome, int(p.cara), p.jogador == _dono)
 			v.vez = int(p.vez)
 			gente[p.jogador] = v
 			if p.jogador != _dono:
@@ -193,6 +218,45 @@ func _atualizar() -> void:
 		mundo.aplicar_fazenda(d)
 
 
+func _campainha(lista: Array) -> void:
+	var antes := tocando.map(func(p: Dictionary) -> String: return p.jogador)
+	tocando = lista
+	if lista.any(func(p: Dictionary) -> bool: return p.jogador not in antes):
+		_sino.play()
+
+
+## A resposta do dono para quem tocou primeiro.
+func atender(deixa: bool) -> void:
+	if tocando.is_empty():
+		return
+	var p: Dictionary = tocando.pop_front()
+	var r := await Rede._pedir("/atender", {"chave": Rede.chave, "jogador": p.jogador, "deixa": deixa})
+	if r.codigo != 200:
+		mundo.hud.avisar(r.dados.get("erro", "Sem internet: não consegui abrir a porta"))
+	elif deixa:
+		mundo.hud.avisar("Você abriu a porta para " + p.nome)
+
+
+## Ding-dong, feito aqui mesmo: duas notas que somem devagar.
+static func _ding_dong() -> AudioStreamWAV:
+	var taxa := 22050
+	var b := PackedByteArray()
+	b.resize(int(taxa * 1.5) * 2)
+	for i in b.size() / 2:
+		var t := i / float(taxa)
+		var s := 0.0
+		for n: Array in [[0.0, 659.3], [0.42, 523.3]]:
+			if t >= n[0]:
+				var h: float = t - n[0]
+				s += exp(-h * 4.0) * minf(1.0, h * 200.0) * (sin(TAU * n[1] * h) + 0.35 * sin(TAU * n[1] * 2.76 * h))
+		b.encode_s16(i * 2, int(clampf(s * 0.3, -1.0, 1.0) * 32767))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = taxa
+	w.data = b
+	return w
+
+
 func dono() -> String:
 	return _dono
 
@@ -220,6 +284,7 @@ func sair() -> void:
 	if dentro:
 		Rede._pedir("/sala", {"chave": Rede.chave, "dono": _dono, "sair": true})
 	dentro = false
+	tocando = []
 	_esvaziar()
 
 

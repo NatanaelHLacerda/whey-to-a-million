@@ -14,17 +14,16 @@ O que fica na tabela (pk / sk):
   JOG#<jogador> / FAZ e PLA      a fazenda aberta para visitas: o cartão da lista e a planta
   FAZENDAS      / <hora...>      as fazendas abertas, das mais recentes para as mais antigas
   SALA#<dono>   / <jogador>      quem está na fazenda agora e por onde anda. Vale por segundos
+  PORTA#<dono>  / <jogador>      quem tocou a campainha ou já pode entrar numa fazenda trancada. Vale por minutos
   GENTE         / <dono>         quantas pessoas há em cada fazenda agora
   VOZ#<dono>    / <jogador>      a ligação de voz de quem está na fazenda e quem ele silenciou
   VOZ           / <dia>          quantas mensagens de voz passaram no dia. A voz em si nunca é guardada
-  ENTRA#<código>/ A              código de uso único para entrar no site, embaralhado. Vale 15 minutos
   SITE          / A              o endereço do site
   JOG#<jogador> / MAPA           o número do mapa deste jogador. Serve para atualizar e para apagar
   MAPAS#<faixa> / <número>       a ficha da fazenda, sem nome, que o mentor compara (ficha 08)
   MAPA#<número> / A              a planta inteira, também sem nome
 
-O VIP é o campo `vip` em JOG#<jogador> / A: a hora em que ele acaba. Quem escreve é o site (pasta site), que
-também guarda aqui SESSAO#, PEDIDO# e JOG#<jogador> / PED#.
+O site (pasta site) guarda na mesma tabela SESSAO#, PEDIDO#, CHAVE#, VALE# e LIMITE#: veja site/loja.py.
 """
 import base64
 import hashlib
@@ -63,6 +62,9 @@ ADIANTE_MS = 30_000
 DIA = 86400
 
 NA_SALA_MS = 15_000          # sem notícia por este tempo, a pessoa já saiu
+DEIXA_MS = 120_000           # quem foi aceito numa fazenda trancada tem este tempo para entrar
+TOCA_MS = 8_000              # a campainha toca enquanto a visita espera; parou de pedir, parou de tocar
+RECUSA_MS = 60_000           # quem não foi aceito só toca de novo depois disto
 CONTAR_MS = 20_000           # de quanto em quanto tempo a sala confere a porta e conta as pessoas
 LOTACAO = 12                 # pessoas em uma fazenda, com o dono
 VOZ_CM = 1200                # a voz vai a quem está a até 12 m. O jogo corta em 10: a folga é para quem está andando
@@ -400,7 +402,7 @@ def vacas_certas(d, planta):
 
 
 def fazenda(d):
-    """O dono abre a fazenda, atualiza o que os outros veem ou fecha."""
+    """O dono abre a fazenda, atualiza o que os outros veem ou fecha. porta: 0 aberta, 1 campainha, 2 senha."""
     jog, ms = quem(d), int(agora() * 1000)
     if d.get("aberta") is not True:
         return fechar(jog)
@@ -410,10 +412,19 @@ def fazenda(d):
     planta, sk = d.get("planta"), d.get("skills")
     if not planta_certa(planta) or not skills_certas(sk):
         raise Erro(400, "campo inválido: planta ou skills")
+    porta, trava = inteiro({"porta": 0, **d}, "porta", 0, 2), (velha or {}).get("trava", "")
+    if porta == 2 and "senha" in d:      # só vem quando muda
+        senha = d["senha"].strip() if isinstance(d["senha"], str) else ""
+        if not 3 <= len(senha) <= 20:
+            raise Erro(400, "A senha precisa ter de 3 a 20 letras ou números")
+        sal = os.urandom(16)
+        trava = sal.hex() + embaralhar(senha, sal).hex()
+    if porta == 2 and not trava:
+        raise Erro(409, "Escolha uma senha")
     tudo = {"planta": planta, "vacas": vacas_certas(d, planta), "skills": sk}
     expira = int(agora()) + 180 * DIA
     ordem = velha["ordem"] if velha and ms - int(velha["ordem"][:13]) < 600_000 else f"{ms:013d}#{jog}"
-    cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira, "vip": int(eu.get("vip", 0))}
+    cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira, "porta": porta, **({"trava": trava} if porta == 2 else {})}
     tabela.put_item(Item={"pk": "JOG#" + jog, "sk": "PLA", "expira": expira, "tudo": zlib.compress(json.dumps(tudo, separators=(",", ":")).encode(), 9)})
     acoes = [("Put", {"Item": cartao, "ConditionExpression": Attr("ordem").eq(velha["ordem"]) if velha else Attr("pk").not_exists()})]
     if not velha or ordem != velha["ordem"]:
@@ -433,7 +444,7 @@ def fechar(jog):
         if velha:
             lote.delete_item(Key={"pk": "FAZENDAS", "sk": velha["ordem"]})
         lote.delete_item(Key={"pk": "GENTE", "sk": jog})
-        for i in tudo_de("SALA#" + jog):
+        for i in tudo_de("SALA#" + jog) + tudo_de("PORTA#" + jog):
             lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
     return {"fechada": True}
 
@@ -456,15 +467,85 @@ def fazendas(q):
 
 
 def cartao(i, g=None):
-    return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"]), "vip": i.get("vip", 0) > agora()}
+    return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"]), "porta": int(i.get("porta", 0))}
 
 
 def ver_fazenda(q):
-    jog = texto(q, "jogador", JOGADOR)
-    i, p = pegar("JOG#" + jog, "FAZ"), pegar("JOG#" + jog, "PLA")
-    if not i or not p:
+    """Para jogos de antes da 0.15, que não conhecem a porta."""
+    i = pegar("JOG#" + texto(q, "jogador", JOGADOR), "FAZ")
+    if i and i.get("porta"):
+        raise Erro(403, "Esta fazenda está trancada. Atualize o jogo para tocar a campainha ou usar a senha")
+    return _a_fazenda(i)
+
+
+def _a_fazenda(i):
+    p = pegar(i["pk"], "PLA") if i else None
+    if not p:
         raise Erro(404, "Esta fazenda está fechada")
     return {**cartao(i), **json.loads(zlib.decompress(p["tudo"].value))}
+
+
+# ---- a porta
+
+def _presente(dono, jog, ms):
+    i = pegar("SALA#" + dono, jog)
+    return bool(i and int(i["t"]) > ms - NA_SALA_MS)
+
+
+def liberado(faz, dono, jog, ms):
+    """A porta está aberta, é o dono, já está lá dentro ou acabou de ser aceito."""
+    if jog == dono or not faz.get("porta"):
+        return True
+    i = pegar("PORTA#" + dono, jog)
+    return bool(i and i["estado"] == "sim" and int(i["t"]) > ms - DEIXA_MS) or _presente(dono, jog, ms)
+
+
+def deixar(dono, jog, ms):
+    tabela.put_item(Item={"pk": "PORTA#" + dono, "sk": jog, "estado": "sim", "t": ms, "expira": ms // 1000 + 3600})
+
+
+def bater(d, ip):
+    """Entrar numa fazenda: devolve a fazenda, ou {"toca": True} enquanto o dono não atende. Com senha, confere."""
+    jog, dono, ms = quem(d), texto(d, "dono", JOGADOR), int(agora() * 1000)
+    eu, faz = pegar("JOG#" + jog), pegar("JOG#" + dono, "FAZ")
+    if not faz:
+        raise Erro(404, "Esta fazenda está fechada")
+    if not eu:
+        raise Erro(409, "Escolha um nome primeiro")
+    if liberado(faz, dono, jog, ms):
+        return _a_fazenda(faz)
+    if int(faz["porta"]) == 2:
+        if "senha" not in d:
+            raise Erro(403, "Esta fazenda pede uma senha")
+        senha, trava = d["senha"].strip()[:40] if isinstance(d["senha"], str) else "", faz["trava"]
+        tentar(ip + dono, lambda: hmac.compare_digest(embaralhar(senha, bytes.fromhex(trava[:32])).hex(), trava[32:]), "Senha errada")
+        deixar(dono, jog, ms)
+        return _a_fazenda(faz)
+    i = pegar("PORTA#" + dono, jog)
+    if i and i["estado"] == "nao" and int(i["t"]) > ms - RECUSA_MS:
+        raise Erro(403, f"{faz['nome']} não abriu a porta")
+    if not _presente(dono, dono, ms):
+        raise Erro(409, f"{faz['nome']} não está na fazenda agora, e a campainha só funciona com o dono lá")
+    try:      # sem passar por cima de uma resposta que acabou de chegar
+        tabela.put_item(Item={"pk": "PORTA#" + dono, "sk": jog, "estado": "toca", "nome": eu["nome"], "t": ms, "expira": ms // 1000 + 3600},
+                        ConditionExpression=Attr("pk").not_exists() | Attr("estado").eq("toca") | Attr("t").lt(ms - RECUSA_MS))
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+    return {"toca": True}
+
+
+def atender_porta(d):
+    """O dono abre ou recusa quem tocou."""
+    dono, jog, ms = quem(d), texto(d, "jogador", JOGADOR), int(agora() * 1000)
+    try:
+        tabela.update_item(Key={"pk": "PORTA#" + dono, "sk": jog}, UpdateExpression="SET estado = :e, t = :t", ConditionExpression=Attr("estado").eq("toca"),
+                           ExpressionAttributeValues={":e": "sim" if d.get("deixa") is True else "nao", ":t": ms})
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        raise Erro(404, "Quem tocou já foi embora")
+    return {"feito": True}
 
 
 def sala(d):
@@ -478,25 +559,33 @@ def sala(d):
             tabela.delete_item(Key={"pk": pk + dono, "sk": jog})
         contar(dono, outros, ms)
         return {"saiu": True}
-    nome, fim_vip = (eu["nome"], int(eu.get("vip", 0))) if eu else ("", 0)
+    nome = eu["nome"] if eu else ""
     if not eu or int(eu["t"]) // CONTAR_MS != ms // CONTAR_MS:
         conta = pegar("JOG#" + jog)
         if not conta:
             raise Erro(409, "Escolha um nome primeiro")
-        if not pegar("JOG#" + dono, "FAZ"):
+        faz = pegar("JOG#" + dono, "FAZ")
+        if not faz:
             raise Erro(404, "Esta fazenda está fechada")
+        if not eu and not liberado(faz, dono, jog, ms):
+            raise Erro(403, "Esta fazenda está trancada")
         if not eu and jog != dono and len(outros) >= LOTACAO:
             raise Erro(409, "Esta fazenda está cheia")
-        nome, fim_vip = conta["nome"], int(conta.get("vip", 0))
+        nome = conta["nome"]
+        if faz.get("porta") and jog != dono:      # se a internet dela piscar, ela volta sem tocar de novo
+            deixar(dono, jog, ms)
         contar(dono, outros + [{"sk": jog}], ms)
         for i in todos:
             if int(i["t"]) < ms - 4 * NA_SALA_MS and i["sk"] != jog:
                 tabela.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
     passos = lista_de_numeros(d, "passos", 5, 100, 100_000)      # há quantos ms, x, y, z em cm, giro em graus
-    tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "vip": fim_vip, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
+    tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
                           "cara": inteiro(d, "cara", 0, PERSONAGENS - 1), "fala": inteiro(d, "fala", 0, FALAS), "vez": inteiro(d, "vez", 0, 10 ** 9), "v": inteiro(d, "v", 0, 10 ** 15)})
-    return {"agora": ms, "espera": 1 if outros else 6, "voz": os.environ.get("VOZ", "") if outros and voz_cabe(0) else "", "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
-            "gente": [{"jogador": i["sk"], "nome": i["nome"], "vip": i.get("vip", 0) > agora(), "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
+    toca = []
+    if jog == dono and d.get("porta") == 1:
+        toca = [{"jogador": i["sk"], "nome": i["nome"]} for i in tudo_de("PORTA#" + dono, ConsistentRead=True) if i["estado"] == "toca" and int(i["t"]) > ms - TOCA_MS][:5]
+    return {"agora": ms, "espera": 1 if outros or toca else 6, "toca": toca, "voz": os.environ.get("VOZ", "") if outros and voz_cabe(0) else "", "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
+            "gente": [{"jogador": i["sk"], "nome": i["nome"], "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
 
 
 def contar(dono, pessoas, ms):
@@ -607,9 +696,8 @@ def dar_nome(d):
 def trocar_nome(jog, nome, m, bloquear=False):
     eu = pegar("JOG#" + jog)
     antigo = eu["miolo"] if eu else None
-    pago = {"vip": eu["vip"]} if eu and "vip" in eu else {}      # o VIP passa para o nome novo
-    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "A", "nome": nome, "miolo": m, **pago},
-                      "ConditionExpression": Attr("miolo").eq(antigo) & (Attr("vip").eq(eu["vip"]) if pago else Attr("vip").not_exists()) if eu else Attr("pk").not_exists()})]
+    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "A", "nome": nome, "miolo": m},
+                      "ConditionExpression": Attr("miolo").eq(antigo) if eu else Attr("pk").not_exists()})]
     if m != antigo:
         acoes.append(("Put", {"Item": {"pk": "NOME#" + m, "sk": "A", "dono": jog}, "ConditionExpression": Attr("pk").not_exists()}))
         if eu and bloquear:
@@ -730,29 +818,8 @@ def quantos_mapas():
     return sum(tabela.query(KeyConditionExpression=Key("pk").eq(f"MAPAS#{n}"), Select="COUNT")["Count"] for n in range(18))
 
 
-# ------------------------------------------------------------------ VIP e site
-
-LETRAS = "23456789ABCDEFGHJKMNPQRSTVWXYZ"      # sem as que se confundem
-
-
 def site(_q=None):
     return {"site": (pegar("SITE", certo=False) or {}).get("url", "")}
-
-
-def vip(d):
-    """Até quando vale o VIP. Com entrar, cria também o código que leva o jogador ao site já identificado."""
-    jog = quem(d)
-    eu = pegar("JOG#" + jog)
-    r = {"vip": int(eu.get("vip", 0)) if eu else 0, "agora": int(agora()), **site()}
-    if not d.get("entrar"):
-        return r
-    if not eu:
-        raise Erro(409, "Escolha um nome primeiro")
-    if not r["site"]:
-        raise Erro(409, "O site do jogo ainda não está no ar")
-    codigo = "".join(secrets.choice(LETRAS) for _ in range(8))
-    tabela.put_item(Item={"pk": "ENTRA#" + hashlib.sha256(codigo.encode()).hexdigest(), "sk": "A", "jog": jog, "expira": int(agora()) + 900})
-    return {**r, "codigo": codigo}
 
 
 # ------------------------------------------------------------------ página do dono do jogo
@@ -784,15 +851,19 @@ def confere(d, campo):
 
 
 def entrar(d, ip, campo):
+    tentar(ip, lambda: confere(d, campo), "Senha errada" if campo == "senha" else "Este endereço não vale. Copie de novo o Metricas que aparece na AWS")
+
+
+def tentar(ip, confere, erro):
     """Depois de 10 erros, o endereço espera 10 minutos."""
     chave = {"pk": "IP#" + hashlib.sha256(ip.encode()).hexdigest()[:24], "sk": "A"}
     i = pegar(chave["pk"])
     vivo = i and int(i["expira"]) > agora()
     if vivo and int(i["erros"]) >= 10:
         raise Erro(429, "Muitas tentativas. Espere 10 minutos")
-    if not confere(d, campo):
+    if not confere():
         tabela.put_item(Item={**chave, "erros": int(i["erros"]) + 1 if vivo else 1, "expira": int(agora()) + 600})
-        raise Erro(403, "Senha errada" if campo == "senha" else "Este endereço não vale. Copie de novo o Metricas que aparece na AWS")
+        raise Erro(403, erro)
 
 
 def painel_dados(d):
@@ -849,7 +920,9 @@ def atender(metodo, caminho, q, corpo, ip):
         if caminho == "/site":
             return site()
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/mapa": mapa, "/parecidas": parecidas, "/vip": vip, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    if caminho == "/entrar":
+        acao = lambda d: bater(d, ip)
     if metodo != "POST" or not acao:
         raise Erro(404, "não existe")
     if len(corpo) > 700_000:

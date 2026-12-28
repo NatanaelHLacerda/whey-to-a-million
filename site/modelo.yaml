@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: 'Whey to a Million: site, downloads e loja do VIP. Usa a tabela da pilha whey-ranking.'
+Description: 'Whey to a Million: site, loja e downloads. Usa a tabela da pilha whey-ranking.'
 Parameters:
   Imagem:
     Type: String
@@ -8,7 +8,7 @@ Parameters:
   Tabela: {Type: String, Description: Tabela do servidor do jogo.}
   Jogo: {Type: String, AllowedPattern: 'https://.+', Description: Endereco do servidor do jogo.}
   Codigo: {Type: String, Default: NatanaelHLacerda/whey-to-a-million, AllowedPattern: '[\w.-]+/[\w.-]+', Description: Repositorio publico no GitHub.}
-  Preco: {Type: Number, Default: 29.90, MinValue: 5, Description: Preco do VIP em reais.}
+  PrecoJogo: {Type: Number, Default: 19.90, MinValue: 5, Description: Preco do jogo em reais.}
   Vendedor: {Type: String, Default: '', Description: 'Nome e CPF ou CNPJ de quem vende. A lei pede que apareca no site.'}
   Contato: {Type: String, Default: '', AllowedPattern: '|[^@\s]+@[^@\s]+\.[^@\s]+', Description: E-mail de atendimento que aparece no site.}
   BaixarPorDia: {Type: Number, Default: 1000, MinValue: 0, Description: Limite de downloads grandes por dia. Protege a sua conta.}
@@ -191,9 +191,9 @@ Resources:
               - {Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt Registros.Arn}
               - {Effect: Allow, Action: 's3:GetObject', Resource: [!Sub '${Balde.Arn}/versoes/*', !Sub '${Balde.Arn}/motor/*']}
               - Effect: Allow
-                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchGetItem', 'dynamodb:ConditionCheckItem']
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:BatchGetItem']
                 Resource: !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Tabela}'
-                Condition: {'ForAllValues:StringLike': {'dynamodb:LeadingKeys': ['ENTRA#*', 'SESSAO#*', 'PEDIDO#*', 'JOG#*', SITE]}}
+                Condition: {'ForAllValues:StringLike': {'dynamodb:LeadingKeys': ['SESSAO#*', 'PEDIDO#*', 'CHAVE#*', 'VALE#*', 'LIMITE#*', SITE]}}
               - {Effect: Allow, Action: 'ssm:GetParameters', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/*'}
               - Effect: Allow
                 Action: 'kms:Decrypt'
@@ -216,7 +216,7 @@ Resources:
           JOGO: !Ref Jogo
           BALDE: !Ref Balde
           COFRE: !Sub '/${AWS::StackName}'
-          PRECO: !Ref Preco
+          PRECO_JOGO: !Ref PrecoJogo
           VENDEDOR: !Ref Vendedor
           CONTATO: !Ref Contato
           BAIXAR_POR_DIA: !Ref BaixarPorDia

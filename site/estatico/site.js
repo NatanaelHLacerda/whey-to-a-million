@@ -18,21 +18,12 @@
     var ul = document.createElement("ul");
     lista.forEach(function (x) {
       var li = document.createElement("li"), b = document.createElement("b"), s = document.createElement("span");
-      if (x.vip) li.className = "ouro";
       b.textContent = "Fazenda de " + x.nome;
       s.textContent = "Faturou $ " + x.fat.toLocaleString("pt-BR") + (x.gente ? ". " + x.gente + (x.gente > 1 ? " pessoas lá agora" : " pessoa lá agora") : "");
       li.append(b, s); ul.append(li);
     });
     f.append(ul);
   }).catch(function () { f.textContent = "Não consegui ver as fazendas agora."; });
-
-  // quem veio pelo jogo traz o código depois do #, que não vai para o servidor nem fica no histórico
-  var c = $("#codigo");
-  if (/^#[A-Z0-9]{8}$/.test(location.hash)) {
-    var veio = location.hash.slice(1);
-    history.replaceState(null, "", location.pathname);
-    if (c) { c.value = veio; c.form.submit(); }
-  }
 
   var cpf = $("#cpf");
   if (cpf) cpf.addEventListener("input", function () {
@@ -46,18 +37,19 @@
   });
   addEventListener("pageshow", function () { document.querySelectorAll("form button").forEach(function (b) { b.disabled = false; b.removeAttribute("aria-busy"); }); });
 
-  var copiar = $("#copiar");
-  if (copiar) copiar.addEventListener("click", function () {
-    var t = $("#copia"); t.select();
-    var fim = function () { copiar.textContent = "Código copiado"; setTimeout(function () { copiar.textContent = "Copiar código"; }, 2500); };
-    if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(fim); else { document.execCommand("copy"); fim(); }
+  document.querySelectorAll("[data-copia]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var t = document.getElementById(b.dataset.copia); t.select();
+      var fim = function () { b.textContent = "Copiado"; setTimeout(function () { b.textContent = "Copiar"; }, 2500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(fim); else { document.execCommand("copy"); fim(); }
+    });
   });
 
   // espera o Pix cair
   var espera = $("#espera"), vezes = 0;
   function ver() {
     fetch("/api/pedido").then(function (r) { return r.json(); }).then(function (d) {
-      if (d.estado !== "aberto") { location.href = "/vip"; return; }
+      if (d.estado !== "aberto") { location.href = "/baixar"; return; }
       depois();
     }).catch(depois);
   }

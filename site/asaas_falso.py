@@ -47,6 +47,9 @@ def atender(metodo, rota, corpo, chave):
     acao = (metodo, m[2])
     if acao == ("GET", None):
         return 200, c
+    if acao == ("DELETE", None):
+        c["deleted"] = True
+        return 200, {"deleted": True, "id": c["id"]}
     if acao == ("GET", "/pixQrCode"):
         copia = "00020101021226" + c["id"] * 6
         return 200, {"encodedImage": imagem(copia), "payload": copia, "expirationDate": "2027-12-28 23:59:59"}
@@ -71,7 +74,7 @@ class Porta(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    do_GET = do_POST = do_PUT = fazer
+    do_GET = do_POST = do_PUT = do_DELETE = fazer
 
     def log_message(self, *a):
         pass

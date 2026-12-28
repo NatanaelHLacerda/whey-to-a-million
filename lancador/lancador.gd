@@ -1,6 +1,7 @@
 extends Control
 ## O lançador: procura a versão nova no site, baixa, confere e abre o jogo.
 ## O servidor do jogo diz onde fica o site; assim o site pode mudar de endereço sem trocar o lançador.
+## Baixar e atualizar pedem a chave de quem comprou o jogo ou usou um vale-presente. Jogar o que já está instalado, não.
 ## Para testar neste computador: -- --site=http://127.0.0.1:8080 [--jogar]
 
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
@@ -10,12 +11,14 @@ const BRINCO := Color("ffc93c")
 const CINZA := Color("66544c")
 const FICHA := "user://instalado.json"
 const PARTE := "user://baixando.parte"
+const SEM_CHAVE := "chave"
 const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
 
-var tem := {}              # o que está instalado: versao, motor, jogo (as somas) e o último site
+var tem := {}              # o que está instalado: versao, motor, jogo (as somas), o último site e a chave de quem comprou
 var novo := {}             # o que o site oferece
 var sistema := "windows" if OS.get_name() == "Windows" else "linux"
 var ocupado := false
+var _recusa := ""           # o que o site disse da última chave
 var _args := OS.get_cmdline_user_args()
 var _cartaz: Font = load("res://bowlby-one-latin-400-normal.woff2")
 var _texto: Font = load("res://instrument-sans-latin-400-normal.woff2")
@@ -29,6 +32,8 @@ var _titulo: Label
 var _lista: Label
 var _site: Button
 var _atalho: Button
+var _campo: LineEdit
+var _usar: Button
 
 
 func _ready() -> void:
@@ -36,7 +41,7 @@ func _ready() -> void:
 	_montar()
 	tem = _ler(FICHA)
 	if not _instalado():
-		tem = {"site": tem.get("site", "")}
+		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", "")}
 	await get_tree().process_frame
 	procurar()
 
@@ -52,13 +57,18 @@ func procurar() -> void:
 	var erro := await _atualizar()
 	ocupado = false
 	_barra.visible = false
+	_pedir_chave(erro == SEM_CHAVE)
 	_versao.text = ("beta " + str(tem.versao)) if _instalado() else "beta"
 	if erro == "":
 		_diz("Tudo pronto. Você está na versão mais nova.")
 		_botao("Jogar")
 	elif _instalado():
-		_diz(erro + " Dá para jogar a versão que você já tem.")
+		_diz("Há uma versão nova. Cole a sua chave para atualizar, ou jogue a que você já tem." if erro == SEM_CHAVE else erro + " Dá para jogar a versão que você já tem.")
 		_botao("Jogar")
+	elif erro == SEM_CHAVE:
+		_diz(_recusa if _recusa != "" else "Cole a chave que apareceu no site quando você comprou o jogo ou usou o vale-presente.")
+		_botao("Jogar", false)
+		_campo.grab_focus()
 	else:
 		_diz(erro)
 		_botao("Tentar de novo")
@@ -85,13 +95,16 @@ func _atualizar() -> String:
 		falta.append(["motor", motor])
 	if tem.get("jogo") != jogo.sha256:
 		falta.append(["jogo", jogo])
+	if falta and str(tem.get("chave", "")) == "":
+		return SEM_CHAVE
 	var total := 0.0
 	for f: Array in falta:
 		total += float(f[1].get("baixar", f[1].tamanho))
 	var feito := 0.0
 	for f: Array in falta:
 		var x: Dictionary = f[1]
-		var erro := await _baixar(site + "/arquivo/" + str(x.arquivo), x, feito, total)
+		var r := await _pedir_arquivo(site, str(x.arquivo))
+		var erro: String = r.erro if r.erro != "" else await _baixar(r.url, x, feito, total)
 		if erro == "":
 			erro = _guardar(x, _exe() if f[0] == "motor" else _pck())
 		DirAccess.remove_absolute(PARTE)
@@ -103,6 +116,28 @@ func _atualizar() -> String:
 	tem.versao = str(novo.versao)
 	_gravar()
 	return ""
+
+
+## O site só dá o endereço do arquivo a quem tem uma chave que vale agora.
+func _pedir_arquivo(site: String, arquivo: String) -> Dictionary:
+	var h := HTTPRequest.new()
+	h.timeout = 20
+	h.body_size_limit = 1 << 20
+	add_child(h)
+	var r := [HTTPRequest.RESULT_CANT_CONNECT, 0, [], PackedByteArray()]
+	if h.request(site + "/api/baixar", ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify({"chave": tem.chave, "arquivo": arquivo})) == OK:
+		r = await h.request_completed
+	h.queue_free()
+	var j := JSON.new()
+	var d: Dictionary = j.data if r[0] == HTTPRequest.RESULT_SUCCESS and j.parse((r[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary else {}
+	if r[1] == 200 and str(d.get("url", "")).begins_with("http"):
+		return {"erro": "", "url": str(d.url)}
+	if d.get("chave", true) == false:      # apagada só quando o site diz que ela não vale
+		tem.chave = ""
+		_gravar()
+		_recusa = str(d.get("erro", ""))
+		return {"erro": SEM_CHAVE}
+	return {"erro": str(d.get("erro", "O site não respondeu agora."))}
 
 
 func _achar_site() -> String:
@@ -214,7 +249,7 @@ func _apertou() -> void:
 	if OS.create_process(ProjectSettings.globalize_path(_exe()), []) > 0:
 		get_tree().quit()
 	else:
-		tem = {"site": tem.get("site", "")}      # some a ficha para baixar tudo de novo
+		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", "")}      # some a ficha para baixar tudo de novo
 		_gravar()
 		_diz("O jogo não abriu. Clique para instalar de novo.")
 		_botao("Instalar de novo")
@@ -279,6 +314,25 @@ func _montar() -> void:
 	_barra.add_theme_stylebox_override("background", _caixa(Color("dff0d3"), 8))
 	_barra.add_theme_stylebox_override("fill", _caixa(Color("2f86c9"), 8))
 	_por(_barra, 44, 442, 470, 16)
+	_campo = LineEdit.new()
+	_campo.placeholder_text = "ABCD-2345-EFGH-6789"
+	_campo.max_length = 40
+	_campo.add_theme_font_override("font", _forte)
+	_campo.add_theme_font_size_override("font_size", 18)
+	for e: String in ["font_color", "caret_color"]:
+		_campo.add_theme_color_override(e, COURO)
+	_campo.add_theme_color_override("font_placeholder_color", Color(CINZA, 0.7))
+	for e: String in ["normal", "focus"]:
+		var c := _caixa(Color.WHITE, 10)
+		c.set_border_width_all(3)
+		c.border_color = Color("2f86c9") if e == "focus" else COURO
+		c.content_margin_left = 12
+		_campo.add_theme_stylebox_override(e, c)
+	_campo.text_submitted.connect(func(_t: String) -> void: _usou_chave())
+	_por(_campo, 44, 430, 330, 46)
+	_usar = _novo_botao("Usar chave", 384, 430, 140, 46, 17, PASTO, Color.WHITE)
+	_usar.pressed.connect(_usou_chave)
+	_pedir_chave(false)
 	_jogar = _novo_botao("Jogar", 566, 398, 250, 64, 26, PASTO, Color.WHITE)
 	_jogar.pressed.connect(_apertou)
 	_site = _novo_botao("Abrir o site", 566, 36, 250, 42, 17, BRINCO, COURO)
@@ -287,6 +341,27 @@ func _montar() -> void:
 	_atalho = _novo_botao("Criar atalho", 566, 90, 250, 42, 17, Color("dff0d3"), COURO)
 	_atalho.visible = sistema == "linux"
 	_atalho.pressed.connect(_criar_atalho)
+
+
+## O campo da chave fica no lugar da barra, só quando faz falta.
+func _pedir_chave(sim: bool) -> void:
+	_campo.visible = sim
+	_usar.visible = sim
+
+
+func _usou_chave() -> void:
+	var limpa := ""
+	for c in _campo.text.to_upper():
+		if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
+			limpa += c
+	if limpa.length() != 16:
+		_diz("A chave tem 16 letras e números, como ABCD-2345-EFGH-6789.")
+		return
+	tem.chave = limpa
+	_recusa = ""
+	_gravar()
+	_pedir_chave(false)
+	procurar()
 
 
 func _noticias() -> void:

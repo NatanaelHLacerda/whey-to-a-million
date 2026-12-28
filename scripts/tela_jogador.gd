@@ -2,7 +2,7 @@ class_name TelaJogador
 extends ColorRect
 ## Nome no ranking e permissão para enviar dados de jogo. Aparece uma vez e depois pela pausa.
 
-const CONVITE := "Escolha um nome para entrar no ranking mundial e visitar as fazendas dos outros.\nNo ranking, todos verão o seu nome, o seu tempo, as skills e a planta da sua fábrica.\nNão pedimos e-mail nem senha, e recomendamos não usar o seu nome completo."
+const CONVITE := "Escolha um nome para entrar no ranking mundial e visitar as fazendas dos outros.\nNo ranking, todos verão o seu nome, o seu tempo, as skills e a planta da sua fábrica.\nNão pedimos e-mail nem senha, e recomendamos não usar o seu nome completo.\nCom um nome, a sua fazenda também recebe visitas. Para pôr campainha ou senha: tecla V, MINHA FAZENDA."
 const DADOS := "Aceito enviar também dados de jogo: gargalo, skills escolhidas e velocidade do jogo no meu computador.\nEles são somados aos de todos os jogadores, sem o meu nome, e servem para melhorar o jogo."
 const MAPA := "O mapa da sua fazenda também é enviado, sem o seu nome, para o futuro mentor do jogo aprender. Para desligar: tecla O."
 
@@ -116,7 +116,7 @@ func _apagar_dados() -> void:
 	if not _certeza:
 		_certeza = true
 		_apagar.text = "Clique de novo"
-		_erro.text = "Apaga o seu nome, todos os seus tempos do ranking, a sua fazenda aberta, o mapa dela e o VIP deste computador. Não dá para desfazer."
+		_erro.text = "Apaga o seu nome, todos os seus tempos do ranking, a sua fazenda aberta e o mapa dela. Não dá para desfazer."
 		return
 	_erro.text = "Um momento..."
 	var e := await Rede.apagar_dados()

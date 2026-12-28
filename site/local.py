@@ -16,6 +16,7 @@ import asaas_falso
 import loja
 
 os.environ["ASAAS"] = asaas_falso.ligar()
+os.environ.setdefault("PRECO_JOGO", "19.90")
 loja._segredos.update(asaas=asaas_falso.CHAVE, aviso="senha-do-aviso-de-teste")
 import app
 

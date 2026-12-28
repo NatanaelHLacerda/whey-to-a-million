@@ -1,12 +1,14 @@
 # Whey to a Million
 
-Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao caminhão, fature $ 1.000.000 e modernize a sua fazenda.
+Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao caminhão, e fature $ 1.000.000 no menor tempo que puder. Depois, a fazenda continua sua.
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.13**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
+Este é o **protótipo 0.15**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
 
-## Como jogar
+## Como abrir o código
+
+O jogo pronto é vendido no site. Isto é para quem programa.
 
 1. Baixe o Godot 4.7.2: [Windows](https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip) ou [Mac](https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_macos.universal.zip). É grátis e não precisa instalar: extraia e abra.
 2. Neste repositório, clique em **Code → Download ZIP** e extraia a pasta.
@@ -15,8 +17,8 @@ Este é o **protótipo 0.13**: as formas são simples de propósito, para testar
 
 ## Primeiros passos no jogo
 
-1. Segure a vaca com o botão esquerdo e leve até a plataforma de ordenha.
-2. O leite vai sozinho pelo tubo até o posto de coleta. O primeiro pote sai em menos de 1 minuto.
+1. A primeira vaca já está na plataforma de ordenha, e o cronômetro já está correndo.
+2. O leite vai sozinho pelo tubo até a embaladora. O primeiro pote sai em menos de 1 minuto.
 3. Segure o pote com o botão esquerdo e solte sobre o caminhão.
 4. Aperte **E** no caminhão para vender.
 5. Aperte **B** para abrir a loja e crescer.
@@ -31,7 +33,9 @@ Este é o **protótipo 0.13**: as formas são simples de propósito, para testar
 | E | Despachar o caminhão, encher o cocho |
 | B, Shift | Loja; repetir a última compra |
 | K | Skills |
-| V | Visitar fazendas |
+| V | Visitar fazendas e escolher quem entra na sua |
+| F5 | Ver o seu personagem: de costas, de frente e de volta aos olhos |
+| Z, X | Abrir ou não a porta para quem tocou a campainha |
 | C | Falas prontas para quem está na mesma fazenda |
 | N | Ligar ou desligar o microfone |
 | O | Preferências: voz geral, microfone, volume e quem silenciar |
@@ -43,6 +47,8 @@ Este é o **protótipo 0.13**: as formas são simples de propósito, para testar
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; cada máquina tem 1 ENTRADA e 1 SAÍDA e só opera ligada, encostada ou por tubo; esteiras com física
 - Saldo negativo, frete, cocho e quebra a cada $ 50.000. A tela mostra quanto a ordenha e a ração custam por minuto
+- Cronômetro até $ 1 milhão. Ele não para na pausa nem com o jogo fechado: vale o relógio do servidor, e é ele que ordena o ranking. Depois da meta, a partida continua
+- A vaca é comprada junto com a plataforma dela, pela soma dos dois preços
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Postos ligados às mesmas vacas dividem o leite por igual; aviso de ração acabando
 - 16 missões (tecla M), uma por vez. Ensinam o jogo, e cada uma põe um enfeite na fazenda. Não dão dinheiro
@@ -54,10 +60,9 @@ Este é o **protótipo 0.13**: as formas são simples de propósito, para testar
 - 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
 - Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
-- Visitas (tecla V): lista das fazendas abertas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. A fazenda só recebe visitas se o dono abrir, e a visita só anda e olha
+- Visitas (tecla V): lista das fazendas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. Toda fazenda de quem tem nome recebe visitas; o dono pode pôr campainha ou senha. A visita só anda e olha
 - Voz nas visitas: microfone aberto para quem está a até 10 metros, saindo de onde o personagem está. Na primeira vez o jogo pergunta a idade; menor de idade começa com a voz desligada
-- Site com download, lançador que atualiza o jogo sozinho e loja do VIP: veja `site/LEIA-ME.md`
-- VIP (Esc, VIP): nome dourado com coroa e moldura na lista de fazendas. Só aparência; é pago por Pix no site
+- Site que vende o jogo por Pix (R$ 19,90) e vale-presente. O download e o lançador, que atualiza o jogo sozinho, pedem a chave de quem comprou: veja `site/LEIA-ME.md`
 - Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. O servidor fica na AWS
 
 - Mapa da fazenda enviado por padrão, sem o nome, para o futuro mentor aprender (ficha 08). Desliga na tecla O
@@ -65,8 +70,8 @@ Este é o **protótipo 0.13**: as formas são simples de propósito, para testar
 ## O que ainda falta
 
 - Rádio do Hermes, etapas 2 e 3 da ficha 08, já aprovada: `docs/fichas/08_radio_do_hermes.html`
-- Ranking por patente e faturamento, e as etapas 2 a 5 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
-- Do VIP: placa na entrada, cores e 6 enfeites (ficha 07)
+- As etapas 2 a 5 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
+- Cupons de graça para testadores. O site já aceita; falta a tela para criar
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto na plataforma
 - Peças em alturas diferentes
@@ -82,15 +87,15 @@ Este é o **protótipo 0.13**: as formas são simples de propósito, para testar
 | `testes/` | Testes automáticos das regras |
 | `servidor/` | Servidor do ranking, das visitas e das métricas, e o passo a passo da AWS |
 | `aws/` | O que está no ar: a AWS lê esta pasta. Só mude para atualizar o servidor |
-| `site/` | Site, loja do VIP e o comando que põe tudo na AWS |
+| `site/` | Site, venda do jogo e o comando que põe tudo na AWS |
 | `lancador/` | O lançador, um projeto Godot à parte |
 | `docs/` | Documento do jogo (GDD v0.21) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar; o fim de cada uma diz o que mudou depois. Em `imagens/`, a foto deste texto e registros de versões antigas |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python, com as regras da versão 0.7 |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
-Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, das visitas, da voz e do VIP sobem um servidor local e precisam de Python com `boto3`, `moto` e `websockets` (variável `PYTHON`)
+Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, das visitas, da porta e da voz sobem um servidor local e precisam de Python com `boto3`, `moto` e `websockets` (variável `PYTHON`)
 
-Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que deixa as partidas antigas fora do ranking e avisa o site que há versão nova.
+Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que avisa o site que há versão nova. Se a mudança mexe no tempo até a meta (preços, produção), mude também `REGRAS` em `scripts/dados.gd`: começa um ranking novo, e as partidas antigas ficam fora dele.
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
 

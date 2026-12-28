@@ -32,7 +32,7 @@ def _anota(params, model, **k):
             elif isinstance(x, list):
                 for y in x:
                     yield from chaves(y)
-        pks = list(chaves(d)) or [v["S"] for v in d.get("ExpressionAttributeValues", {}).values() if re.match("JOG#", v.get("S", ""))]
+        pks = list(chaves(d))
         nomes = [{"Put": "PutItem", "Update": "UpdateItem", "Delete": "DeleteItem", "ConditionCheck": "ConditionCheckItem"}[n] for i in d["TransactItems"] for n in i] if "TransactItems" in d else [model.name]
         USOU.update((n, re.sub("#.*", "#*", p)) for n in nomes for p in pks or ["?"])
 
@@ -55,10 +55,10 @@ class Navegador:
     def __init__(s):
         s.sessao = ""
 
-    def pedir(s, metodo, caminho, corpo=None, cab=None, origem=SITE):
+    def pedir(s, metodo, caminho, corpo=None, cab=None, origem=SITE, ip="1.1.1.1"):
         c, _, q = caminho.partition("?")
         h = {"host": "site.exemplo", **({"origin": origem} if metodo == "POST" else {}), **(cab or {})}
-        ev = {"requestContext": {"http": {"method": metodo}}, "rawPath": c, "rawQueryString": q, "headers": h, "cookies": [s.sessao] if s.sessao else []}
+        ev = {"requestContext": {"http": {"method": metodo, "sourceIp": ip}}, "rawPath": c, "rawQueryString": q, "headers": h, "cookies": [s.sessao] if s.sessao else []}
         if corpo is not None:
             ev.update(body=base64.b64encode((corpo if isinstance(corpo, str) else urllib.parse.urlencode(corpo)).encode()).decode(), isBase64Encoded=True)
         _site.dentro = True
@@ -71,7 +71,7 @@ class Navegador:
         s.texto = s.bruto.decode("utf-8", "replace")
         return r["statusCode"]
 
-    def ver(s, c="/vip"):
+    def ver(s, c="/baixar"):
         s.pedir("GET", c)
         return s.texto
 
@@ -79,24 +79,22 @@ class Navegador:
         return s.pedir("POST", c, d)
 
 
-class Jogador:
-    def __init__(s, nome):
-        s.chave = os.urandom(32).hex()
-        s.jog = jogo.quem({"chave": s.chave})
-        jogo.dar_nome({"chave": s.chave, "nome": nome})
-
-    def entra(s):
-        n = Navegador()
-        s.codigo = jogo.vip({"chave": s.chave, "entrar": True})["codigo"]
-        assert n.manda("/vip/entrar", codigo=s.codigo) == 303, n.texto
-        return n
-
-    def vip(s):
-        return max(0, jogo.vip({"chave": s.chave})["vip"] - T[0])
-
-
 CPF = "529.982.247-25"
-PAGA = dict(nome="Maria da Silva", cpf=CPF, aceito="sim")
+PAGA = dict(tipo="jogo", nome="Maria da Silva", cpf=CPF, aceito="sim")
+
+
+def pix(tipo="jogo", n=None):
+    """Alguém abre um pedido. Devolve o navegador e a cobrança no Asaas."""
+    n = n or Navegador()
+    antes = len(banco_asaas.cobrancas)
+    assert n.pedir("POST", "/comprar", {**PAGA, "tipo": tipo}, ip=os.urandom(4).hex()) == 303 and len(banco_asaas.cobrancas) == antes + 1, n.texto
+    return n, ultima()
+
+
+def abre(chave):
+    """A resposta do site ao lançador: a chave vale?"""
+    n = Navegador()
+    return n.pedir("POST", "/api/baixar", json.dumps({"chave": chave}), origem="") == 200
 
 
 def aviso(c, evento="PAYMENT_RECEIVED", senha="senha-do-aviso-de-teste", **k):
@@ -117,16 +115,19 @@ def de_verdade(liga):
     k = banco_asaas.CHAVE = "$aact_prod_teste" if liga else "$aact_hmlg_teste"
     loja._segredos["asaas"] = k
     os.environ.update({"VENDEDOR": "Loja Exemplo, CNPJ 00", "CONTATO": "oi@exemplo.com"} if liga else {"VENDEDOR": "", "CONTATO": ""})
+    os.environ["PRECO_JOGO"] = "19.90"
 
 
 def paginas_do_site():
     print("Páginas")
     n = Navegador()
-    ok(all(n.pedir("GET", c) == 200 for c in app.SOLTAS) and n.pedir("GET", "/vip") == 200 and n.pedir("GET", "/versao.json") == 200, "todas abrem")
+    todas = [*app.SOLTAS, "/baixar", "/comprar"]
+    ok(all(n.pedir("GET", c) == 200 for c in [*todas, "/versao.json"]) and n.pedir("GET", "/vip") == 303, "todas abrem, e a do VIP leva ao começo")
     ok(n.pedir("GET", "/nada") == 404 and n.pedir("GET", "/../loja.py") == 404 and n.pedir("GET", "/estatico/../app.py") == 404 and n.pedir("DELETE", "/") == 405, "o resto não existe")
-    n.ver("/")
-    links = set(re.findall(r'(?:href|src)="(/[^"#]*)"', "".join(n.ver(c) for c in [*app.SOLTAS, "/vip"])))
+    texto = "".join(n.ver(c) for c in todas)
+    links = set(re.findall(r'(?:href|src)="(/[^"#]*)"', texto))
     ok(len(links) > 12 and all(n.pedir("GET", x.replace("&amp;", "&")) in (200, 303) for x in links), f"os {len(links)} endereços das páginas funcionam")
+    ok(not re.search(r"\bVIP\b|coroa|grátis|29,90", texto) and "R$ 19,90" in texto, "nada fala de VIP, e o preço é R$ 19,90")
     n.ver("/")
     ok("script-src 'self'" in n.cab["content-security-policy"] and "<script>" not in n.texto and " style=" not in n.texto and "onclick" not in n.texto, "a regra contra código estranho vale para todas")
     ok(n.cab["referrer-policy"] == "same-origin", "o navegador conta a origem dos formulários para o próprio site")
@@ -134,165 +135,192 @@ def paginas_do_site():
     ok(n.pedir("GET", f"{css}?v={paginas.MARCA[css]}") == 200 and "immutable" in n.cab["cache-control"] and n.pedir("GET", css) == 200 and "immutable" not in n.cab["cache-control"], "arquivos fixos ficam guardados no navegador")
     n.pedir("GET", "/", cab={"accept-encoding": "gzip"})
     ok(n.cab.get("content-encoding") == "gzip" and len(n.bruto) < 6000, "páginas comprimidas")
-    ok(all(re.search(r"<title>.{5,}</title>", n.ver(c)) and n.texto.count("<h1") == 1 for c in [*app.SOLTAS, "/vip"]), "cada página tem título")
-
-
-def entrada():
-    print("Entrar pelo jogo")
-    a = Jogador("Ana")
-    n = a.entra()
-    ok("Olá, Ana" in n.ver() and all(x in n.biscoito for x in ("__Host-sessao=", "HttpOnly", "Secure", "SameSite=Lax")), "o código do jogo abre a conta certa")
-    m = Navegador()
-    ok(m.manda("/vip/entrar", codigo=a.codigo) == 400 and "já foi usado" in m.texto, "o código vale uma vez só")
-    c = jogo.vip({"chave": a.chave, "entrar": True})["codigo"]
-    ok(m.manda("/vip/entrar", codigo=f" {c[:4].lower()}-{c[4:].lower()} ") == 303 and "Olá, Ana" in m.ver(), "digitado com traço e minúsculas também entra")
-    c = jogo.vip({"chave": a.chave, "entrar": True})["codigo"]
-    T[0] += 901
-    ok(Navegador().manda("/vip/entrar", codigo=c) == 400, "depois de 15 minutos o código não vale")
-    ok(Navegador().pedir("POST", "/vip/entrar", {"codigo": "x"}, origem="https://outro.site") == 403 and Navegador().pedir("POST", "/vip/comprar", PAGA, origem="") == 403, "outro site não consegue mandar formulários")
-    n.manda("/vip/sair")
-    ok("Olá, Ana" not in n.ver() and not n.sessao, "Sair fecha a conta")
-    T[0] += loja.DIA
-    ok("Olá, Ana" not in m.ver(), "a sessão acaba em 1 dia")
-    ok(not re.search(m.sessao.split("=")[1], json.dumps(loja.tabela.scan()["Items"], default=repr)), "o segredo da sessão não fica escrito no banco")
-    ok(Navegador().manda("/vip/comprar", **PAGA) == 303 and not banco_asaas.cobrancas, "sem entrar, ninguém compra")
+    ok(all(re.search(r"<title>.{5,}</title>", n.ver(c)) and n.texto.count("<h1") == 1 for c in todas), "cada página tem título")
 
 
 def compra():
     print("Compra em modo de teste")
-    a = Jogador("Caio")
-    n = a.entra()
-    ok("modo de teste" in n.ver() and "R$ 29,90" in n.texto, "a página diz o preço e que é teste")
-    for d, erro in ((dict(cpf="111.111.111-11"), "CPF"), (dict(cpf="529.982.247-26"), "CPF"), (dict(nome="Maria"), "nome completo"), (dict(nome="<b>Oi Oi</b>"), "nome completo"), (dict(aceito=""), "Marque a caixa")):
-        ok(n.manda("/vip/comprar", **{**PAGA, **d}) == 400 and erro in n.texto and "<b>Oi" not in n.texto, f"recusa {d}")
+    n = Navegador()
+    ok("modo de teste" in n.ver("/comprar") and "R$ 19,90" in n.texto, "a página diz o preço e que é teste")
+    for d, erro in ((dict(cpf="111.111.111-11"), "CPF"), (dict(cpf="529.982.247-26"), "CPF"), (dict(nome="Maria"), "nome completo"), (dict(nome="<b>Oi Oi</b>"), "nome completo"), (dict(aceito=""), "Marque a caixa"), (dict(tipo="x"), "para presente")):
+        ok(n.manda("/comprar", **{**PAGA, **d}) == 400 and erro in n.texto and "<b>Oi" not in n.texto, f"recusa {d}")
     ok(not banco_asaas.cobrancas, "nada disso chega ao Asaas")
-    ok(n.manda("/vip/comprar", **PAGA) == 303 and "Pague R$ 29,90" in n.ver() and "data:image/png;base64," in n.texto, "o Pix aparece no próprio site")
+    ok(Navegador().pedir("POST", "/comprar", PAGA, origem="https://outro.site") == 403 and Navegador().pedir("POST", "/baixar/codigo", {"codigo": "x"}, origem="") == 403, "outro site não consegue mandar formulários")
+    ok(n.manda("/comprar", **PAGA) == 303 and "Pague R$ 19,90" in n.ver("/comprar") and "data:image/png;base64," in n.texto, "o Pix aparece no próprio site")
+    ok(all(x in n.biscoito for x in ("__Host-sessao=", "HttpOnly", "Secure", "SameSite=Lax", "Path=/")), "o cookie é protegido")
     c, cli = ultima(), list(banco_asaas.clientes.values())[-1]
-    ok(c["value"] == 29.9 and c["billingType"] == "PIX" and cli["cpfCnpj"] == "52998224725" and cli["notificationDisabled"] is True, "cobrança certa, sem os avisos pagos do Asaas")
+    ok(c["value"] == 19.9 and c["billingType"] == "PIX" and cli["cpfCnpj"] == "52998224725" and cli["notificationDisabled"] is True, "cobrança certa, sem os avisos pagos do Asaas")
     tudo = json.dumps(loja.tabela.scan()["Items"], default=repr)
-    ok("52998224725" not in tudo and "Maria" not in tudo and CPF not in tudo, "nome e CPF não ficam guardados")
-    n.manda("/vip/comprar", **PAGA)
+    ok("52998224725" not in tudo and "Maria" not in tudo and CPF not in tudo and "1.1.1.1" not in tudo and n.sessao.split("=")[1] not in tudo, "nome, CPF, endereço de internet e sessão não ficam guardados")
+    n.manda("/comprar", **PAGA)
     ok(len(banco_asaas.cobrancas) == 1, "clicar duas vezes não cria outro Pix")
-    ok(a.vip() == 0 and json.loads(n.ver("/api/pedido")) == {"estado": "aberto"}, "antes de pagar não há VIP")
-    ok(n.manda("/vip/simular") == 303 and a.vip() == loja.DIA and "Você é VIP até" in n.ver(), "simular paga e dá 1 dia de VIP")
-    ok(json.loads(n.ver("/api/pedido"))["estado"] is None, "e a página para de esperar")
-    ok(jogo.pegar("JOG#" + a.jog)["nome"] == "Caio", "o jogador continua inteiro")
+    ok(json.loads(n.ver("/api/pedido")) == {"estado": "aberto"} and "esperando pagamento" in n.ver() and not abre(c["externalReference"]), "antes de pagar, a chave não vale")
+    ok(n.manda("/comprar/simular") == 303 and "O jogo é seu" in n.ver() and loja.bonito(c["externalReference"]) in n.texto, "simular paga e mostra a chave")
+    ok(json.loads(n.ver("/api/pedido"))["estado"] is None and "Pague R$" not in n.ver("/comprar"), "e a página para de esperar")
+    ok(abre(c["externalReference"]), "o lançador aceita a chave de teste")
+    de_verdade(True)
+    ok(not abre(c["externalReference"]) and "O jogo é seu" not in n.ver(), "na venda de verdade ela não vale mais")
+    de_verdade(False)
+    n, c = pix()
+    ok(n.manda("/comprar/cancelar") == 303 and c.get("deleted") and "Gerar Pix" in n.ver("/comprar"), "dá para cancelar o Pix e escolher de novo")
+    n, c = pix(n=n)
+    c["status"] = "RECEIVED"
+    ok(n.manda("/comprar/cancelar") == 303 and n.cab["location"] == "/baixar" and "O jogo é seu" in n.ver() and not c.get("deleted"), "se o pagamento chegou antes do cancelar, ele vale")
 
 
 def venda():
     print("Venda de verdade")
     de_verdade(True)
     del os.environ["VENDEDOR"]
-    a = Jogador("Davi")
-    n = a.entra()
-    ok(n.manda("/vip/comprar", **PAGA) == 400 and "ainda não está aberta" in n.texto, "sem os dados do vendedor, a loja não abre")
+    n = Navegador()
+    ok(n.manda("/comprar", **PAGA) == 400 and "ainda não abriu" in n.texto and "Comprar por" not in n.ver("/"), "sem os dados do vendedor, a loja não abre")
     de_verdade(True)
-    n.manda("/vip/comprar", **PAGA)
-    c = ultima()
-    ok("modo de teste" not in n.ver() and n.manda("/vip/simular") == 400 and a.vip() == 0, "não dá para simular na venda de verdade")
-    ok(aviso(c, senha="errada") == 401 and aviso(c, senha="") == 401 and aviso({**c, "status": "RECEIVED"}) == 200 and a.vip() == 0, "aviso falso não dá VIP: quem decide é a cobrança no Asaas")
+    del os.environ["PRECO_JOGO"]
+    ok(not loja.aberta(), "nem antes de o dono rodar o comando novo")
+    de_verdade(True)
+    ok("Comprar por R$ 19,90" in n.ver("/"), "com tudo certo, abre")
+    n, c = pix()
+    k = c["externalReference"]
+    ok("modo de teste" not in n.ver("/comprar") and n.manda("/comprar/simular") == 400 and not abre(k), "não dá para simular na venda de verdade")
+    ok(aviso(c, senha="errada") == 401 and aviso(c, senha="") == 401 and aviso({**c, "status": "RECEIVED"}) == 200 and not abre(k), "aviso falso não libera nada: quem decide é a cobrança no Asaas")
     c["value"] = 0.01
-    ok(recebe(c) == 200 and a.vip() == 0, "valor menor não dá VIP")
-    c["value"] = 29.9
-    ok(recebe(c) == 200 and a.vip() == 30 * loja.DIA, "Pix recebido dá 30 dias")
-    T[0] += 60
-    [aviso(c) for _ in range(3)]
+    ok(recebe(c) == 200 and not abre(k), "valor menor não libera")
+    c["value"] = 19.9
+    ok(recebe(c) == 200 and abre(k) and "O jogo é seu" in n.ver(), "Pix recebido libera")
     ts = [threading.Thread(target=aviso, args=(c,)) for _ in range(5)]
-    [t.start() for t in ts], [t.join() for t in ts]
-    ok(a.vip() == 30 * loja.DIA - 60, "aviso repetido não soma de novo")
-    codigo = c["externalReference"]
-    ok(paginas.codigo(codigo) in n.ver(), "a página mostra o código da compra")
-    n.manda("/vip/comprar", **PAGA)
-    recebe(ultima(), "CONFIRMED")
-    ok(a.vip() == 60 * loja.DIA - 60, "comprar antes do fim soma mais 30 dias")
-    ok("Dinheiro devolvido" not in n.ver() and n.texto.count("Desistir da compra") == 2, "duas compras na lista")
+    [x.start() for x in ts], [x.join() for x in ts]
+    p = loja.pegar("PEDIDO#" + k)
+    ok(p["estado"] == "pago" and "expira" not in p and "qr" not in p and "expira" not in loja.pegar("CHAVE#" + k), "aviso repetido não muda nada, e a chave não vence")
 
-    b = Jogador("Eva")
-    m = b.entra()
-    ok(m.manda("/vip/devolver", n=codigo, certeza="sim") == 400 and a.vip() > 0, "ninguém devolve a compra de outro")
-    ok(n.manda("/vip/devolver", n=codigo) == 400 and c["status"] == "RECEIVED", "devolver pede confirmação")
-    ok(n.manda("/vip/devolver", n=codigo, certeza="sim") == 303 and c["status"] == "REFUNDED" and a.vip() == 30 * loja.DIA, "desistir devolve o dinheiro e tira só aqueles dias")
-    ok("Dinheiro devolvido" in n.ver(), "e aparece na lista")
-    d = ultima()
-    ok(m.manda("/vip/resgatar", codigo=paginas.codigo(codigo)) == 400, "compra devolvida não passa para outro computador")
-    ok(m.manda("/vip/resgatar", codigo=paginas.codigo(d["externalReference"]).lower()) == 303 and b.vip() == 30 * loja.DIA and a.vip() == 0, "o código leva o VIP para o jogador novo, e o antigo perde")
-    ok(m.manda("/vip/resgatar", codigo=d["externalReference"]) == 400 and m.manda("/vip/resgatar", codigo="AAAA") == 400 and b.vip() == 30 * loja.DIA, "repetir não soma")
+    m = Navegador()
+    ok("Digite a sua chave" in m.ver() and "Baixar para Windows" not in m.texto, "outro navegador não vê a compra")
+    ok(m.manda("/baixar/codigo", codigo="AAAA") == 400 and "16 letras" in m.texto and m.manda("/baixar/codigo", codigo="A" * 16) == 400 and "não vale" in m.texto, "código errado é recusado")
+    ok(m.manda("/baixar/codigo", codigo=f" {loja.bonito(k).lower()} ") == 303 and "O jogo é seu" in m.ver(), "com a chave, em minúsculas e com traços, ele abre")
+    m.manda("/baixar/sair")
+    ok("O jogo é seu" not in m.ver() and not m.sessao, "Sair esquece a chave neste navegador")
+    x, d = pix()
+    ok(x.manda("/baixar/devolver", n=k, certeza="sim") == 400 and abre(k), "ninguém devolve a compra de outro")
+    ok(n.manda("/baixar/devolver", n=k) == 400 and c["status"] == "RECEIVED", "devolver pede confirmação")
+    ok(n.manda("/baixar/devolver", n=k, certeza="sim") == 303 and c["status"] == "REFUNDED" and not abre(k), "desistir devolve o dinheiro e desliga a chave")
+    ok("Dinheiro devolvido" in n.ver() and "O jogo é seu" not in n.texto, "e aparece na lista")
+    recebe(d, "CONFIRMED")
+    j = d["externalReference"]
+    ok(abre(j), "cobrança confirmada também libera")
     recebe(d, "CHARGEBACK_REQUESTED")
-    ok(b.vip() == 0, "compra contestada desliga o VIP")
+    ok(not abre(j), "compra contestada desliga a chave")
     recebe(d)
-    ok(b.vip() == 30 * loja.DIA, "se a contestação for negada, ele volta")
+    ok(abre(j), "se a contestação for negada, ela volta")
     T[0] += 8 * loja.DIA
-    m = b.entra()
-    ok("Desistir da compra" not in m.ver() and m.manda("/vip/devolver", n=d["externalReference"], certeza="sim") == 400, "depois de 7 dias não dá para desistir pelo site")
-    jogo.apagar({"chave": b.chave})
-    ok(aviso(d) == 200 and not jogo.pegar("JOG#" + b.jog), "aviso de quem apagou os dados não recria o jogador")
-    f = Jogador("Fabi")
-    k = f.entra()
-    ok(k.manda("/vip/resgatar", codigo=d["externalReference"]) == 303 and f.vip() == 22 * loja.DIA, "com o código, a compra ainda pode ser recuperada, com os dias que faltam")
+    ok("Desistir da compra" not in x.ver() and x.manda("/baixar/devolver", n=j, certeza="sim") == 400, "depois de 7 dias não dá para desistir pelo site")
+    T[0] += 31 * loja.DIA
+    ok("O jogo é seu" not in x.ver() and abre(j), "o navegador esquece em 30 dias, mas a chave continua valendo")
+    loja.tabela.put_item(Item={"pk": "PEDIDO#" + "V" * 16, "sk": "A", "jog": "a", "estado": "aberto", "cobranca": "pay_v", "teste": False})
+    ok(aviso({"id": "pay_v", "externalReference": "V" * 16}) == 200, "aviso de um pedido de VIP antigo não quebra nada")
+
+
+def presente():
+    print("Vale-presente")
+    n, c = pix("presente")
+    v = c["externalReference"]
+    ok("O cupom do vale-presente aparece" in n.ver("/comprar") and Navegador().manda("/baixar/codigo", codigo=v) == 400, "antes de pagar, o cupom não vale")
+    recebe(c)
+    ok("Cupom do vale-presente" in n.ver() and loja.bonito(v) in n.texto and "O jogo é seu" not in n.texto and not abre(v), "quem compra recebe o cupom, que não é uma chave")
+    m = Navegador()
+    ok(m.manda("/baixar/codigo", codigo=v) == 303 and "Vale-presente aceito" in m.ver("/baixar?aviso=vale") and "O jogo é seu" in m.texto, "quem ganhou digita o cupom e baixa sem pagar")
+    k = re.search(r'value="([A-Z0-9-]{19})"', m.texto)[1]
+    ok(k != loja.bonito(v) and abre(k) and loja.bonito(v) not in m.texto, "e ganha uma chave própria")
+    ok(Navegador().manda("/baixar/codigo", codigo=v) == 400 and "já foi usado" in n.ver() and abre(k), "o cupom serve uma vez só")
+    w = Navegador()
+    ok(w.manda("/baixar/codigo", codigo=v) == 400 and "já foi usado" in w.texto, "e o site explica")
+    ok("Desistir da compra" not in m.ver() and m.manda("/baixar/devolver", n=v, certeza="sim") == 400, "quem ganhou não pede o dinheiro")
+    ok(n.manda("/baixar/devolver", n=v, certeza="sim") == 303 and not abre(k) and "O jogo é seu" not in m.ver(), "se quem deu desiste, a chave do presente deixa de valer")
+    n, c = pix("presente")
+    recebe(c)
+    r = []
+    ts = [threading.Thread(target=lambda: r.append(Navegador().manda("/baixar/codigo", codigo=c["externalReference"]))) for _ in range(6)]
+    [x.start() for x in ts], [x.join() for x in ts]
+    ok(r.count(303) == 1, "seis pessoas ao mesmo tempo: só uma usa")
+    # o caminho dos testadores, para quando o dono do jogo criar os cupons
+    loja.tabela.put_item(Item={"pk": "VALE#" + "T" * 16, "sk": "A", "usos": 0, "limite": 2, "ate": int(T[0]) + 60})
+    a, b, d = Navegador(), Navegador(), Navegador()
+    ok([x.manda("/baixar/codigo", codigo="T" * 16) for x in (a, b, d)] == [303, 303, 400] and "O jogo é seu" in b.ver(), "um cupom de graça pode servir várias vezes, até o limite")
 
 
 def problemas():
     print("Quando algo falha")
-    a = Jogador("Gil")
-    n = a.entra()
+    n = Navegador()
     antes = len(banco_asaas.cobrancas)
     banco_asaas.falhar["/customers"] = (400, "O CPF informado é <inválido>.")
-    ok(n.manda("/vip/comprar", **PAGA) == 400 and "O CPF informado é &lt;inválido&gt;." in n.texto and 'value="Maria da Silva"' in n.texto, "o motivo do Asaas aparece, sem virar código, e o nome não se perde")
+    ok(n.manda("/comprar", **{**PAGA, "tipo": "presente"}) == 400 and "O CPF informado é &lt;inválido&gt;." in n.texto and 'value="Maria da Silva"' in n.texto and 'value="presente" checked' in n.texto, "o motivo do Asaas aparece, sem virar código, e o que foi digitado não se perde")
     banco_asaas.falhar = {"/customers": (500, "")}
-    ok(n.manda("/vip/comprar", **PAGA) == 400 and "Nada foi cobrado" in n.texto and len(banco_asaas.cobrancas) == antes, "Asaas fora do ar")
+    ok(n.manda("/comprar", **PAGA) == 400 and "Nada foi cobrado" in n.texto and len(banco_asaas.cobrancas) == antes, "Asaas fora do ar")
     banco_asaas.falhar.clear()
-    n.manda("/vip/comprar", **PAGA)
-    c = ultima()
+    n, c = pix()
     c["status"] = "RECEIVED"
     banco_asaas.falhar["/payments/"] = (503, "")
-    ok(aviso(c) == 500 and a.vip() == 0, "se não der para conferir, o Asaas é avisado para tentar de novo")
-    ok(json.loads(n.ver("/api/pedido"))["estado"] == "aberto", "e a página continua esperando")
+    ok(aviso(c) == 500 and not abre(c["externalReference"]), "se não der para conferir, o Asaas é avisado para tentar de novo")
+    ok(json.loads(n.ver("/api/pedido"))["estado"] == "aberto" and n.manda("/comprar/cancelar") == 400, "e a página continua esperando")
     banco_asaas.falhar.clear()
     T[0] += 16
-    ok(json.loads(n.ver("/api/pedido"))["estado"] == "pago" and a.vip() > 0, "sem nenhum aviso, a página descobre o pagamento sozinha")
-    n.manda("/vip/comprar", **PAGA)
-    d = ultima()
-    recebe(d)
+    ok(json.loads(n.ver("/api/pedido"))["estado"] == "pago" and abre(c["externalReference"]), "sem nenhum aviso, a página descobre o pagamento sozinha")
     banco_asaas.falhar["/refund"] = (400, "Saldo insuficiente")
-    antes = a.vip()
-    ok(n.manda("/vip/devolver", n=d["externalReference"], certeza="sim") == 400 and "oi@exemplo.com" in n.texto and a.vip() == antes, "sem saldo para devolver, a pessoa recebe o contato e não perde o VIP")
+    ok(n.manda("/baixar/devolver", n=c["externalReference"], certeza="sim") == 400 and "oi@exemplo.com" in n.texto and abre(c["externalReference"]), "sem saldo para devolver, a pessoa recebe o contato e não perde a chave")
     banco_asaas.falhar.clear()
-    for _ in range(4):
-        T[0] += 3601
-        n.manda("/vip/comprar", **PAGA)
-    ok("muitos pedidos hoje" in n.texto, "no máximo 5 pedidos por dia")
+    r = [Navegador().pedir("POST", "/comprar", PAGA, ip="9.9.9.9") for _ in range(loja.PEDIDOS_POR_DIA + 1)]
+    ok(r[-2:] == [303, 400] and Navegador().pedir("POST", "/comprar", PAGA, ip="8.8.8.8") == 303, f"do mesmo lugar, no máximo {loja.PEDIDOS_POR_DIA} pedidos por dia")
+    T[0] += loja.DIA
+    ok(Navegador().pedir("POST", "/comprar", PAGA, ip="9.9.9.9") == 303, "no dia seguinte volta")
     ok(Navegador().pedir("POST", "/asaas/aviso", "{torto", {"asaas-access-token": "senha-do-aviso-de-teste"}) == 200 and aviso({"id": "pay_x", "externalReference": "nada"}) == 200, "aviso que não é nosso é ignorado")
     loja._segredos["aviso"] = ""
-    ok(aviso(d, senha="") == 401, "sem senha configurada, nenhum aviso passa")
+    ok(aviso(c, senha="") == 401, "sem senha configurada, nenhum aviso passa")
     loja._segredos["aviso"] = "senha-do-aviso-de-teste"
-    de_verdade(False)
-    ok(loja.acertar(d["externalReference"]) == "pago" and a.vip() > 0, "voltar ao modo de teste não mexe nas compras de verdade")
 
 
 def baixar():
     print("Downloads")
-    n = Navegador()
     os.environ["ARQUIVOS"] = pasta = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"whey_{os.getpid()}")
     os.makedirs(pasta + "/versoes/9.9.9")
     x = {"arquivo": "versoes/9.9.9/L.zip", "nome": "L.zip", "tamanho": 38_000_000, "sha256": "ab" * 32}
-    with open(pasta + "/" + x["arquivo"], "wb") as f:
-        f.write(b"vaca")
+    y = {"arquivo": "versoes/9.9.9/J.pck", "nome": "J.pck", "tamanho": 3_000_000, "sha256": "cd" * 32}
+    for a in (x, y):
+        with open(pasta + "/" + a["arquivo"], "wb") as f:
+            f.write(b"vaca")
     antes = dict(app.VERSAO), dict(app.ARQUIVOS)
     app.VERSAO.clear()
-    app.VERSAO.update(versao="9.9.9", lancador={"windows": x, "linux": x}, jogo=x)
+    app.VERSAO.update(versao="9.9.9", lancador={"windows": x, "linux": x}, jogo=y)
     app.ARQUIVOS.clear()
-    app.ARQUIVOS[x["arquivo"]] = x
-    ok("Windows 38 MB" in n.ver("/baixar") and "9.9.9" in n.texto and "abab" in n.texto, "a página mostra a versão, o tamanho e a conferência")
-    ok(n.pedir("GET", "/baixar/windows") == 303 and n.pedir("GET", n.cab["location"]) == 200 and n.bruto == b"vaca" and "L.zip" in n.cab["content-disposition"], "o botão entrega o arquivo")
-    ok(n.pedir("GET", "/arquivo/versoes/9.9.9/outro") == 404 and n.pedir("GET", "/arquivo/../app.py") == 404, "só os arquivos desta versão")
+    app.ARQUIVOS.update({x["arquivo"]: x, y["arquivo"]: y})
+    s = Navegador()
+    ok(s.pedir("GET", "/baixar/windows") == 303 and s.cab["location"] == "/baixar" and "Baixar para Windows" not in s.ver(), "sem chave não há download")
+    ok(all(s.pedir("GET", "/arquivo/" + a) == 404 for a in (x["arquivo"], y["arquivo"], "../app.py", "")), "nem pelo endereço direto do arquivo")
+    lanca = lambda chave, arq=x["arquivo"]: (s.pedir("POST", "/api/baixar", json.dumps({"chave": chave, "arquivo": arq}), origem=""), json.loads(s.texto))
+    ok(lanca("A" * 16)[0] == 403 and lanca("A" * 16)[1]["chave"] is False and lanca(None)[0] == 403 and s.pedir("POST", "/api/baixar", "[1", origem="") == 400 and s.pedir("POST", "/api/baixar", "[1]", origem="") == 400, "nem pelo lançador")
+    n, c = pix()
+    k = c["externalReference"]
+    ok(n.pedir("GET", "/baixar/windows") == 303 and lanca(k)[0] == 403, "com o Pix esperando, também não")
+    recebe(c)
+    ok("Windows 38 MB" in n.ver() and "9.9.9" in n.texto and "abab" in n.texto, "depois de pagar, a página mostra os botões, a versão e a conferência")
+    ok(n.pedir("GET", "/baixar/windows") == 302 and n.pedir("GET", n.cab["location"]) == 200 and n.bruto == b"vaca" and "L.zip" in n.cab["content-disposition"], "o botão entrega o arquivo")
+    e, d = lanca(k)
+    ok(e == 200 and d["url"].startswith("https://site.exemplo/arquivo/") and s.pedir("GET", d["url"][20:]) == 200 and s.bruto == b"vaca", "o lançador também recebe")
+    ok(lanca(k, "versoes/9.9.9/outro")[0] == 409 and lanca(k, "../app.py")[0] == 409, "só os arquivos desta versão")
     os.environ["BALDE"] = "balde-do-jogo"
-    ok(n.pedir("GET", "/arquivo/" + x["arquivo"]) == 302 and n.cab["location"].startswith("https://balde-do-jogo.s3.") and "X-Amz-Expires=300" in n.cab["location"], "na AWS, um endereço que vale 5 minutos")
-    os.environ["BAIXAR_POR_DIA"] = "3"
-    r = [n.pedir("GET", "/arquivo/" + x["arquivo"]) for _ in range(3)]
-    ok(r[-1] == 503 and "Muitos downloads" in n.texto, "o limite do dia segura a conta")
+    ok(n.pedir("GET", "/baixar/linux") == 302 and n.cab["location"].startswith("https://balde-do-jogo.s3.") and "X-Amz-Expires=300" in n.cab["location"], "na AWS, um endereço que vale 5 minutos")
+    os.environ["BAIXAR_POR_DIA"] = "4"
+    ok(lanca(k)[0] == 200 and lanca(k)[0] == 409 and "tente de novo amanhã" in s.texto and lanca(k, y["arquivo"])[0] == 200, "o limite do dia segura a conta, sem travar as atualizações pequenas")
+    del os.environ["BAIXAR_POR_DIA"]
     T[0] += loja.DIA
-    ok(n.pedir("GET", "/arquivo/" + x["arquivo"]) == 302, "no dia seguinte volta")
-    del os.environ["BALDE"], os.environ["BAIXAR_POR_DIA"]
+    r = [lanca(k)[0] for _ in range(loja.BAIXAR_POR_CHAVE)]
+    ok(r[0] == 200 and r[-1] == 409 and "muitas vezes" in s.texto and n.pedir("GET", "/baixar/linux") == 409, "uma chave espalhada para de baixar")
+    T[0] += 32 * loja.DIA
+    ok(lanca(k)[0] == 200, "no mês seguinte volta")
+    recebe(c, "REFUNDED")
+    ok(lanca(k)[0] == 403, "devolvida, não baixa mais")
+    de_verdade(False)
+    n, c = pix()
+    n.manda("/comprar/simular")
+    ok(n.pedir("GET", "/baixar/windows") == 409 and "só um teste" in n.texto and lanca(c["externalReference"])[0] == 409, "compra de teste não libera o arquivo")
+    del os.environ["BALDE"]
     app.VERSAO.clear(), app.VERSAO.update(antes[0]), app.ARQUIVOS.clear(), app.ARQUIVOS.update(antes[1])
 
 
@@ -322,7 +350,7 @@ def ligar():
     loja._segredos["asaas"] = "$aact_hmlg_errada"
     ok(f()["loja"] == "erro", "chave errada é avisada")
     loja._segredos["asaas"] = ""
-    ok(f() == {"loja": "sem chave"} and "ainda não está aberta" in Jogador("Hugo").entra().ver(), "sem chave, o site abre e a loja espera")
+    ok(f() == {"loja": "sem chave"} and "ainda não abriu" in Navegador().ver("/comprar"), "sem chave, o site abre e a loja espera")
     loja._segredos["asaas"] = banco_asaas.CHAVE
     ok(jogo.site() == {"site": SITE}, "o jogo já sabe o endereço do site")
     ok(Navegador().pedir("POST", "/", json.dumps({"tarefa": "configurar", "url": "https://mau"})) == 404 and jogo.site() == {"site": SITE}, "pela internet ninguém muda isso")
@@ -331,14 +359,15 @@ def ligar():
 def permissoes():
     print("Permissões na AWS")
     m = open(os.path.join(local.AQUI, "modelo.yaml"), encoding="utf-8").read().split("PolicyName: so-o-que-o-site-usa")[1].split("  Pagina:")[0]
-    deixa = set(re.findall(r"dynamodb:(\w+Item)", m)) | {"Query"}
+    deixa = set(re.findall(r"dynamodb:(\w+Item)", m))
     onde = set(re.findall(r"(\w+#\*|SITE)", m.split("LeadingKeys")[1].split("]")[0]))
     print("   ", sorted(USOU))
     ok(USOU and {a for a, _ in USOU} <= deixa and {b for _, b in USOU} <= onde, "tudo o que o site faz no banco está permitido")
 
 
 loja.configurar(SITE, "")
-for t in (paginas_do_site, entrada, compra, venda, problemas, baixar, cofre, ligar, permissoes):
+de_verdade(False)
+for t in (paginas_do_site, compra, venda, presente, problemas, baixar, cofre, ligar, permissoes):
     t()
 print(f"\n{certos} de {certos + erros} verificações do site passaram")
 sys.exit(bool(erros))

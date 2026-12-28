@@ -1,13 +1,15 @@
-"""A loja do VIP: quem é o jogador, os pedidos e o Pix pelo Asaas.
+"""A loja do jogo: pedidos, Pix pelo Asaas, chaves e vales-presente.
 
-O site usa a mesma tabela do servidor do jogo (veja servidor/funcao.py). O que ele guarda:
-  SESSAO#<código>  / A                 quem está usando o site neste navegador. Vale 1 dia
-  PEDIDO#<número>  / A                 cada compra. O número é também o código que leva o VIP para outro computador
-  JOG#<jogador>    / PED#<hora>#<nº>   as compras de cada jogador
-  JOG#<jogador>    / A                 campo `vip`: a hora em que o VIP acaba
+O site usa a mesma tabela do servidor do jogo (veja servidor/funcao.py), mas não enxerga nada dos jogadores. O que ele guarda:
+  SESSAO#<código>  / A   as compras e as chaves deste navegador. Vale 30 dias
+  PEDIDO#<código>  / A   cada compra: `tipo` é "jogo" ou "presente"
+  CHAVE#<código>   / A   quem tem uma chave baixa o jogo. `pedido`: a compra que a pagou
+  VALE#<código>    / A   um cupom: cada uso cria uma chave. `limite`: quantas vezes serve. Sem `pedido`, é de graça
+  LIMITE#<...>     / A   quantos pedidos vieram do mesmo lugar hoje
 
-Nome e CPF vão direto para o Asaas e não são guardados aqui. Quem decide se um pedido está pago é sempre o
-Asaas, perguntado na hora: o aviso que chega e a página do jogador só servem para fazer a pergunta.
+O pedido, a chave ou o vale que ele libera e a referência no Asaas têm o mesmo código. Nome e CPF vão direto para o
+Asaas e não são guardados aqui. Quem decide se um pedido está pago é sempre o Asaas, perguntado na hora: o aviso que
+chega e a página do comprador só servem para fazer a pergunta. A chave só abre o download se o pedido dela está pago agora.
 """
 import hashlib
 import hmac
@@ -21,7 +23,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import boto3
-from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder, Key
+from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder
 from botocore.exceptions import ClientError
 
 DIA = 86400
@@ -31,9 +33,11 @@ PAGO = {"RECEIVED", "CONFIRMED"}
 DEVOLVIDO = {"REFUNDED", "REFUND_REQUESTED", "REFUND_IN_PROGRESS", "CHARGEBACK_REQUESTED", "CHARGEBACK_DISPUTE", "AWAITING_CHARGEBACK_REVERSAL"}
 AVISOS = ["PAYMENT_CONFIRMED", "PAYMENT_RECEIVED", "PAYMENT_REFUNDED", "PAYMENT_REFUND_IN_PROGRESS", "PAYMENT_REFUND_DENIED", "PAYMENT_CHARGEBACK_REQUESTED",
           "PAYMENT_CHARGEBACK_DISPUTE", "PAYMENT_AWAITING_CHARGEBACK_REVERSAL"]
-DIAS_VIP, DIAS_TESTE = 30, 1          # no ambiente de testes do Asaas o VIP dura só 1 dia
 ARREPENDER = 7 * DIA                  # Código de Defesa do Consumidor, art. 49
-PEDIDOS_POR_DIA = 5
+TIPOS = {"jogo": "Whey to a Million", "presente": "Whey to a Million, vale-presente"}
+PEDIDOS_POR_DIA, PEDIDOS_NO_TOTAL = 10, 500      # por lugar e no site inteiro: contra quem quer encher o Asaas de pedidos
+BAIXAR_POR_CHAVE = 30                 # arquivos grandes por mês. Uma instalação usa 2
+DIAS_SESSAO = 30
 BRASILIA = timezone(timedelta(hours=-3))
 
 banco = boto3.resource("dynamodb")
@@ -67,17 +71,13 @@ def em_teste():
 def aberta():
     """Venda de verdade só com o vendedor e o contato na página: é o que a lei pede (Decreto 7.962/2013)."""
     s = segredos()
-    if not s["asaas"] or not s["aviso"]:
+    if not s["asaas"] or not s["aviso"] or not os.environ.get("PRECO_JOGO"):      # sem o preço, a pilha ainda é a de antes
         return False
     return em_teste() or bool(os.environ.get("VENDEDOR") and os.environ.get("CONTATO"))
 
 
 def preco():
-    return round(float(os.environ.get("PRECO") or 29.9), 2)
-
-
-def dias():
-    return DIAS_TESTE if em_teste() else DIAS_VIP
+    return round(float(os.environ.get("PRECO_JOGO") or 19.9), 2)
 
 
 # ------------------------------------------------------------------ Asaas
@@ -133,10 +133,10 @@ def tudo_ou_nada(*acoes):
         raise
 
 
-def mudar(pk, sk, condicao, **campos):
+def mudar(pk, condicao, **campos):
     """Muda os campos se a condição ainda vale. Falso se não valia mais."""
     try:
-        tabela.update_item(Key={"pk": pk, "sk": sk}, ConditionExpression=condicao, UpdateExpression="SET " + ", ".join(f"#c{i} = :c{i}" for i in range(len(campos))),
+        tabela.update_item(Key={"pk": pk, "sk": "A"}, ConditionExpression=condicao, UpdateExpression="SET " + ", ".join(f"#c{i} = :c{i}" for i in range(len(campos))),
                            ExpressionAttributeNames={f"#c{i}": k for i, k in enumerate(campos)}, ExpressionAttributeValues={f":c{i}": v for i, v in enumerate(campos.values())})
         return True
     except ClientError as e:
@@ -145,34 +145,35 @@ def mudar(pk, sk, condicao, **campos):
         raise
 
 
-# ------------------------------------------------------------------ quem é o jogador
-
 def _resumo(x):
     return hashlib.sha256(x.encode()).hexdigest()
 
 
-def entrar(codigo):
-    """Troca o código do jogo, que vale uma vez, por uma sessão neste navegador."""
-    codigo = re.sub(r"[^A-Z0-9]", "", codigo.upper()[:40])
-    if not re.fullmatch(r"[%s]{8}" % LETRAS, codigo):
-        raise Erro("O código tem 8 letras e números, como ABCD-2345. Ele aparece no jogo, no botão VIP.")
-    velho = tabela.delete_item(Key={"pk": "ENTRA#" + _resumo(codigo), "sk": "A"}, ReturnValues="ALL_OLD").get("Attributes")
-    if not velho or int(velho["expira"]) < agora():
-        raise Erro("Este código venceu ou já foi usado. Clique de novo em VIP, no jogo, para receber outro.")
-    sessao = secrets.token_urlsafe(32)
-    tabela.put_item(Item={"pk": "SESSAO#" + _resumo(sessao), "sk": "A", "jog": velho["jog"], "expira": int(agora()) + DIA})
+def _codigo():
+    return "".join(secrets.choice(LETRAS) for _ in range(16))
+
+
+def limpo(texto):
+    """O código como está no banco, ou vazio se não for um."""
+    n = re.sub(r"[^A-Z0-9]", "", str(texto).upper()[:60])
+    return n if re.fullmatch(NUMERO, n) else ""
+
+
+# ------------------------------------------------------------------ este navegador
+
+def _sessao(sessao):
+    s = pegar("SESSAO#" + _resumo(sessao)) if sessao and len(sessao) <= 100 else None
+    return s if s and int(s["expira"]) > agora() else None
+
+
+def _anotar(sessao, **conjuntos):
+    """Junta pedidos e chaves a este navegador. Devolve a sessão, nova se não havia."""
+    if not _sessao(sessao):
+        sessao = secrets.token_urlsafe(32)
+    nomes = list(conjuntos)
+    tabela.update_item(Key={"pk": "SESSAO#" + _resumo(sessao), "sk": "A"}, UpdateExpression="SET expira = :e ADD " + ", ".join(f"{k} :{k}" for k in nomes),
+                       ExpressionAttributeValues={":e": int(agora()) + DIAS_SESSAO * DIA, **{f":{k}": {conjuntos[k]} for k in nomes}})
     return sessao
-
-
-def jogador(sessao):
-    """{"jog", "nome", "vip"} de quem está no site, ou nada."""
-    if not sessao or len(sessao) > 100:
-        return None
-    s = pegar("SESSAO#" + _resumo(sessao))
-    if not s or int(s["expira"]) < agora():
-        return None
-    eu = pegar("JOG#" + s["jog"])
-    return {"jog": s["jog"], "nome": eu["nome"], "vip": int(eu.get("vip", 0))} if eu else None
 
 
 def sair(sessao):
@@ -180,33 +181,78 @@ def sair(sessao):
         tabela.delete_item(Key={"pk": "SESSAO#" + _resumo(sessao), "sk": "A"})
 
 
+def _varios(prefixo, codigos):
+    codigos = sorted(codigos)[:50]
+    if not codigos:
+        return {}
+    r = banco.batch_get_item(RequestItems={tabela.name: {"Keys": [{"pk": prefixo + n, "sk": "A"} for n in codigos], "ConsistentRead": True}})
+    return {i["pk"][len(prefixo):]: {**i, "n": i["pk"][len(prefixo):]} for i in r["Responses"].get(tabela.name, [])}
+
+
+def meus(sessao):
+    """O que este navegador comprou e pode baixar: {"pedidos": [...], "chaves": [...]}, do mais novo para o mais antigo."""
+    s = _sessao(sessao) or {}
+    ps = _varios("PEDIDO#", s.get("pedidos", ()))
+    cs = _varios("CHAVE#", s.get("chaves", ()))
+    vs = _varios("VALE#", [n for n, p in ps.items() if p["tipo"] == "presente"])
+    for p in ps.values():
+        p["usado"] = int(vs.get(p["n"], {}).get("usos", 0)) > 0
+    pagos = _varios("PEDIDO#", {c["pedido"] for c in cs.values() if "pedido" in c})
+    boas = [c for c in cs.values() if _paga(c, pagos.get(c.get("pedido")))]
+    return {"pedidos": sorted(ps.values(), key=lambda p: -p["criado"]), "chaves": sorted(boas, key=lambda c: -c["criado"])}
+
+
+# ------------------------------------------------------------------ chaves e vales
+
+def _paga(c, p):
+    """A chave vale se é de graça ou se o pedido dela está pago. Em venda de verdade, compra de teste não vale."""
+    return "pedido" not in c or bool(p and p["estado"] == "pago" and (not p["teste"] or em_teste()))
+
+
+def chave(codigo):
+    """A chave, se ela abre o download agora."""
+    n = limpo(codigo)
+    c = pegar("CHAVE#" + n) if n else None
+    if not c:
+        return None
+    p = pegar("PEDIDO#" + c["pedido"]) if "pedido" in c else None
+    return {**c, "n": n, "teste": bool(p and p["teste"])} if _paga(c, p) else None
+
+
+def usar(sessao, codigo):
+    """O campo único do site: aceita a chave de quem já comprou ou o cupom de um vale-presente. Devolve (sessão, o que era)."""
+    n = limpo(codigo)
+    if not n:
+        raise Erro("O código tem 16 letras e números, como ABCD-2345-EFGH-6789. Confira e tente de novo.")
+    c = chave(n)
+    if c:
+        sessao = _anotar(sessao, chaves=n, **({"pedidos": n} if c.get("pedido") == n else {}))
+        return sessao, "chave"
+    v = pegar("VALE#" + n)
+    if not v or not _paga(v, pegar("PEDIDO#" + v["pedido"]) if "pedido" in v else None) or int(v.get("ate", 1 << 40)) < agora():
+        raise Erro("Este código não vale. Confira as letras. Se for uma compra nova, espere o Pix ser confirmado.")
+    nova = _codigo()
+    item = {"pk": "CHAVE#" + nova, "sk": "A", "criado": int(agora()), "vale": n, **({"pedido": v["pedido"]} if "pedido" in v else {})}
+    if not tudo_ou_nada(("Update", {"Key": {"pk": "VALE#" + n, "sk": "A"}, "UpdateExpression": "SET usos = :novo", "ExpressionAttributeValues": {":novo": int(v["usos"]) + 1},
+                                    "ConditionExpression": Attr("usos").eq(v["usos"]) & Attr("usos").lt(v["limite"])}),
+                        ("Put", {"Item": item, "ConditionExpression": Attr("pk").not_exists()})):
+        if int(v["usos"]) >= int(v["limite"]):
+            raise Erro("Este vale-presente já foi usado. Se foi você, digite a chave que apareceu na hora.")
+        raise Erro("Não consegui usar o vale agora. Tente de novo.")
+    return _anotar(sessao, chaves=nova), "vale"
+
+
+def contar_download(c):
+    """Falso se a chave já baixou demais neste mês: sinal de que ela circulou por aí."""
+    mes = datetime.fromtimestamp(agora(), BRASILIA).strftime("%Y-%m")
+    n = int(c["baixou"]) if c.get("mes") == mes else 0
+    if n >= BAIXAR_POR_CHAVE:
+        return False
+    tabela.update_item(Key={"pk": "CHAVE#" + c["n"], "sk": "A"}, UpdateExpression="SET mes = :m, baixou = :n", ExpressionAttributeValues={":m": mes, ":n": n + 1})
+    return True
+
+
 # ------------------------------------------------------------------ pedidos
-
-def pedidos(jog):
-    """As compras do jogador, da mais nova para a mais antiga."""
-    q = {"KeyConditionExpression": Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("PED#"), "ScanIndexForward": False, "ConsistentRead": True, "Limit": 100}
-    ns = [i["sk"].rsplit("#", 1)[1] for i in tabela.query(**q)["Items"]]
-    if not ns:
-        return []
-    r = banco.batch_get_item(RequestItems={tabela.name: {"Keys": [{"pk": "PEDIDO#" + n, "sk": "A"} for n in ns], "ConsistentRead": True}})
-    achei = {i["pk"][7:]: i for i in r["Responses"].get(tabela.name, [])}
-    return [{**achei[n], "n": n} for n in ns if n in achei and achei[n]["jog"] == jog]
-
-
-def refazer_vip(jog):
-    """O fim do VIP é sempre recalculado a partir das compras pagas. Por isso, repetir não soma duas vezes."""
-    for _ in range(6):
-        eu = pegar("JOG#" + jog)
-        if not eu:
-            return 0
-        fim = 0
-        for p in sorted((p for p in pedidos(jog) if p["estado"] == "pago"), key=lambda p: p["pago_em"]):
-            fim = max(fim, int(p["pago_em"])) + int(p["dias"]) * DIA
-        if mudar("JOG#" + jog, "A", Attr("vip").eq(eu["vip"]) if "vip" in eu else Attr("pk").exists() & Attr("vip").not_exists(), vip=fim):
-            mudar("JOG#" + jog, "FAZ", Attr("pk").exists(), vip=fim)      # o cartão da lista de fazendas
-            return fim
-    raise RuntimeError("o VIP mudou várias vezes ao mesmo tempo")
-
 
 def cpf_certo(texto):
     d = [int(c) for c in re.sub(r"\D", "", texto)]
@@ -218,49 +264,65 @@ def cpf_certo(texto):
     return "".join(map(str, d))
 
 
-def comprar(eu, nome, cpf):
-    """Cria o pedido e o Pix. Um pedido aberto há menos de 1 hora é aproveitado."""
+def _cabe(quem, maximo):
+    dia = int(agora() // DIA)
+    n = tabela.update_item(Key={"pk": f"LIMITE#{dia}#{quem}", "sk": "A"}, UpdateExpression="ADD n :u SET expira = :e", ReturnValues="ALL_NEW",
+                           ExpressionAttributeValues={":u": 1, ":e": (dia + 2) * DIA})["Attributes"]["n"]
+    return n <= maximo
+
+
+def aberto(sessao):
+    """O pedido que este navegador ainda não pagou."""
+    return next((p for p in meus(sessao)["pedidos"] if p["estado"] == "aberto" and int(p["criado"]) > agora() - DIA), None)
+
+
+def comprar(sessao, de_onde, tipo, nome, cpf):
+    """Cria o pedido e o Pix. Se já há um esperando pagamento, continua nele. Devolve a sessão."""
     if not aberta():
-        raise Erro("A loja ainda não está aberta.")
-    t = int(agora())
-    meus = pedidos(eu["jog"])
-    if any(p["estado"] == "aberto" and int(p["criado"]) > t - 3600 for p in meus):
-        return
-    if sum(int(p["criado"]) > t - DIA for p in meus) >= PEDIDOS_POR_DIA:
-        raise Erro("Você já abriu muitos pedidos hoje. Tente de novo amanhã.")
+        raise Erro("A venda ainda não abriu.")
+    if aberto(sessao):
+        return sessao
+    if tipo not in TIPOS:
+        raise Erro("Escolha se o jogo é para você ou para presente.")
     nome = " ".join(nome.split())
     if not re.fullmatch(r"[^\W\d_][\w .'\-]{4,99}", nome) or " " not in nome:
         raise Erro("Escreva o nome completo de quem vai pagar.")
     cpf = cpf_certo(cpf)
     if not cpf:
         raise Erro("Este CPF não está certo. Confira os números.")
-    n = "".join(secrets.choice(LETRAS) for _ in range(16))
-    p = {"pk": "PEDIDO#" + n, "sk": "A", "jog": eu["jog"], "estado": "criando", "valor": str(preco()), "dias": dias(), "teste": em_teste(), "criado": t, "expira": t + 400 * DIA}
-    if not tudo_ou_nada(("Put", {"Item": p}), ("Put", {"Item": {"pk": "JOG#" + eu["jog"], "sk": f"PED#{t:011d}#{n}"}}),
-                        ("ConditionCheck", {"Key": {"pk": "JOG#" + eu["jog"], "sk": "A"}, "ConditionExpression": Attr("pk").exists()})):
-        raise Erro("Não consegui criar o pedido. Tente de novo.")
+    if not _cabe(_resumo(segredos()["aviso"] + de_onde)[:24], PEDIDOS_POR_DIA) or not _cabe("todos", PEDIDOS_NO_TOTAL):
+        raise Erro("Foram muitos pedidos hoje. Tente de novo amanhã.")
+    t, n = int(agora()), _codigo()
+    tabela.put_item(Item={"pk": "PEDIDO#" + n, "sk": "A", "tipo": tipo, "estado": "criando", "valor": str(preco()), "teste": em_teste(), "criado": t, "expira": t + 400 * DIA},
+                    ConditionExpression=Attr("pk").not_exists())
     try:
         cliente = asaas("POST", "/customers", {"name": nome, "cpfCnpj": cpf, "notificationDisabled": True, "externalReference": n})
+        # o código fica na descrição para o vendedor achá-lo no Asaas se o comprador o perder. Ele só vale depois de pago
         cobranca = asaas("POST", "/payments", {"customer": cliente["id"], "billingType": "PIX", "value": preco(), "dueDate": datetime.fromtimestamp(t, BRASILIA).strftime("%Y-%m-%d"),
-                                               "description": f"Whey to a Million: VIP de {dias()} dia{'s' if dias() > 1 else ''}", "externalReference": n})
+                                               "description": f"{TIPOS[tipo]}. Código {bonito(n)}", "externalReference": n})
         # guardada antes do QR: daqui em diante ela já pode ser paga
-        mudar("PEDIDO#" + n, "A", Attr("estado").eq("criando"), cobranca=cobranca["id"])
+        mudar("PEDIDO#" + n, Attr("estado").eq("criando"), cobranca=cobranca["id"])
         qr = asaas("GET", f"/payments/{cobranca['id']}/pixQrCode")
         if not re.fullmatch(r"[A-Za-z0-9+/=\s]{50,200000}", qr["encodedImage"]):
             raise FalhaAsaas(0, "QR Code torto")
-        mudar("PEDIDO#" + n, "A", Attr("estado").eq("criando"), estado="aberto", copia=qr["payload"], qr="".join(qr["encodedImage"].split()))
+        mudar("PEDIDO#" + n, Attr("estado").eq("criando"), estado="aberto", copia=qr["payload"], qr="".join(qr["encodedImage"].split()))
     except (FalhaAsaas, KeyError) as e:
         print("ERRO ao criar cobrança:", type(e).__name__, e, flush=True)
-        mudar("PEDIDO#" + n, "A", Attr("estado").eq("criando"), estado="falhou")
+        mudar("PEDIDO#" + n, Attr("estado").eq("criando"), estado="falhou")
         if isinstance(e, FalhaAsaas) and e.codigo == 400 and e.texto:
             raise Erro("O Asaas não aceitou: " + e.texto) from None
         raise Erro("O Asaas não respondeu. Nada foi cobrado. Tente de novo em um minuto.") from None
+    return _anotar(sessao, pedidos=n, **({"chaves": n} if tipo == "jogo" else {}))
+
+
+def bonito(n):
+    return "-".join(n[i:i + 4] for i in range(0, len(n), 4))
 
 
 def acertar(n):
-    """Pergunta ao Asaas como está a cobrança e deixa o pedido e o VIP iguais. Pode repetir à vontade."""
+    """Pergunta ao Asaas como está a cobrança e deixa o pedido igual. Pode repetir à vontade."""
     p = pegar("PEDIDO#" + n)
-    if not p or not p.get("cobranca"):
+    if not p or not p.get("cobranca") or "tipo" not in p:
         return None
     if p["teste"] != em_teste():
         return p["estado"]      # compra feita no outro ambiente do Asaas
@@ -269,29 +331,48 @@ def acertar(n):
         raise RuntimeError("a cobrança não é deste pedido")
     velho, s = p["estado"], c["status"]
     novo = "pago" if s in PAGO and round(float(c["value"]), 2) >= float(p["valor"]) else "devolvido" if s in DEVOLVIDO and velho in ("pago", "devolvido") else velho
-    if novo != velho:
-        campos = {"estado": novo, "mudou": int(agora())}
-        if novo == "pago" and "pago_em" not in p:
-            campos.update(pago_em=int(agora()), expira=int(agora()) + 6 * 365 * DIA)      # guardado pelo prazo dos impostos
-        mudar("PEDIDO#" + n, "A", Attr("estado").eq(velho), **campos)
-    p = pegar("PEDIDO#" + n)
-    if p["estado"] in ("pago", "devolvido"):
-        refazer_vip(p["jog"])
-    return p["estado"]
+    if novo == velho:
+        return velho
+    t = int(agora())
+    if novo == "pago" and "pago_em" not in p:
+        # o pagamento e o que ele libera entram juntos, uma vez só. Daqui em diante o pedido não expira: a chave depende dele
+        chave = {"pk": ("CHAVE#" if p["tipo"] == "jogo" else "VALE#") + n, "sk": "A", "criado": t, "pedido": n, **({} if p["tipo"] == "jogo" else {"usos": 0, "limite": 1})}
+        tudo_ou_nada(("Update", {"Key": {"pk": "PEDIDO#" + n, "sk": "A"}, "UpdateExpression": "SET estado = :p, pago_em = :t, mudou = :t REMOVE expira, qr, copia",
+                                 "ExpressionAttributeValues": {":p": "pago", ":t": t}, "ConditionExpression": Attr("estado").eq(velho)}), ("Put", {"Item": chave}))
+    else:
+        mudar("PEDIDO#" + n, Attr("estado").eq(velho), estado=novo, mudou=t)
+    return pegar("PEDIDO#" + n)["estado"]
 
 
-def olhar(eu):
+def olhar(sessao):
     """A página pergunta a cada poucos segundos. Se o aviso do Asaas falhar, isto resolve sozinho."""
-    meu = next((p for p in pedidos(eu["jog"]) if p["estado"] == "aberto"), None)
+    meu = aberto(sessao)
     if not meu:
         return None
     t = int(agora())
-    if t - int(meu.get("olhado", 0)) >= 15 and mudar("PEDIDO#" + meu["n"], "A", Attr("olhado").eq(meu["olhado"]) if "olhado" in meu else Attr("olhado").not_exists(), olhado=t):
+    if t - int(meu.get("olhado", 0)) >= 15 and mudar("PEDIDO#" + meu["n"], Attr("olhado").eq(meu["olhado"]) if "olhado" in meu else Attr("olhado").not_exists(), olhado=t):
         try:
             return acertar(meu["n"])
         except FalhaAsaas as e:
             print("ERRO ao olhar pedido:", e, flush=True)
     return "aberto"
+
+
+def cancelar(sessao):
+    """Desiste do Pix que ainda não foi pago. Se o pagamento chegou no meio, ele vale: devolve "pago"."""
+    p = aberto(sessao)
+    if not p:
+        return ""
+    try:
+        s = acertar(p["n"])
+        if s != "aberto":
+            return s
+        asaas("DELETE", "/payments/" + p["cobranca"])
+    except FalhaAsaas as e:
+        print("ERRO ao cancelar:", e, flush=True)
+        raise Erro("Não consegui cancelar agora. Tente de novo em um minuto.") from None
+    mudar("PEDIDO#" + p["n"], Attr("estado").eq("aberto"), estado="cancelado")
+    return "cancelado"
 
 
 def aviso(senha, corpo):
@@ -314,20 +395,15 @@ def aviso(senha, corpo):
     return True
 
 
-def _meu(eu, n):
-    p = next((p for p in pedidos(eu["jog"]) if p["n"] == n), None)
-    if not p:
-        raise Erro("Não achei este pedido.")
-    return p
-
-
 def pode_devolver(p):
     return p["estado"] == "pago" and agora() - int(p["pago_em"]) <= ARREPENDER
 
 
-def devolver(eu, n):
-    """Arrependimento em até 7 dias: devolve tudo pelo mesmo Pix e tira o VIP."""
-    p = _meu(eu, n)
+def devolver(sessao, n):
+    """Arrependimento em até 7 dias: devolve tudo pelo mesmo Pix. A chave, ou a que saiu do vale, deixa de valer."""
+    p = next((p for p in meus(sessao)["pedidos"] if p["n"] == n), None)
+    if not p:
+        raise Erro("Não achei este pedido.")
     if not pode_devolver(p):
         raise Erro("O prazo de 7 dias deste pedido já passou.")
     try:
@@ -336,12 +412,12 @@ def devolver(eu, n):
     except FalhaAsaas as e:
         print("ERRO ao devolver:", n[:4], e, flush=True)
         contato = os.environ.get("CONTATO", "")
-        raise Erro("Não consegui devolver agora. " + (f"Escreva para {contato} com o código do pedido." if contato else "Tente de novo mais tarde.")) from None
+        raise Erro("Não consegui devolver agora. " + (f"Escreva para {contato} com o código da compra." if contato else "Tente de novo mais tarde.")) from None
 
 
-def simular(eu):
+def simular(sessao):
     """Só no ambiente de testes: paga o Pix de mentira."""
-    p = next((p for p in pedidos(eu["jog"]) if p["estado"] == "aberto"), None)
+    p = aberto(sessao)
     if not em_teste() or not p:
         raise Erro("Não há pedido de teste aberto.")
     try:
@@ -350,28 +426,6 @@ def simular(eu):
     except FalhaAsaas as e:
         print("ERRO ao simular:", e, flush=True)
         raise Erro("O Asaas não confirmou o teste: " + (e.texto or "sem resposta")) from None
-
-
-def resgatar(eu, codigo):
-    """Leva para este jogador o VIP comprado em outro computador."""
-    n = re.sub(r"[^A-Z0-9]", "", codigo.upper()[:60])
-    p = pegar("PEDIDO#" + n) if re.fullmatch(NUMERO, n) else None
-    if not p or p["estado"] != "pago":
-        raise Erro("Não achei uma compra paga com este código.")
-    velho = p["jog"]
-    if velho == eu["jog"]:
-        raise Erro("Este VIP já está neste jogador.")
-    leva = {q["n"]: q for q in pedidos(velho) if q["estado"] == "pago"}
-    leva[n] = {**p, "n": n}
-    acoes = [("ConditionCheck", {"Key": {"pk": "JOG#" + eu["jog"], "sk": "A"}, "ConditionExpression": Attr("pk").exists()})]
-    for q in list(leva.values())[:30]:
-        sk = f"PED#{int(q['criado']):011d}#{q['n']}"
-        acoes += [("Update", {"Key": {"pk": "PEDIDO#" + q["n"], "sk": "A"}, "UpdateExpression": "SET jog = :novo", "ExpressionAttributeValues": {":novo": eu["jog"]}, "ConditionExpression": Attr("jog").eq(velho)}),
-                  ("Delete", {"Key": {"pk": "JOG#" + velho, "sk": sk}}), ("Put", {"Item": {"pk": "JOG#" + eu["jog"], "sk": sk}})]
-    if not tudo_ou_nada(*acoes):
-        raise Erro("Não consegui trazer o VIP agora. Tente de novo.")
-    refazer_vip(velho)
-    refazer_vip(eu["jog"])
 
 
 # ------------------------------------------------------------------ chamado pelo criar.sh depois de publicar

@@ -1,7 +1,8 @@
 [
+ {"versao": "0.15.0", "data": "2026-12-28", "itens": ["A corrida voltou: o cronômetro conta até $ 1 milhão e não para na pausa nem com o jogo fechado. Depois da meta, a fazenda continua.", "A vaca já vem com a plataforma de ordenha, pelo preço das duas juntas. O portão das vacas saiu.", "F5 mostra o seu personagem, de costas ou de frente.", "Toda fazenda recebe visitas. O dono pode pôr campainha ou senha na porta.", "O jogo agora é comprado aqui no site, uma vez só, e pode ser dado de presente com um vale."]},
  {"versao": "0.14.1", "data": "2026-12-28", "itens": ["O mapa da fazenda vai no máximo uma vez por hora."]},
  {"versao": "0.14.0", "data": "2026-12-28", "itens": ["O mapa da sua fazenda passa a ser enviado, sem o seu nome, para o futuro mentor do jogo aprender.", "Para desligar e apagar o mapa: tecla O, Mapa da fazenda."]},
- {"versao": "0.13.0", "data": "2026-12-28", "itens": ["Site do jogo e lançador, que mantém o jogo sempre na versão nova.", "Fazenda VIP: nome dourado com coroa e moldura na lista. É só aparência.", "O ícone do jogo agora é uma vaquinha."]},
+ {"versao": "0.13.0", "data": "2026-12-28", "itens": ["Site do jogo e lançador, que mantém o jogo sempre na versão nova.", "O ícone do jogo agora é uma vaquinha."]},
  {"versao": "0.12.0", "data": "2026-12-28", "itens": ["Voz nas visitas: quem está a até 10 metros se ouve, sem apertar nada.", "Preferências (tecla O): desligue a voz geral, o seu microfone ou só uma pessoa.", "A tecla N liga e desliga o microfone."]},
  {"versao": "0.11.0", "data": "2026-12-28", "itens": ["Visite as fazendas dos outros jogadores pela tecla V.", "Quem está na mesma fazenda se vê como personagem, ao vivo.", "Escolha entre 20 personagens e use falas prontas pela tecla C."]},
  {"versao": "0.10.0", "data": "2026-12-28", "itens": ["16 missões, uma por vez. Cada uma põe um enfeite na fazenda."]},

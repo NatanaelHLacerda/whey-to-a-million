@@ -28,10 +28,10 @@ case "$e" in *IN_PROGRESS) sair "A AWS ainda está trabalhando nesta pilha ($e).
 echo
 echo "Conta: $conta    Região: São Paulo ($REGIAO)"
 echo "Vou fazer 4 coisas, sem apagar nada:"
-echo "  1. Atualizar o servidor do jogo (voz e VIP). O ranking continua lá."
+echo "  1. Atualizar o servidor do jogo . O ranking continua lá."
 echo "  2. Criar ou atualizar o site e a fábrica que monta o jogo."
 echo "  3. Montar a versão mais nova do jogo e publicar. Depois a AWS confere o GitHub a cada 24 horas."
-echo "  4. Ligar o Asaas, se você já tiver a chave."
+echo "  4. Ligar o Asaas, que recebe o Pix de quem compra o jogo, se você já tiver a chave."
 echo "Leva uns 15 minutos. Deixe esta tela aberta."
 read -rp "Digite SIM para continuar: " r; [ "${r^^}" = SIM ] || { echo "Cancelado. Nada mudou."; exit 0; }
 
@@ -76,7 +76,7 @@ tem=$(cofre asaas)
 echo "A chave nunca vai para o jogo, para o GitHub nem para o Claude. Ela fica no cofre da sua conta da AWS."
 echo "Comece pela chave de TESTE (sandbox.asaas.com, menu Integrações). Ela começa com \$aact_hmlg_"
 [ -n "$tem" ] && echo "Já existe uma chave guardada. ENTER mantém a atual."
-[ -z "$tem" ] && echo "Ainda não tem? Aperte ENTER. O site funciona, e a loja fica fechada até você rodar este comando de novo."
+[ -z "$tem" ] && echo "Ainda não tem? Aperte ENTER. O site funciona, mas ninguém compra nem baixa o jogo até você rodar este comando de novo."
 while :; do
   read -rsp "Cole a chave de API do Asaas (ela não aparece na tela) e aperte ENTER: " chave; echo
   chave=$(tr -d ' \r\n\t' <<< "$chave"); case "$chave" in
@@ -107,9 +107,9 @@ if [[ $loja == "sem e-mail"* ]]; then
 fi
 echo
 case "${loja%%|*}" in
-  teste) echo "PRONTO. A loja está em MODO DE TESTE: compre um VIP pelo jogo e use o botão Simular o pagamento.";;
-  aberta) echo "PRONTO. A loja está ABERTA e vende de verdade.";;
-  "sem chave") echo "PRONTO. O site está no ar, e a loja fica fechada até você ter a chave do Asaas.";;
+  teste) echo "PRONTO. A loja está em MODO DE TESTE: compre no site e use o botão Simular o pagamento. A compra de teste não libera o arquivo do jogo."; echo "Para vender de verdade, rode de novo com a chave \$aact_prod_ do Asaas.";;
+  aberta) echo "PRONTO. A loja está ABERTA e vende o jogo de verdade.";;
+  "sem chave") echo "PRONTO. O site está no ar, mas a venda e o download ficam fechados até você ter a chave do Asaas.";;
   *) echo "O site está no ar, mas o Asaas não aceitou a ligação: ${loja#*|}"; echo "Confira a chave e rode este comando de novo.";;
 esac
 echo; echo "Endereço do site (pode divulgar e mandar para o Claude):"; echo "  $site"

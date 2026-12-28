@@ -1,12 +1,16 @@
 class_name Jogador
 extends CharacterBody3D
-## Primeira pessoa. Ferramentas: 1 manuseio, 2 chave inglesa.
+## Primeira pessoa, ou terceira com F5. Ferramentas: 1 manuseio, 2 chave inglesa.
 
 const SENSIBILIDADE := 0.0022
 const LANCAR := 9.0
+const LONGE := 3.8               # da cabeça à câmera de fora
 
 var mundo: Node3D
-var camera := Camera3D.new()
+var camera := Camera3D.new()     # os olhos: a mira sai sempre daqui
+var vista := 0                   # 0 primeira pessoa, 1 de costas, 2 de frente
+var corpo := Boneco.new()        # só aparece em terceira pessoa
+var _fora := Camera3D.new()
 var ferramenta := 1
 var alvo: Object = null:          # o objeto pode sumir (vendido) entre um passo e outro
 	get:
@@ -45,6 +49,13 @@ func _init() -> void:
 	camera.far = 2200
 	camera.near = 0.06
 	add_child(camera)
+	_fora.top_level = true
+	_fora.fov = camera.fov
+	_fora.far = camera.far
+	add_child(_fora)
+	corpo.visible = false
+	corpo.rotation.y = PI       # o modelo olha para trás
+	add_child(corpo)
 	_montar_modelos()
 
 
@@ -64,6 +75,9 @@ func _ready() -> void:
 	_raio.material_override = Malhas.material(Color("7fe0e2"), 2.0, true)
 	_raio.top_level = true
 	_raio.visible = false
+	var ouvido := AudioListener3D.new()      # a voz dos outros chega à cabeça, não à câmera de fora
+	camera.add_child(ouvido)
+	ouvido.make_current()
 	trocar(1)
 
 
@@ -99,8 +113,40 @@ func trocar(n: int) -> void:
 	largar()
 	cancelar()
 	ferramenta = n
+	_mostrar_ferramenta()
+
+
+func _mostrar_ferramenta() -> void:
 	for i: int in _modelos:
-		_modelos[i].visible = i == n and not mundo.visitando
+		_modelos[i].visible = i == ferramenta and vista == 0 and not mundo.visitando
+
+
+## F5: primeira pessoa, de costas, de frente, e de novo.
+func trocar_vista() -> void:
+	vista = (vista + 1) % 3
+	olhar()
+
+
+func olhar() -> void:
+	corpo.visible = vista != 0
+	_mostrar_ferramenta()
+	if vista != 0:
+		corpo.cara = Rede.cara
+		_por_camera()
+	(_fora if vista != 0 else camera).make_current()
+
+
+## Atrás ou na frente do personagem, e mais perto se houver algo no meio.
+func _por_camera() -> void:
+	var frente := -camera.global_basis.z
+	var olho := camera.global_position + Vector3.UP * 0.3
+	var para := olho + (-frente if vista == 1 else frente) * LONGE
+	para.y = maxf(para.y, 0.25)
+	var r := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(olho, para, collision_mask, [get_rid()]))
+	if r:
+		para = olho.lerp(r.position, 0.9)
+	if para.distance_to(olho) > 0.05:
+		_fora.look_at_from_position(para, camera.global_position + frente * 6.0 if vista == 1 else olho)
 
 
 # ------------------------------------------------------------------ entrada
@@ -111,6 +157,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		rotate_y(-e.relative.x * SENSIBILIDADE)
 		camera.rotation.x = clampf(camera.rotation.x - e.relative.y * SENSIBILIDADE, -1.5, 1.5)
+	elif e is InputEventKey and e.physical_keycode == KEY_F5:
+		if e.pressed and not e.echo:
+			trocar_vista()
 	elif mundo.visitando:      # visita só anda e olha
 		return
 	elif e is InputEventMouseButton:
@@ -372,10 +421,14 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(_dt: float) -> void:
+	if vista != 0:
+		corpo.cara = Rede.cara
+		corpo._mexer(Vector2(velocity.x, velocity.z).length(), 0.0 if is_on_floor() else absf(velocity.y) + 1.3)
+		_por_camera()
 	_mostrar_molde()
 	_raio.visible = segurando != null and is_instance_valid(segurando)
 	if _raio.visible:
-		var a: Vector3 = _modelos[1].to_global(Vector3(0, 0, -0.26))
+		var a: Vector3 = _modelos[1].to_global(Vector3(0, 0, -0.26)) if vista == 0 else to_global(Vector3(0.42, 0.95, -0.25))
 		var b := segurando.global_position + (Vector3(0, 0.8, 0) if segurando is Vaca else Vector3.ZERO)
 		_raio.global_position = (a + b) / 2.0
 		var eixo := (b - a).normalized()

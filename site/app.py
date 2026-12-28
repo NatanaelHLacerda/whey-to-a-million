@@ -10,12 +10,13 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import time
 import traceback
 import urllib.request
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qsl, quote, urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import boto3
 from botocore.config import Config
@@ -70,8 +71,8 @@ def ir(para):
 
 
 class Pedido:
-    def __init__(s, metodo, caminho, q, cab, corpo, https):
-        s.metodo, s.caminho, s.q, s.cab, s.corpo, s.https = metodo, caminho, q, cab, corpo, https
+    def __init__(s, metodo, caminho, q, cab, corpo, https, de_onde):
+        s.metodo, s.caminho, s.q, s.cab, s.corpo, s.https, s.de_onde = metodo, caminho, q, cab, corpo, https, de_onde
         s.nome = "__Host-sessao" if https else "sessao"
         try:
             b = SimpleCookie(cab.get("cookie", ""))
@@ -90,26 +91,57 @@ class Pedido:
 # ------------------------------------------------------------------ baixar
 
 _s3 = None
+_passes = {}      # fora da AWS: endereços de uso curto, como os que o S3 dá
 
 
-def arquivo(chave):
-    """Os arquivos ficam guardados na AWS e saem por um endereço que vale 5 minutos. Há um limite por dia, contra conta alta."""
+def liberar(c, chave):
+    """O endereço de um arquivo do jogo, para quem tem uma chave que vale. Dura 5 minutos. Quem recusa explica com loja.Erro."""
     global _s3
     a = ARQUIVOS.get(chave)
     if not a:
-        return None
+        raise loja.Erro("Este arquivo não é da versão de hoje. Atualize a página.")
+    if c["teste"]:
+        raise loja.Erro("Esta compra foi só um teste, sem dinheiro de verdade, e por isso não libera o arquivo. Todo o resto funcionou.")
     if a["tamanho"] > 10_000_000:
+        if not loja.contar_download(c):
+            raise loja.Erro("Esta chave já baixou o jogo muitas vezes neste mês. Tente de novo no mês que vem.")
         dia = int(loja.agora() // loja.DIA)
         n = loja.tabela.update_item(Key={"pk": "SITE", "sk": f"BAIXAR#{dia}"}, UpdateExpression="ADD n :u SET expira = :e", ReturnValues="ALL_NEW",
                                     ExpressionAttributeValues={":u": 1, ":e": (dia + 60) * loja.DIA})["Attributes"]["n"]
         if n > int(os.environ.get("BAIXAR_POR_DIA") or 1000):
-            return Resposta(paginas.recado("Muitos downloads hoje", "O limite de downloads de hoje acabou. Tente de novo amanhã."), 503)
+            raise loja.Erro("O limite de downloads de hoje acabou. A sua chave continua valendo: tente de novo amanhã.")
     if not os.environ.get("BALDE"):      # fora da AWS
-        with open(os.path.join(os.environ.get("ARQUIVOS", "arquivos"), chave), "rb") as f:
-            return Resposta(f.read(), tipo="application/octet-stream", content_disposition=f'attachment; filename="{a["nome"]}"')
+        passe = secrets.token_urlsafe(24)
+        _passes[passe] = (chave, time.time() + 300)
+        return "/arquivo/" + passe
     _s3 = _s3 or boto3.client("s3", config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
-    return Resposta(codigo=302, location=_s3.generate_presigned_url("get_object", ExpiresIn=300, Params={
-        "Bucket": os.environ["BALDE"], "Key": chave, "ResponseContentDisposition": f'attachment; filename="{a["nome"]}"'}))
+    return _s3.generate_presigned_url("get_object", ExpiresIn=300, Params={"Bucket": os.environ["BALDE"], "Key": chave, "ResponseContentDisposition": f'attachment; filename="{a["nome"]}"'})
+
+
+def arquivo(passe):
+    chave, ate = _passes.get(passe, ("", 0))
+    if ate < time.time():
+        return None
+    with open(os.path.join(os.environ.get("ARQUIVOS", "arquivos"), chave), "rb") as f:
+        return Resposta(f.read(), tipo="application/octet-stream", content_disposition=f'attachment; filename="{ARQUIVOS[chave]["nome"]}"')
+
+
+def lancador(p):
+    """O lançador mostra a chave e o arquivo que quer. Só com a chave, confere se ela vale."""
+    try:
+        d = json.loads(p.corpo[:2000])
+        c = loja.chave(d["chave"])
+        if not c:
+            return Resposta(json.dumps({"erro": "Esta chave não vale. Confira as letras.", "chave": False}, ensure_ascii=False), 403, JSON)
+        r = {"chave": True}
+        if d.get("arquivo"):
+            url = liberar(c, d["arquivo"])
+            r["url"] = url if url.startswith("https://") else ("https://" if p.https else "http://") + p.cab.get("host", "") + url
+    except loja.Erro as e:
+        return Resposta(json.dumps({"erro": str(e)}, ensure_ascii=False), 409, JSON)
+    except (ValueError, KeyError, TypeError):
+        return Resposta('{"erro": "pedido torto"}', 400, JSON)
+    return Resposta(json.dumps(r), tipo=JSON)
 
 
 # ------------------------------------------------------------------ quem está com a fazenda aberta
@@ -122,7 +154,7 @@ def fazendas():
         _faz["t"] = time.time()
         try:
             with urllib.request.urlopen(os.environ["JOGO"] + "/fazendas", timeout=3) as r:
-                _faz["lista"] = [{"nome": str(f["nome"])[:16], "fat": int(f["fat"]), "gente": int(f["gente"]), "vip": f.get("vip") is True} for f in json.load(r)["lista"][:8]]
+                _faz["lista"] = [{"nome": str(f["nome"])[:16], "fat": int(f["fat"]), "gente": int(f["gente"])} for f in json.load(r)["lista"][:8]]
         except Exception as e:
             print("ERRO na lista de fazendas:", type(e).__name__, flush=True)
     return _faz["lista"]
@@ -130,7 +162,7 @@ def fazendas():
 
 # ------------------------------------------------------------------ entrada
 
-SOLTAS = {"/": paginas.inicio, "/baixar": paginas.baixar, "/novidades": paginas.novidades, "/ajuda": paginas.ajuda, "/termos": paginas.termos, "/privacidade": paginas.privacidade}
+SOLTAS = {"/": paginas.inicio, "/novidades": paginas.novidades, "/ajuda": paginas.ajuda, "/termos": paginas.termos, "/privacidade": paginas.privacidade}
 
 
 def atender(p):
@@ -141,23 +173,30 @@ def atender(p):
     if p.metodo == "GET":
         if c in SOLTAS:
             return Resposta(SOLTAS[c]())
-        if c == "/vip":
-            eu = loja.jogador(p.sessao)
-            return Resposta(paginas.vip(eu, loja.pedidos(eu["jog"]) if eu else [], p.q.get("aviso", "")))
+        if c == "/comprar":
+            return Resposta(paginas.comprar(loja.aberto(p.sessao), {"tipo": p.q.get("para", "")}))
+        if c == "/baixar":
+            return Resposta(paginas.baixar(loja.meus(p.sessao), p.q.get("aviso", "")))
+        if c == "/vip":      # quem tem um jogo antigo ainda pode clicar no botão que saiu
+            return ir("/")
         if c == "/versao.json":
             return Resposta(json.dumps({**VERSAO, "novidades": paginas.NOVIDADES[:3], "site": ler("versao.txt").strip()}, ensure_ascii=False), tipo=JSON)
         if c.startswith("/arquivo/"):
             return arquivo(c[9:]) or nada()
         if c in ("/baixar/windows", "/baixar/linux"):
-            x = VERSAO.get("lancador", {}).get(c[8:])
-            return ir("/arquivo/" + quote(x["arquivo"])) if x else nada()
+            x, cs = VERSAO.get("lancador", {}).get(c[8:]), loja.meus(p.sessao)["chaves"]
+            if not x or not cs:
+                return ir("/baixar")
+            try:
+                return Resposta(codigo=302, location=liberar(loja.chave(cs[0]["n"]), x["arquivo"]))
+            except loja.Erro as e:
+                return Resposta(paginas.baixar(loja.meus(p.sessao), str(e), True), 409)
         if c == "/api/fazendas":
             return Resposta(json.dumps(fazendas(), ensure_ascii=False), tipo=JSON)
         if c == "/api/pedido":
-            eu = loja.jogador(p.sessao)
-            return Resposta(json.dumps({"estado": loja.olhar(eu) if eu else None}), tipo=JSON)
+            return Resposta(json.dumps({"estado": loja.olhar(p.sessao)}), tipo=JSON)
         if c == "/robots.txt":
-            return Resposta("User-agent: *\nDisallow: /arquivo/\nDisallow: /api/\n", tipo="text/plain")
+            return Resposta("User-agent: *\nDisallow: /baixar/\nDisallow: /api/\n", tipo="text/plain")
         if c == "/favicon.ico":
             return ir("/estatico/img/vaca.svg")
         return nada()
@@ -166,46 +205,48 @@ def atender(p):
     if c == "/asaas/aviso":
         bom = loja.aviso(p.cab.get("asaas-access-token", ""), p.corpo)
         return Resposta("{}", 200 if bom else 401, JSON)
+    if c == "/api/baixar":
+        return lancador(p)
     if not p.daqui():
         return Resposta(paginas.recado("Pedido recusado", "Este pedido não veio de uma página do site."), 403)
     return loja_post(p, c, p.campos())
 
 
+def _com_sessao(p, para, sessao):
+    r = ir(para)
+    fim = ("; Secure" if p.https else "") + "; HttpOnly; SameSite=Lax; Path=/; Max-Age="
+    r.biscoitos.append(f"{p.nome}={sessao}{fim}{loja.DIAS_SESSAO * loja.DIA if sessao else 0}")
+    return r
+
+
 def loja_post(p, c, d):
-    if c == "/vip/entrar":
-        try:
-            s = loja.entrar(d.get("codigo", ""))
-        except loja.Erro as e:
-            return Resposta(paginas.vip(None, [], str(e), True), 400)
-        r = ir("/vip")
-        r.biscoitos.append(f"{p.nome}={s}; Path=/; Max-Age={loja.DIA}; HttpOnly; SameSite=Lax" + ("; Secure" if p.https else ""))
-        return r
-    if c == "/vip/sair":
-        loja.sair(p.sessao)
-        r = ir("/vip")
-        r.biscoitos.append(f"{p.nome}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax" + ("; Secure" if p.https else ""))
-        return r
-    if c not in ("/vip/comprar", "/vip/devolver", "/vip/resgatar", "/vip/simular"):
-        return nada()
-    eu = loja.jogador(p.sessao)
-    if not eu:
-        return ir("/vip")
     try:
-        if c == "/vip/comprar":
+        if c == "/comprar":
             if d.get("aceito") != "sim":
                 raise loja.Erro("Marque a caixa para continuar.")
-            loja.comprar(eu, d.get("nome", "")[:200], d.get("cpf", "")[:30])
-        elif c == "/vip/devolver":
+            return _com_sessao(p, "/comprar", loja.comprar(p.sessao, p.de_onde, d.get("tipo", ""), d.get("nome", "")[:200], d.get("cpf", "")[:30]))
+        if c == "/comprar/cancelar":
+            return ir("/baixar" if loja.cancelar(p.sessao) == "pago" else "/comprar")
+        if c == "/comprar/simular":
+            loja.simular(p.sessao)
+            return ir("/baixar?aviso=simular")
+    except loja.Erro as e:
+        return Resposta(paginas.comprar(loja.aberto(p.sessao), d, str(e)), 400)
+    try:
+        if c == "/baixar/codigo":
+            sessao, era = loja.usar(p.sessao, d.get("codigo", ""))
+            return _com_sessao(p, "/baixar?aviso=" + era, sessao)
+        if c == "/baixar/devolver":
             if d.get("certeza") != "sim":
                 raise loja.Erro("Marque a caixa para confirmar a devolução.")
-            loja.devolver(eu, d.get("n", ""))
-        elif c == "/vip/resgatar":
-            loja.resgatar(eu, d.get("codigo", ""))
-        else:
-            loja.simular(eu)
+            loja.devolver(p.sessao, d.get("n", ""))
+            return ir("/baixar?aviso=devolver")
+        if c == "/baixar/sair":
+            loja.sair(p.sessao)
+            return _com_sessao(p, "/baixar", "")
     except loja.Erro as e:
-        return Resposta(paginas.vip(loja.jogador(p.sessao) or eu, loja.pedidos(eu["jog"]), str(e), True, d if c == "/vip/comprar" else {}), 400)
-    return ir("/vip?aviso=" + c[5:])
+        return Resposta(paginas.baixar(loja.meus(p.sessao), str(e), True), 400)
+    return nada()
 
 
 def nada():
@@ -235,7 +276,7 @@ def evento(ev):
     cab = {k.lower(): v for k, v in (ev.get("headers") or {}).items()}
     if ev.get("cookies"):
         cab["cookie"] = "; ".join(ev["cookies"])
-    r = responder(Pedido(ev["requestContext"]["http"]["method"], ev["rawPath"], dict(parse_qsl(ev.get("rawQueryString") or "")), cab, corpo, True))
+    r = responder(Pedido(ev["requestContext"]["http"]["method"], ev["rawPath"], dict(parse_qsl(ev.get("rawQueryString") or "")), cab, corpo, True, ev["requestContext"]["http"].get("sourceIp", "")))
     return {"statusCode": r.codigo, "headers": r.cab, "cookies": r.biscoitos, "body": base64.b64encode(r.corpo).decode(), "isBase64Encoded": True}
 
 
@@ -269,7 +310,7 @@ class Porta(BaseHTTPRequestHandler):
             self.close_connection = True
             return self.send_error(413)
         cab = {k.lower(): v for k, v in self.headers.items()}
-        r = responder(Pedido(self.command, u.path, dict(parse_qsl(u.query)), cab, self.rfile.read(n), cab.get("x-forwarded-proto") == "https"))
+        r = responder(Pedido(self.command, u.path, dict(parse_qsl(u.query)), cab, self.rfile.read(n), cab.get("x-forwarded-proto") == "https", self.client_address[0]))
         self.send_response(r.codigo)
         for k, v in r.cab.items():
             self.send_header(k, v)

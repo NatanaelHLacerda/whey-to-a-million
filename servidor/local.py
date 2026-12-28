@@ -58,11 +58,6 @@ class Porta(BaseHTTPRequestHandler):
         u = urlsplit(self.path)
         hora.v = float(self.headers.get("X-Agora") or 0)
         corpo = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
-        if u.path == "/teste":      # só aqui: põe o site no ar e dá VIP, para testar o jogo sem o site
-            d = json.loads(corpo)
-            funcao.tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": d["site"]})
-            if d.get("jogador"):
-                funcao.tabela.update_item(Key={"pk": "JOG#" + d["jogador"], "sk": "A"}, UpdateExpression="SET vip = :v", ExpressionAttributeValues={":v": int(funcao.agora()) + int(d["segundos"])})
         try:
             r = funcao.handler({"requestContext": {"http": {"method": self.command, "sourceIp": self.client_address[0]}}, "rawPath": u.path, "queryStringParameters": dict(parse_qsl(u.query)), "body": corpo})
         except Exception:

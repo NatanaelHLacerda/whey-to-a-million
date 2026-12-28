@@ -2,7 +2,7 @@
 # Roda os grupos de teste ao mesmo tempo. Uso: GODOT=/caminho/do/godot sh testes/rodar.sh
 cd "$(dirname "$0")/.." || exit 1
 G="${GODOT:-godot}"; T=$(mktemp -d); R=0; PS=""
-for g in economia manual mouse lotes encaixes linha terreno falhas curvas skills quedas docas salvamento reabrir alimentador rapida caminhoes brechas missoes ranking visitas voz vip; do
+for g in vista porta cronometro compra economia manual mouse lotes encaixes linha terreno falhas curvas skills quedas docas salvamento reabrir alimentador rapida caminhoes brechas missoes ranking visitas voz; do
   "$G" --headless --fixed-fps 60 --quit-after 80000 res://testes/teste.tscn -- $g > "$T/$g" 2>&1 & PS="$PS $!"
 done
 for p in $PS; do wait "$p" || R=1; done

@@ -261,7 +261,7 @@ def visitas():
     ok([i["nome"] for i in lista()] == ["Bia do Whey", "Ana"], "a mais recente vem primeiro")
     ok(ir(ana, idb)[1]["espera"] == 6, "sozinho na fazenda, o jogo pergunta menos vezes")
     r = ir(bia, idb, v=77)[1]
-    ok(r["espera"] == 1 and r["gente"] == [{"jogador": ida, "nome": "Ana", "vip": False, "t": int(T[0] * 1000), "cara": 3, "fala": 0, "vez": 0, "passos": [0, 100, 0, -250, 90]}], "o dono vê quem chegou e por onde anda")
+    ok(r["espera"] == 1 and r["gente"] == [{"jogador": ida, "nome": "Ana", "t": int(T[0] * 1000), "cara": 3, "fala": 0, "vez": 0, "passos": [0, 100, 0, -250, 90]}], "o dono vê quem chegou e por onde anda")
     r = ir(ana, idb, fala=2, vez=1)[1]
     ok(r["gente"][0]["nome"] == "Bia do Whey" and r["v"] == 77, "a visita vê o dono e sabe se a fazenda mudou")
     ok(ir(bia, idb)[1]["gente"][0]["fala"] == 2, "a fala chega")
@@ -299,6 +299,67 @@ def visitas():
     pedir("/apagar", {"chave": bia.chave})
     ok(not [i for i in f.tabela.scan()["Items"] if idb in json.dumps(i, default=str)] and lista() == [], "apagar os dados apaga a fazenda também")
     ok(all(int(i.get("expira", 0)) > 0 for i in f.tabela.scan()["Items"] if i["pk"].split("#")[0] in ("SALA", "GENTE", "FAZENDAS")), "tudo das visitas tem prazo para sumir")
+
+
+def porta():
+    print("Campainha e senha")
+    limpar()
+    ana, bia, caio = Jogo(), Jogo(), Jogo()
+    ida, idb = (f.quem({"chave": x.chave}) for x in (ana, bia))
+    for x, n in ((ana, "Ana"), (bia, "Bia"), (caio, "Caio")):
+        x.nome(n)
+    boa = {"aberta": True, "planta": PLANTA, "vacas": [0, 2], "skills": [], "fat": 0, "missao": 0}
+    abrir = lambda **k: pedir("/fazenda", {"chave": ana.chave, **boa, **k})
+    bate = lambda x, ip="1.1.1.1", **k: pedir("/entrar", {"chave": x.chave, "dono": ida, **k}, ip=ip)
+    ir = lambda x, **k: pedir("/sala", {"chave": x.chave, "dono": ida, "passos": [0, 100, 0, -250, 90], "cara": 3, "fala": 0, "vez": 0, "v": 0, **k})
+    atende = lambda x, deixa: pedir("/atender", {"chave": ana.chave, "jogador": f.quem({"chave": x.chave}), "deixa": deixa})
+    cartao = lambda: pedir("/fazendas", metodo="GET")[1]["lista"][0]
+    velha = lambda: pedir("/fazenda", metodo="GET", jogador=ida)[0]
+    ok(bate(bia)[0] == 404, "fazenda que não existe")
+    abrir()
+    ok(bate(bia)[1]["planta"] == PLANTA and cartao()["porta"] == 0 and velha() == 200 and ir(bia)[0] == 200, "sem dizer nada, a porta fica aberta")
+    ir(bia, sair=True)
+
+    abrir(porta=1)
+    ok(cartao()["porta"] == 1 and velha() == 403 and ir(bia)[0] == 403, "com campainha, ninguém entra direto, nem com um jogo antigo")
+    ok(bate(bia)[0] == 409 and "não está na fazenda" in bate(bia)[1]["erro"], "sem o dono lá, a campainha não toca")
+    ok(ir(ana, porta=1)[1]["toca"] == [] and bate(bia) == (200, {"toca": True}), "com ele lá, toca")
+    r = ir(ana, porta=1)[1]
+    ok(r["toca"] == [{"jogador": idb, "nome": "Bia"}] and r["espera"] == 1 and "toca" not in str(ir(caio)[1]), "e só o dono fica sabendo")
+    ok(ir(bia)[0] == 403 and pedir("/atender", {"chave": bia.chave, "jogador": idb, "deixa": True})[0] == 404 and ir(bia)[0] == 403, "quem toca não abre a própria porta")
+    ok(atende(bia, True)[0] == 200 and bate(bia)[1]["planta"] == PLANTA and ir(bia)[0] == 200 and ir(caio)[0] == 403, "o dono abre só para quem ele quis")
+    ok(ir(ana, porta=1)[1]["toca"] == [] and atende(bia, True)[0] == 404, "e a campainha para")
+    for _ in range(20):
+        T[0] += 10
+        ir(bia), ir(ana)
+    ok(ir(bia)[0] == 200 and bate(bia)[0] == 200, "quem está dentro continua e vê as mudanças")
+    T[0] += 30
+    ok(ir(bia)[0] == 200, "se a internet dela piscar, ela volta sem tocar de novo")
+    ir(ana), bate(caio)
+    ok(atende(caio, False)[0] == 200 and bate(caio)[0] == 403 and "não abriu" in bate(caio)[1]["erro"] and ir(ana, porta=1)[1]["toca"] == [], "recusado, não toca de novo logo em seguida")
+    T[0] += 61
+    ir(ana), bate(caio)
+    ok(len(ir(ana, porta=1)[1]["toca"]) == 1, "um minuto depois pode tentar outra vez")
+    T[0] += 9
+    ok(ir(ana, porta=1)[1]["toca"] == [], "quem desiste some da campainha")
+
+    ok(abrir(porta=2)[0] == 409 and abrir(porta=2, senha="ab")[0] == 400 and abrir(porta=2, senha=7)[0] == 400 and abrir(porta=3)[0] == 400, "senha é preciso escolher, com 3 letras ou mais")
+    abrir(porta=2, senha=" vaca 1 ")
+    T[0] += 700
+    ok("vaca 1" not in repr(f.tabela.scan()["Items"]) and "trava" not in str(cartao()), "a senha fica embaralhada no banco e não aparece na lista")
+    ok(bate(caio)[0] == 403 and "pede uma senha" in bate(caio)[1]["erro"] and bate(caio, senha="vaca")[1]["erro"] == "Senha errada" and ir(caio)[0] == 403, "sem a senha certa, ninguém entra")
+    ok(bate(caio, senha="vaca 1")[1]["planta"] == PLANTA and ir(caio)[0] == 200, "com ela, entra, mesmo sem o dono")
+    ok(abrir(porta=2)[0] == 200 and bate(bia, senha="vaca 1")[0] == 200, "o dono não precisa mandar a senha de novo a cada notícia")
+    r = [bate(bia, "7.7.7.7", senha="x")[0] for _ in range(3)]
+    ok(r == [200] * 3, "quem já entrou não é testado de novo")
+    d = Jogo()
+    d.nome("Davi")
+    r = [bate(d, "7.7.7.7", senha=f"x{i}")[0] for i in range(11)]
+    ok(r == [403] * 10 + [429] and bate(d, "8.8.8.8", senha="vaca 1")[0] == 200, "depois de 10 erros, é preciso esperar; os outros não são afetados")
+    abrir(porta=0)
+    ok(bate(Jogo())[0] == 409 and velha() == 200, "voltar a abrir libera todos os que têm nome")
+    bate(caio), pedir("/apagar", {"chave": ana.chave})
+    ok(not f.tudo_de("PORTA#" + ida), "apagar os dados apaga a porta também")
 
 
 def voz():
@@ -359,39 +420,6 @@ def voz():
     ok(all(int(i.get("expira", 0)) > 0 for i in f.tabela.scan()["Items"] if i["pk"].startswith("VOZ")) and "QUJDREVG" not in json.dumps(f.tabela.scan()["Items"], default=repr), "a voz não é gravada, e as ligações têm prazo para sumir")
     f.mandar = certa
     del os.environ["VOZ"]
-
-
-def vip():
-    print("VIP e site")
-    limpar()
-    a, b = Jogo(), Jogo()
-    ia = f.quem({"chave": a.chave})
-    v = lambda j, **k: pedir("/vip", {"chave": j.chave, **k})
-    ok(pedir("/site", metodo="GET") == (200, {"site": ""}) and v(a)[1]["vip"] == 0, "sem site e sem VIP")
-    ok(v(a, entrar=True)[0] == 409, "sem nome não entra no site")
-    a.nome("Vera"), b.nome("Bruno")
-    ok(v(a, entrar=True)[0] == 409, "sem site no ar, o jogo avisa")
-    f.tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": "https://site"})
-    c, r = v(a, entrar=True)
-    guardado = [i for i in f.tabela.scan()["Items"] if i["pk"].startswith("ENTRA#")]
-    ok(c == 200 and r["site"] == "https://site" and re.fullmatch("[%s]{8}" % f.LETRAS, r["codigo"]) and guardado[0]["jog"] == ia and guardado[0]["expira"] == int(T[0]) + 900, "código de entrada de 15 minutos")
-    ok(r["codigo"] not in json.dumps(guardado, default=repr), "o código não fica escrito no banco")
-    fim = int(T[0]) + 1000
-    f.tabela.update_item(Key={"pk": "JOG#" + ia, "sk": "A"}, UpdateExpression="SET vip = :v", ExpressionAttributeValues={":v": fim})
-    a.nome("Vera Nova")
-    ok(v(a)[1]["vip"] == fim, "trocar o nome não perde o VIP")
-    abre = lambda j: pedir("/fazenda", {"chave": j.chave, "aberta": True, "planta": PLANTA, "vacas": [], "skills": [], "fat": 1, "missao": 0})
-    ir = lambda j: pedir("/sala", {"chave": j.chave, "dono": ia, "passos": [0, 0, 0, 0, 0], "cara": 1, "fala": 0, "vez": 0, "v": 0, "vip": True})[1]
-    abre(a), abre(b)
-    lista = lambda: {i["nome"]: i["vip"] for i in pedir("/fazendas", metodo="GET")[1]["lista"]}
-    ok(lista() == {"Vera Nova": True, "Bruno": False}, "a lista mostra quem é VIP")
-    ir(a), ir(b)
-    ok(ir(b)["gente"][0]["vip"] is True and ir(a)["gente"][0]["vip"] is False, "na fazenda também, e ninguém se faz de VIP")
-    T[0] += 1001
-    ir(a), ir(b)
-    ok(not any(lista().values()) and ir(b)["gente"][0]["vip"] is False, "vencido, some sozinho")
-    pedir("/apagar", {"chave": a.chave})
-    ok(v(a)[1]["vip"] == 0, "apagar os dados apaga o VIP")
 
 
 def juntos():
@@ -461,7 +489,7 @@ def iguais_ao_jogo():
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, voz, vip, mapas, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, porta, voz, mapas, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

@@ -77,7 +77,7 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 ## Bom saber
 
 - O aviso de gasto olha a conta inteira da AWS, não só o jogo. Ele avisa, mas não desliga nada, e pode levar algumas horas.
-- **Site e VIP:** o `site/criar.sh` atualiza este servidor e cria o site. Veja `site/LEIA-ME.md`.
+- **Site e venda do jogo:** o `site/criar.sh` atualiza este servidor e cria o site. Veja `site/LEIA-ME.md`.
 - **Atualizar:** a AWS só olha a pasta `aws/`. Copiar `servidor/modelo.yaml` para `aws/modelo.yaml` no `main` atualiza o servidor. Os tempos continuam lá.
 - **Esqueceu a senha:** abra de novo o endereço **Metricas** e crie outra.
 - **O endereço Metricas vazou:** rode o `criar.sh` de novo e digite **TROCAR** quando ele perguntar. O antigo para de valer.
