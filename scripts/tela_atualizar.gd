@@ -10,6 +10,7 @@ var _barra := ProgressBar.new()
 var _pede := VBoxContainer.new()      # a chave da compra, pedida uma vez
 var _campo := LineEdit.new()
 var _dentro := Atualizador.new()
+var _andava := false
 
 
 func _init(h: Hud) -> void:
@@ -56,8 +57,11 @@ func _ready() -> void:
 	Rede.mudou.connect(func() -> void:
 		if visible and not Rede.velha():      # o site voltou para a versão de antes
 			visible = false
+			if _andava:
+				Partida.jogando = true
+				get_tree().paused = false
 			if not hud._tela.visible:
-				hud.pausar())
+				hud.abrir_menu())
 	if Rede.velha():
 		abrir.call_deferred()
 
@@ -66,6 +70,7 @@ func abrir() -> void:
 	if visible:
 		return
 	var salvou: bool = not hud.mundo.visitando and hud.mundo.salvar()
+	_andava = Partida.jogando
 	Partida.jogando = false
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

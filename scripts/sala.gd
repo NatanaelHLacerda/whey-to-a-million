@@ -4,7 +4,7 @@ extends Node
 ## e recebe o caminho dos outros. Também publica a fazenda do dono, para as visitas verem como ela está.
 
 const GUARDA_MS := 2400        # quanto do caminho vai em cada notícia: sobra, para o caso de uma se perder
-const PAUSA_MAX_MS := 600_000
+const LONGE_MAX_MS := 600_000
 
 signal mudou                   # alguém chegou ou saiu
 
@@ -25,7 +25,7 @@ var _publica := 0
 var _publicando := false
 var _ocupada := false
 var _comecou := false
-var _visto := 0                # última vez com o jogador diante do jogo, sem pausa
+var _visto := 0                # última vez com o jogador diante da fazenda, fora do menu
 var _ouviu := 0                # última resposta do servidor
 var _desvio := 0.0             # hora do servidor menos a deste computador
 var _ida := INF
@@ -54,14 +54,14 @@ func _ready() -> void:
 
 ## Quem tem nome recebe visitas. A fazenda só entra no ar depois que o dono aperta Continuar.
 func _aberta() -> bool:
-	return Rede.ligada() and Rede.nome != "" and _comecou and Time.get_ticks_msec() - _visto < PAUSA_MAX_MS
+	return Rede.ligada() and Rede.nome != "" and _comecou and Time.get_ticks_msec() - _visto < LONGE_MAX_MS
 
 
 func _process(_dt: float) -> void:
 	var t := Time.get_ticks_msec()
 	if Partida.jogando:
 		_comecou = true
-		if not Hud.longe:
+		if mundo.hud.presente():
 			_visto = t
 	if t >= _anota:
 		_anota = t + int(Dados.PASSO_S * 1000.0)

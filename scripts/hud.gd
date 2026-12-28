@@ -1,6 +1,6 @@
 class_name Hud
 extends CanvasLayer
-## Tela do jogo: meta, saldo e custos, produção, loja, skills, pausa e fim.
+## Tela do jogo: meta, saldo e custos, produção, loja, skills e menu.
 
 const NAVY := Color("142b38")
 const TEAL := Color("0b7e86")
@@ -52,7 +52,6 @@ var _jogador: TelaJogador
 var _atualize: TelaAtualizar
 var _na_vitoria := false
 static var longe := false      # minimizado ou atrás de outra janela. A fábrica continua
-var _subiu_longe := 0           # patente ganha nessa hora: a tela espera o jogador voltar
 var _medalha: Medalha
 var _patente: Label
 var _t_medalha: Medalha
@@ -126,7 +125,7 @@ func _ready() -> void:
 	if Partida.tempo > 0.0:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
-		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey e fature $ 1.000.000 no menor tempo que puder.\n\nO cronômetro começa agora e não para mais: nem na pausa, nem com o jogo fechado.", "Começar")
+		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey e fature $ 1.000.000 no menor tempo que puder.\n\nO cronômetro começa agora e não para mais, nem com o jogo fechado.", "Começar")
 	if Rede.voltou and Partida.tempo > 0.0:
 		continuar()
 		avisar("De volta à sua fazenda")
@@ -147,7 +146,7 @@ func _resumo() -> String:
 	return "faturamento " + Dados.dinheiro(Partida.faturamento) + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
-const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["F5", "Ver o personagem"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
+const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["F5", "Ver o personagem"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Menu"]]
 const PASSOS := [
 	"Aperte B e compre vacas. Cada uma já vem na plataforma de ordenha dela.",
 	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo.",
@@ -796,8 +795,6 @@ func ver_enfeite(i: int) -> void:
 	if i >= mundo.paisagem.enfeites.size():
 		return
 	abrir_missoes(false)
-	Partida.jogando = false
-	get_tree().paused = true
 	_jogo.visible = false
 	_passeio = Passeio.do_enfeite(mundo, i)
 	_passeio.acabou.connect(continuar)
@@ -814,7 +811,7 @@ func _texto_pontos(n: int) -> String:
 
 func _montar_tela() -> void:
 	_tela = ColorRect.new()
-	(_tela as ColorRect).color = NAVY       # esconde o terreno durante a pausa
+	(_tela as ColorRect).color = NAVY       # esconde o terreno
 	_tela.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_tela)
 	var c := CenterContainer.new()
@@ -918,14 +915,18 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_t_nova.text = "Nova partida"
 	_t_nova.visible = com_nova
 	_t_dados.visible = Rede.ligada()
-	_t_visitar.visible = Rede.ligada() and titulo in ["PAUSA", "VISITA", "WHEY TO A MILLION"]
+	_t_visitar.visible = Rede.ligada() and titulo in ["MENU", "VISITA", "WHEY TO A MILLION"]
 	_t_prefs.visible = _t_visitar.visible
 	_prefs.fundo.visible = false
 	_na_vitoria = false
 	_t_medalha.visible = titulo.begins_with("PATENTE")
 	_parar_passeio()
-	Partida.jogando = false
-	get_tree().paused = true
+	if titulo in ["WHEY TO A MILLION", "FIM DA VISITA"]:      # o jogo é ao vivo: as outras telas não param a fábrica
+		Partida.jogando = false
+		get_tree().paused = true
+	elif Partida.jogando:
+		mundo.jogador.largar()
+		mundo.jogador.cancelar()
 	_loja.visible = false
 	_skills.visible = false
 	_patentes.visible = false
@@ -933,8 +934,8 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_fazendas.fundo.visible = false
 	_falas.visible = false
 	_ranking.visible = false
-	_ajuda.visible = titulo in ["PAUSA", "WHEY TO A MILLION"]
-	_t_crono.visible = titulo in ["PAUSA", "WHEY TO A MILLION", "NOVA PARTIDA?"] and Partida.tempo > 0.0
+	_ajuda.visible = titulo in ["MENU", "WHEY TO A MILLION"]
+	_t_crono.visible = titulo in ["MENU", "WHEY TO A MILLION", "NOVA PARTIDA?"] and Partida.tempo > 0.0
 	_pintar_crono()
 	_t_titulo.text = titulo
 	_t_texto.text = texto
@@ -957,7 +958,8 @@ func _voltar() -> void:
 	mostrar_tela.callv(_antes)
 
 
-func pausar(extra := "") -> void:
+## O jogo é online e não tem pausa: a fábrica trabalha com o menu aberto.
+func abrir_menu(extra := "") -> void:
 	_premio = 0
 	if mundo.visitando:
 		mostrar_tela("VISITA", "Você está na fazenda de %s.\nA sua partida está salva e espera por você." % Rede.visita.nome, "Continuar a visita", true)
@@ -966,7 +968,7 @@ func pausar(extra := "") -> void:
 		_t_dados.visible = false
 		return
 	var salvou: bool = mundo.salvar()
-	mostrar_tela("PAUSA", "%s%s" % ["O cronômetro continua andando. Partida salva" if salvou and Partida.tempo_final <= 0.0 else "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
+	mostrar_tela("MENU", "%s%s" % ["A fábrica continua trabalhando. Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
 
 
 func continuar() -> void:
@@ -983,9 +985,6 @@ func continuar() -> void:
 
 
 func _promover(n: int) -> void:
-	if longe:
-		_subiu_longe = n
-		return
 	mostrar_tela("PATENTE " + Dados.PATENTES[n].nome.to_upper(), "", "Ver a fazenda", true)
 	_t_medalha.n = n
 	_premio = n
@@ -1013,7 +1012,7 @@ func _pintar_vitoria() -> void:
 	_t_texto.text = t
 
 
-## A câmera voa até o prêmio, que sai do chão. O jogo fica parado.
+## A câmera voa até o prêmio, que sai do chão. A fábrica continua.
 func _passear() -> void:
 	var n := _premio
 	_tela.visible = false
@@ -1139,7 +1138,7 @@ func _input(e: InputEvent) -> void:
 		elif _tela.visible and Partida.tempo > 0.0:
 			continuar()
 		elif not _tela.visible:
-			pausar()
+			abrir_menu()
 
 
 func _janela_aberta() -> bool:
@@ -1155,7 +1154,12 @@ func _notification(o: int) -> void:
 		chegar()
 
 
-## O jogador foi para outra janela. Só a tecla Esc para a fábrica.
+## O jogador está diante da fazenda, e não no menu, vendo um prêmio ou em outra janela.
+func presente() -> bool:
+	return Partida.jogando and not longe and not _tela.visible and not _passeio
+
+
+## O jogador foi para outra janela. A fábrica continua.
 func afastar() -> void:
 	if longe:
 		return
@@ -1163,9 +1167,7 @@ func afastar() -> void:
 	# o sistema segura a imagem de uma janela escondida, e isso atrasaria a fábrica
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 30
-	if _passeio:
-		pausar()
-	elif Partida.jogando:
+	if Partida.jogando:
 		mundo.jogador.largar()
 		mundo.jogador.cancelar()
 		mundo.salvar(false)
@@ -1178,11 +1180,8 @@ func chegar() -> void:
 	longe = false
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	Engine.max_fps = 0
-	if Partida.jogando and not _janela_aberta():
+	if Partida.jogando and not _tela.visible and not _janela_aberta():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if _subiu_longe > 0 and not _atualize.visible:
-		_promover(_subiu_longe)
-	_subiu_longe = 0
 
 
 func avisar(t: String) -> void:
@@ -1193,6 +1192,7 @@ func avisar(t: String) -> void:
 func _process(dt: float) -> void:
 	_prefs.passar()
 	_pintar_crono()
+	get_viewport().disable_3d = _tela.visible and Partida.jogando      # o menu cobre tudo: sobra força para a fábrica
 	if not _jogo.visible:
 		return
 	_pintar_voz()

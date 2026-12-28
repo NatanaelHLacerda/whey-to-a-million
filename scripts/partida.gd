@@ -63,7 +63,7 @@ func reiniciar() -> void:
 	_gasto_t = 0.0
 
 
-## O cronômetro da corrida até a meta: conta na pausa e com o jogo fechado. O servidor confere pelo relógio dele.
+## O cronômetro da corrida até a meta: conta também com o jogo fechado. O servidor confere pelo relógio dele.
 func cronometro() -> float:
 	if tempo_final > 0.0:
 		return tempo_final

@@ -1,6 +1,6 @@
 class_name TelaJogador
 extends ColorRect
-## Nome no ranking e permissão para enviar dados de jogo. Aparece uma vez e depois pela pausa.
+## Nome no ranking e permissão para enviar dados de jogo. Aparece uma vez e depois pelo menu.
 
 const CONVITE := "Escolha um nome para entrar no ranking mundial e visitar as fazendas dos outros.\nNo ranking, todos verão o seu nome, o seu tempo, as skills e a planta da sua fábrica.\nNão pedimos e-mail nem senha, e recomendamos não usar o seu nome completo.\nCom um nome, a sua fazenda também recebe visitas. Para pôr campainha ou senha: tecla V, MINHA FAZENDA."
 const DADOS := "Aceito enviar também dados de jogo: gargalo, skills escolhidas e velocidade do jogo no meu computador.\nEles são somados aos de todos os jogadores, sem o meu nome, e servem para melhorar o jogo."
@@ -68,7 +68,7 @@ func _ready() -> void:
 	_sem.pressed.connect(_sem_ranking)
 	_apagar = hud._botao_grande(h, Color("7a2f28"))
 	_apagar.pressed.connect(_apagar_dados)
-	hud._rotulo(v, "Você pode mudar isto ou apagar os seus dados quando quiser, na pausa.", 14, Hud.CLARO, HORIZONTAL_ALIGNMENT_CENTER)
+	hud._rotulo(v, "Você pode mudar isto ou apagar os seus dados quando quiser, no menu (Esc).", 14, Hud.CLARO, HORIZONTAL_ALIGNMENT_CENTER)
 	visible = false
 
 

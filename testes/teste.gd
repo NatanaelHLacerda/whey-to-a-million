@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -552,7 +552,7 @@ func _falhas_e_meta() -> void:
 	Partida.inicio = _relogio() - 9000.0
 	Partida.vender(7400)
 	perto(Partida.tempo_final, 9000.0, 0.1, "cronômetro para em $ 1.000.000, com o tempo de verdade e não o de fazenda andando")
-	ok(get_tree().paused and "2:30:00" in m.hud._t_texto.text, "tela de vitória aparece com o tempo")
+	ok(Partida.jogando and not get_tree().paused and "2:30:00" in m.hud._t_texto.text, "tela de vitória aparece com o tempo, e a fábrica continua")
 	m.hud.continuar()
 	_pulo += 500.0
 	var antes := Partida.faturamento
@@ -561,21 +561,21 @@ func _falhas_e_meta() -> void:
 	ok(Partida.jogando and Partida.faturamento > antes and is_equal_approx(Partida.cronometro(), Partida.tempo_final) and m.hud._crono_t.text == "META BATIDA EM", "a partida continua, com o tempo da meta parado na tela")
 
 
-## O cronômetro da corrida: nem pausar nem fechar o jogo segura.
+## O cronômetro da corrida: nem o menu nem fechar o jogo segura.
 func _cronometro() -> void:
 	print("Cronômetro")
 	Rede.relogio = _relogio
 	await novo_mundo()
 	await passos(3)
 	perto(Partida.cronometro(), Partida.tempo, 0.1, "jogando, anda junto com a fazenda")
-	m.hud.pausar()
+	m.hud.abrir_menu()
 	var fazenda := Partida.tempo
 	var na_tela: String = m.hud._t_crono.text
 	_pulo += 600.0
 	await get_tree().process_frame
 	await get_tree().process_frame
-	perto(Partida.cronometro() - fazenda, 600.0, 0.2, "na pausa ele continua")
-	ok(Partida.tempo == fazenda and m.hud._t_crono.is_visible_in_tree() and m.hud._t_crono.text != na_tela and "0:10:0" in m.hud._t_crono.text, "e aparece andando na tela de pausa; a fazenda espera")
+	perto(Partida.cronometro() - fazenda, 600.0, 0.2, "com o menu aberto ele continua")
+	ok(m.hud._t_crono.is_visible_in_tree() and m.hud._t_crono.text != na_tela and "0:10:0" in m.hud._t_crono.text, "e aparece andando no menu")
 	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
 	m.free()
 	_pulo += 86400.0
@@ -777,11 +777,11 @@ func _patentes() -> void:
 		ok(Partida.patente() == i and m.paisagem.patente == i and m.hud._tela.visible and nomes[i] in m.hud._t_titulo.text, "ao bater a meta, vira " + nomes[i])
 		ok(is_instance_valid(casa) == (i != 2) and is_instance_valid(celeiro) == (i != 3) and (m.paisagem._estrada != null) == (i == 3), "e muda só o prêmio de " + nomes[i])
 		m.hud._t_botao.pressed.emit()
-		ok(m.hud._passeio != null and get_tree().paused and not Partida.jogando, "a câmera mostra o prêmio com o jogo parado")
-		if i == 2:      # troca de janela no meio do passeio
+		ok(m.hud._passeio != null and Partida.jogando and not get_tree().paused and not m.jogador.livre(), "a câmera mostra o prêmio, e a fábrica continua")
+		if i == 2:      # menu no meio do passeio
 			await get_tree().create_timer(0.5).timeout
-			m.hud.pausar()
-			ok(m.hud._passeio == null and m.hud._t_titulo.text == "PAUSA", "pausar no meio do passeio volta para a pausa")
+			m.hud.abrir_menu()
+			ok(m.hud._passeio == null and m.hud._t_titulo.text == "MENU", "abrir o menu no meio do passeio encerra o passeio")
 		m.hud.continuar()
 		ok(m.hud._passeio == null and m.jogador.camera.current and not get_tree().paused, "depois a câmera volta para o jogador")
 		await passos(4)
@@ -990,11 +990,11 @@ func _salvamento() -> void:
 	m.jogador.camera.rotation.x = -0.4
 	await passos(1)
 	ok(m.pecas.any(func(p: Peca) -> bool: return p.quebrada) and m.caminhao.fora and m.produtos.size() > 2, "preparo: quebrada, caminhão fora e potes na esteira (%d)" % m.produtos.size())
-	m.hud.pausar()
+	m.hud.abrir_menu()
 	var foto := Salvo.fotografar(m)
 	_reabrir()
 	_sem_diferencas(foto, "fechar e abrir: partida, fábrica e fazenda voltam iguais")
-	ok(m.hud._tela.visible and get_tree().paused and "Partida salva" in m.hud._t_texto.text, "abre em pausa, com o terreno escondido")
+	ok(m.hud._tela.visible and get_tree().paused and "Partida salva" in m.hud._t_texto.text, "abre na tela de início, com o terreno escondido")
 	var t := Partida.tempo
 	await passos(2)
 	ok(Partida.tempo == t, "o cronômetro espera o clique")
@@ -1099,11 +1099,11 @@ func _salvamento() -> void:
 	m.hud._t_botao.pressed.emit()
 	m.colocar("cercado", Vector2i(20, 20), 0)
 	await passos(1)
-	m.hud.pausar()
+	m.hud.abrir_menu()
 	m.hud._t_nova.pressed.emit()
 	ok(Salvo.existe() and "NOVA" in m.hud._t_titulo.text, "Nova partida pede confirmação antes de apagar")
 	m.hud._t_botao.pressed.emit()
-	ok(m.hud._t_titulo.text == "PAUSA" and Salvo.existe(), "Voltar cancela e nada é apagado")
+	ok(m.hud._t_titulo.text == "MENU" and Salvo.existe(), "Voltar cancela e nada é apagado")
 	m.hud._t_nova.pressed.emit()
 	m.hud._t_nova.pressed.emit()
 	await get_tree().process_frame
@@ -1749,8 +1749,8 @@ func _ranking_com_servidor(porta: int) -> void:
 	await novo_mundo()
 	await _avancar(200)
 	ok(not Rede._envia() and Rede._salto == false and Rede._espera <= 0.0, "sem nome e sem aceitar os dados, nada é enviado")
-	m.hud.pausar()
-	ok("Métricas desligadas" in m.hud._t_texto.text, "a pausa diz que as métricas estão desligadas")
+	m.hud.abrir_menu()
+	ok("Métricas desligadas" in m.hud._t_texto.text, "o menu diz que as métricas estão desligadas")
 
 	# partida começada em outra versão: métricas sim, ranking não
 	await Rede._pedir("/painel/senha", {"codigo": "codigo-de-teste", "nova": "senha-de-teste-1"})
@@ -1764,11 +1764,11 @@ func _ranking_com_servidor(porta: int) -> void:
 	Partida.faturamento = 45_110.0
 	Rede._salto = true
 	await _avancar(50)
-	m.hud.pausar()
-	ok("ainda não enviadas" in m.hud._t_texto.text, "a pausa avisa que as métricas ainda não foram")
+	m.hud.abrir_menu()
+	ok("ainda não enviadas" in m.hud._t_texto.text, "o menu avisa que as métricas ainda não foram")
 	m.hud.continuar()
 	await _avancar(150)
-	m.hud.pausar()
+	m.hud.abrir_menu()
 	ok("Último envio" in m.hud._t_texto.text and Partida.fora == "", "e depois diz que foram enviadas")
 	m.hud.continuar()
 	var pv: Array = (await Rede._pedir("/painel/dados", {"senha": "senha-de-teste-1"})).dados.versoes.filter(func(x: Dictionary) -> bool: return x.versao == "0.6.0")
@@ -1891,7 +1891,7 @@ func _missoes() -> void:
 	m.hud.abrir_missoes(true)
 	ok(m.hud._missoes.visible and "CUMPRIDA" in m.hud._cartoes_m[15][1].text, "a tela lista as missões cumpridas")
 	m.hud._cartoes_m[1][0].pressed.emit()
-	ok(m.hud._passeio != null and get_tree().paused and not m.hud._missoes.visible, "clicar em uma cumprida leva a câmera ao prêmio")
+	ok(m.hud._passeio != null and not get_tree().paused and not m.hud._missoes.visible, "clicar em uma cumprida leva a câmera ao prêmio")
 	m.hud.continuar()
 	ok(m.jogador.camera.current and Partida.jogando, "e depois volta ao jogo")
 	# partida salva antes de existirem missões
@@ -2301,12 +2301,12 @@ func _longe() -> void:
 	var visto: int = m.sala._visto
 	await get_tree().process_frame
 	await get_tree().process_frame
-	ok(m.sala._visto == visto, "longe por 10 minutos, a fazenda fecha para visitas, como na pausa")
+	ok(m.sala._visto == visto, "longe por 10 minutos, a fazenda fecha para visitas, como no menu")
 	Partida.faturamento = Dados.PATENTES[1].meta - 130.0
 	Partida.vender(1)
-	ok(Partida.patente() == 1 and Partida.tempo_final > 0.0 and Partida.jogando and not m.hud._tela.visible, "a patente ganha longe não para a fábrica")
+	ok(Partida.patente() == 1 and Partida.tempo_final > 0.0 and Partida.jogando and not get_tree().paused, "a patente ganha longe não para a fábrica")
 	m.hud.chegar()
-	ok(not Hud.longe and Engine.max_fps == 0 and m.hud._tela.visible and "PRATA" in m.hud._t_titulo.text, "e a tela dela espera o jogador voltar")
+	ok(not Hud.longe and Engine.max_fps == 0 and m.hud._tela.visible and "PRATA" in m.hud._t_titulo.text, "e a tela dela está lá quando o jogador volta")
 	m.hud.continuar()
 	ok(Partida.jogando, "depois dela, o jogo segue")
 	m.hud.afastar()
@@ -2317,13 +2317,49 @@ func _longe() -> void:
 	m.hud.chegar()
 	ok(m.hud._loja.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "com a loja aberta, ela continua aberta e o mouse, solto")
 	m.hud.abrir_loja(false)
-	m.hud.pausar()
+	m.hud.abrir_menu()
 	m.hud.afastar()
-	tempo = Partida.tempo
-	await passos(1)
-	ok(m.hud._tela.visible and Partida.tempo == tempo, "quem pausou com Esc continua em pausa")
 	m.hud.chegar()
-	ok(m.hud._tela.visible and not Partida.jogando, "e assim fica ao voltar")
+	ok(m.hud._tela.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "com o menu aberto, ele continua aberto ao voltar")
+	m.hud.continuar()
+
+
+## O jogo é online: nada do que se abre no meio da partida para a fábrica.
+func _menu() -> void:
+	print("Menu sem pausa")
+	await novo_mundo()
+	await passos(20)
+	var telas := {
+		"o menu": func() -> void: m.hud.abrir_menu(),
+		"a confirmação de nova partida": func() -> void: m.hud._confirmar_nova(),
+		"a tela de patente": func() -> void: m.hud._promover(1),
+		"o passeio até o prêmio": func() -> void: m.hud._passear(),
+	}
+	for nome: String in telas:
+		telas[nome].call()
+		var tempo := Partida.tempo
+		var potes: int = m.produtos.size() + m.caminhao.potes
+		var onde: Vector3 = m.jogador.position
+		await passos(3)
+		var solto: bool = m.jogador.livre() or m.hud.presente() or get_tree().paused      # o passeio dura 7 s
+		await passos(27)
+		ok(not get_tree().paused and absf(Partida.tempo - tempo - 30.0) < 0.1 and m.produtos.size() + m.caminhao.potes > potes, "%s não para a fábrica (de %d para %d potes)" % [nome, potes, m.produtos.size() + m.caminhao.potes])
+		ok(not solto and m.jogador.position.distance_to(onde) < 0.1, "e o personagem fica parado")
+	m.hud.abrir_menu()
+	var visto: int = m.sala._visto
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(m.sala._visto == visto, "10 minutos no menu, a fazenda fecha para visitas, como antes")
+	ok(get_viewport().disable_3d, "atrás do menu, a fazenda não é desenhada")
+	_tecla(KEY_B)
+	_tecla(KEY_K)
+	await get_tree().process_frame
+	ok(m.hud._tela.visible and not m.hud._janela_aberta(), "com o menu aberto, as teclas da loja e das skills não fazem nada")
+	Partida.vender(1)
+	_tecla(KEY_ESCAPE)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(not get_viewport().disable_3d and not m.hud._tela.visible and m.hud.presente() and Partida.jogando, "Esc de novo volta para a fazenda")
 
 
 func _vista() -> void:

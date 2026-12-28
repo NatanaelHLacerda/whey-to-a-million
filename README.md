@@ -39,7 +39,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 | C | Falas prontas para quem está na mesma fazenda |
 | N | Ligar ou desligar o microfone |
 | O | Preferências: voz geral, microfone, volume e quem silenciar |
-| Esc | Pausar e salvar |
+| Esc | Menu, e salva a partida |
 
 ## O que já funciona
 
@@ -47,7 +47,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; cada máquina tem 1 ENTRADA e 1 SAÍDA e só opera ligada, encostada ou por tubo; esteiras com física
 - Saldo negativo, frete, cocho e quebra a cada $ 50.000. A tela mostra quanto a ordenha e a ração custam por minuto
-- Cronômetro até $ 1 milhão. Ele não para na pausa nem com o jogo fechado: vale o relógio do servidor, e é ele que ordena o ranking. Depois da meta, a partida continua
+- Cronômetro até $ 1 milhão. Ele não para nem com o jogo fechado: vale o relógio do servidor, e é ele que ordena o ranking. Depois da meta, a partida continua
 - A vaca é comprada junto com a plataforma dela, pela soma dos dois preços
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Postos ligados às mesmas vacas dividem o leite por igual; aviso de ração acabando
@@ -59,7 +59,8 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - A esteira que termina na rua, em frente a um caminhão, empilha os potes nele. Com 100, ele sai sozinho; enquanto não volta, os potes esperam na esteira
 - 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
 - Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
-- Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
+- Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, ao abrir o menu e ao fechar
+- Sem pausa: a fábrica continua com o menu aberto (Esc), nas telas de prêmio e com o jogo minimizado
 - Visitas (tecla V): lista das fazendas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. Toda fazenda de quem tem nome recebe visitas; o dono pode pôr campainha ou senha. A visita só anda e olha
 - Voz nas visitas: microfone aberto para quem está a até 10 metros, saindo de onde o personagem está. Na primeira vez o jogo pergunta a idade; menor de idade começa com a voz desligada
 - Site que vende o jogo por Pix (R$ 19,90) e vale-presente. O download e o lançador, que atualiza o jogo sozinho, pedem a chave de quem comprou: veja `site/LEIA-ME.md`

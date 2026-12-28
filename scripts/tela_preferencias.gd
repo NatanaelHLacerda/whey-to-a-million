@@ -1,6 +1,6 @@
 class_name TelaPreferencias
 extends RefCounted
-## Tecla O, ou pela pausa: a voz geral, o microfone, o volume, quem silenciar e o mapa para o mentor.
+## Tecla O, ou pelo menu: a voz geral, o microfone, o volume, quem silenciar e o mapa para o mentor.
 
 var hud: Hud
 var fundo: Control

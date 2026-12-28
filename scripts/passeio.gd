@@ -1,6 +1,6 @@
 class_name Passeio
 extends Camera3D
-## Mostra o prêmio de uma patente ou missão: a câmera voa até ele com o jogo parado. Qualquer tecla ou clique pula.
+## Mostra o prêmio de uma patente ou missão: a câmera voa até ele, e a fábrica continua. Qualquer tecla ou clique pula.
 
 signal acabou
 

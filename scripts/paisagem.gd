@@ -24,7 +24,7 @@ const OURO := Color("f0b429")
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS      # os prêmios sobem com o jogo parado
+	process_mode = Node.PROCESS_MODE_ALWAYS      # as pás e o balão se mexem até na tela de início
 	_r.seed = 2026
 	_chao()
 	_cerca()

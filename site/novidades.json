@@ -1,4 +1,5 @@
 [
+ {"versao": "0.16.4", "data": "2026-12-28", "itens": ["O jogo não tem mais pausa: a fábrica continua com o menu aberto (Esc) e nas telas de patente e de prêmio."]},
  {"versao": "0.16.3", "data": "2026-12-28", "itens": ["A fábrica continua trabalhando com o jogo minimizado ou atrás de outra janela. Só a tecla Esc pausa."]},
  {"versao": "0.16.2", "data": "2026-12-28", "itens": ["O botão Atualizar agora atualiza o jogo ali mesmo, sem passar pelo site, mesmo para quem abriu sem o lançador."]},
  {"versao": "0.16.1", "data": "2026-12-28", "itens": ["Corrigido: na 0.16.0, quem estava na mesma fazenda não se via nem se ouvia, e a lista mostrava 0 pessoas."]},

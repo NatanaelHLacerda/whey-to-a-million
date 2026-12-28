@@ -240,7 +240,7 @@ func _envia() -> bool:
 	return ligada() and respondeu and visita.is_empty() and (metrica or (nome != "" and Partida.fora == "" and not Partida.mudou_versao))
 
 
-## Para a tela de pausa.
+## Para o menu.
 func estado_metricas() -> String:
 	if not ligada():
 		return ""
@@ -268,7 +268,7 @@ func _process(_dt: float) -> void:
 		_espera_mapa -= d
 		if _espera_mapa <= 0.0:
 			_tirar_mapa()
-	if not Partida.jogando or d > 5.0:       # em pausa, ou o computador dormiu
+	if not Partida.jogando or d > 5.0:       # na tela de início, ou o computador dormiu
 		return
 	_quadros += 1
 	_quadros_s += d

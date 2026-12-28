@@ -102,7 +102,7 @@ func _montar_modelos() -> void:
 
 
 func livre() -> bool:
-	return Partida.jogando and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	return mundo.hud.presente() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
 
 func alcance() -> float:
