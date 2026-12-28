@@ -11,7 +11,13 @@ Parameters:
     Default: 5
     MinValue: 1
     Description: Avisar quando o gasto do mes na conta passar deste valor, em dolares.
+  Codigo:
+    Type: String
+    Default: ''
+    AllowedPattern: '|[0-9a-f]{32}'
+    Description: Parte secreta do endereco das metricas. O criar.sh sorteia outra a cada vez. Vazio, usa o numero da pilha.
 Conditions:
+  TemCodigo: !Not [!Equals [!Ref Codigo, '']]
   TemEmail: !Not [!Equals [!Ref Email, '']]
 Resources:
   Tabela:
@@ -62,7 +68,7 @@ Resources:
       Role: !GetAtt Permissao.Arn
       LoggingConfig: {LogGroup: !Ref Registros, LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: WARN}
       Environment:
-        Variables: {TABELA: !Ref Tabela, CODIGO: !Select [2, !Split ['/', !Ref 'AWS::StackId']]}
+        Variables: {TABELA: !Ref Tabela, CODIGO: !If [TemCodigo, !Ref Codigo, !Select [2, !Split ['/', !Ref 'AWS::StackId']]]}
       Code:
         ZipFile: |
           """Servidor do ranking mundial e das métricas (ficha 05). Roda na AWS Lambda, com uma tabela DynamoDB.
@@ -620,4 +626,4 @@ Outputs:
     Value: !GetAtt Porta.ApiEndpoint
   Metricas:
     Description: So seu, nao mande para ninguem. Abra para criar a senha da pagina de metricas.
-    Value: !Sub ['${Porta.ApiEndpoint}/painel#${Codigo}', {Codigo: !Select [2, !Split ['/', !Ref 'AWS::StackId']]}]
+    Value: !Sub ['${Porta.ApiEndpoint}/painel#${Segredo}', {Segredo: !If [TemCodigo, !Ref Codigo, !Select [2, !Split ['/', !Ref 'AWS::StackId']]]}]

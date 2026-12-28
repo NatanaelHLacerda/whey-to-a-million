@@ -48,7 +48,7 @@ Este é o **protótipo 0.7**: as formas são simples de propósito, para testar 
 - 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
 - Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
-- Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. Desligado até o servidor entrar no ar
+- Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. O servidor fica na AWS
 
 ## O que ainda falta
 
@@ -56,7 +56,6 @@ Este é o **protótipo 0.7**: as formas são simples de propósito, para testar 
 - Troca de raça direto na plataforma
 - Peças em alturas diferentes
 - Pilha de 20 potes contando como 1 objeto
-- Ligar o ranking mundial: falta pôr o servidor na AWS (`servidor/LEIA-ME.md`)
 - Treino, sons e modelos finais
 
 ## Pastas

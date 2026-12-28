@@ -13,15 +13,17 @@ arq=$(mktemp) && curl -fsSL "$MODELO" -o "$arq" || { echo "Não consegui baixar 
 cfn validate-template --template-body "file://$arq" >/dev/null || { echo "O arquivo do servidor não passou na conferência da AWS. Nada foi criado."; exit 1; }
 
 e=$(estado)
+codigo=$(od -An -tx1 -N16 /dev/urandom | tr -d " \n")
 echo
 echo "Conta: $conta    Região: São Paulo ($REGIAO)"
 if [ -z "$e" ] || [ "$e" = ROLLBACK_COMPLETE ]; then
   echo "Vou CRIAR o servidor do ranking: 1 banco de dados, 1 função e 1 endereço na internet."
   read -rp "E-mail para o aviso de gasto acima de 5 dólares (ENTER para não criar): " email
-  mudar=(--parameter-overrides "Email=$email")
+  mudar=(--parameter-overrides "Codigo=$codigo" "Email=$email")
 else
   echo "O servidor já existe ($e). Vou ATUALIZAR. Os tempos do ranking continuam lá."
-  mudar=()
+  echo "O endereço secreto das métricas será trocado: o antigo para de valer. A sua senha continua a mesma."
+  mudar=(--parameter-overrides "Codigo=$codigo")
 fi
 read -rp "Digite SIM para continuar: " r
 [ "${r^^}" = SIM ] || { echo "Cancelado. Nada mudou."; exit 0; }
@@ -47,6 +49,6 @@ echo
 echo "Endereço do servidor (pode mandar para o Claude):"
 echo "  $servidor"
 echo
-read -rp "Aperte ENTER para ver o endereço da página de métricas. É SEGREDO: não mande nem fotografe. "
+read -rp "Aperte ENTER para ver o endereço da página de métricas. É SEGREDO: não mande para ninguém, nem para o Claude, e não fotografe. "
 echo "  $(saida Metricas)"
 echo "Abra agora e crie a sua senha."

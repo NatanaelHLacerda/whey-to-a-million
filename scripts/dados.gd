@@ -49,7 +49,7 @@ const QUEDA_A_CADA := 20         # 1 em cada 20 produtos cai ao passar por uma c
 const SALVAR_A_CADA := 10.0        # segundos
 
 # Ranking mundial (ficha 05). Vazio = desligado: o jogo não usa a internet e não pergunta nada.
-const SERVIDOR := ""
+const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
 const SINAL_S := 60.0            # um sinal por minuto
 const SINAL_DE_NOVO_S := 20.0    # se o anterior não chegou
 
