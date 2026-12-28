@@ -36,7 +36,7 @@ Para o jogador existe um código só, o cupom. Ele serve no site, no lançador e
 
 ## Versões novas
 
-Uma vez por dia, às 6h de Brasília, a AWS compara o GitHub com o site. Se `config/version` (em `project.godot`) ou `site/versao.txt` mudou, ela monta o jogo e o lançador, confere e publica. Se o site novo não responder certo, o anterior volta sozinho. Para publicar na hora, rode o `criar.sh`.
+A cada minuto, a AWS compara o GitHub com o site. Se `config/version` (em `project.godot`) ou `site/versao.txt` mudou, ela monta o jogo e o lançador, confere e publica: leva de 5 a 12 minutos depois do push. Se o site novo não responder certo, o anterior volta sozinho, e o mesmo commit só é tentado de novo em 6 horas. Um commit que não muda nenhum dos dois não publica nada.
 
 **Atualização obrigatória:** depois de publicar, o site diz ao servidor qual versão está nele. Daí em diante o servidor recusa as mais velhas, e o jogo salva, para e pede para atualizar, em até 1 minuto para quem tem nome e em até 10 para os outros. Toda mudança de `config/version` obriga todo mundo; por isso, só publique o que já foi testado.
 
@@ -69,7 +69,7 @@ O site parado custa centavos por mês. O que pode pesar é o download: um jogado
 | `app.py` | As rotas, os downloads e a ligação com a AWS |
 | `paginas.py`, `estatico/` | O que aparece na tela |
 | `loja.py` | Pedidos, Pix, cupons, avisos e devolução |
-| `modelo.yaml` | O que é criado na AWS: arquivos (S3), imagens (ECR), fábrica (CodeBuild), vigia de 24 horas e site (Lambda) |
+| `modelo.yaml` | O que é criado na AWS: arquivos (S3), imagens (ECR), fábrica (CodeBuild), vigia de cada minuto e site (Lambda) |
 | `publicar.sh` | O que a fábrica faz a cada versão |
 | `testar.py`, `asaas_falso.py` | Testes, com um Asaas de mentira |
 | `local.py` | O site e o jogo neste computador |

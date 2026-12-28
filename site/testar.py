@@ -383,6 +383,66 @@ def ligar():
     ok(Navegador().pedir("POST", "/", json.dumps({"tarefa": "configurar", "url": "https://mau"})) == 404 and jogo.site()["site"] == SITE, "pela internet ninguém muda isso")
 
 
+def vigia():
+    print("O vigia, que publica depois de cada push")
+    import datetime
+    import textwrap
+    import types
+    m = open(os.path.join(local.AQUI, "modelo.yaml"), encoding="utf-8").read()
+    fonte = textwrap.dedent(m.split("  Vigia:\n")[1].split("ZipFile: |\n")[1].split("  VigiaRelogio:")[0])
+    a, b = "a" * 40, "b" * 40
+    mundo = {"commit": a, "jogo": "1.0.1", "site": "3", "no_ar": {"versao": "1.0.0", "site": "3"}, "montagens": []}
+    lidos = []
+
+    class Fabrica:
+        def list_builds_for_project(s, projectName, sortOrder):
+            return {"ids": [str(i) for i in range(len(mundo["montagens"]))][::-1]}
+
+        def batch_get_builds(s, ids):
+            return {"builds": [mundo["montagens"][int(i)] for i in ids]}
+
+        def start_build(s, projectName, environmentVariablesOverride):
+            mundo["montagens"].append({"buildStatus": "IN_PROGRESS", "startTime": datetime.datetime.now(datetime.timezone.utc), "environment": {"environmentVariables": environmentVariablesOverride}})
+
+    def ler(url):
+        lidos.append(url)
+        if "info/refs" in url:
+            return f"001e# service=git-upload-pack\n0000015a{b} HEAD\0multi_ack\n003f{b} refs/heads/mainha\n003d{mundo['commit']} refs/heads/main\n0000"
+        if url.endswith("project.godot"):
+            return f'[application]\nconfig/version="{mundo["jogo"]}"\n'
+        return mundo["site"] + "\n" if url.endswith("versao.txt") else json.dumps(mundo["no_ar"])
+
+    antes = dict(os.environ)
+    os.environ.update(CODIGO="dono/jogo", FABRICA="fabrica", SITE=SITE)
+    v = types.ModuleType("vigia")
+    exec(fonte, v.__dict__)
+    v.ler, v.boto3 = ler, types.SimpleNamespace(client=lambda n: Fabrica())
+    f = lambda: v.vigiar({}, None)
+    n = lambda: len(mundo["montagens"])
+    ok(f() == "publicando" and n() == 1, "versão nova no GitHub começa a montar")
+    ok(mundo["montagens"][0]["environment"]["environmentVariables"][0]["value"] == a and any(f"/{a}/project.godot" in u for u in lidos), "monta exatamente o commit que ele viu")
+    ok(f() == "montando" and n() == 1, "no minuto seguinte não começa outra")
+    mundo["montagens"][0]["buildStatus"] = "SUCCEEDED"
+    mundo["no_ar"]["versao"] = "1.0.1"
+    ok(f() == "igual" and n() == 1, "publicada, ele para")
+    mundo.update(commit=b)
+    ok(f() == "igual" and n() == 1, "commit sem versão nova não publica")
+    mundo["site"] = "4"
+    ok(f() == "publicando" and n() == 2, "mudança só do site também publica")
+    mundo["montagens"][1]["buildStatus"] = "FAILED"
+    ok([f() for _ in range(5)] == ["falhou ha pouco"] * 5 and n() == 2, "montagem que falhou não se repete a cada minuto")
+    mundo["montagens"][1]["startTime"] -= datetime.timedelta(hours=7)
+    ok(f() == "publicando" and n() == 3, "depois de 6 horas tenta de novo")
+    mundo["montagens"][2]["buildStatus"] = "FAILED"
+    mundo["commit"] = a
+    ok(f() == "publicando" and n() == 4, "um commit novo publica na hora, mesmo depois de uma falha")
+    p = m.split("PolicyName: so-ligar-a-fabrica")[1].split("  Vigia:")[0]
+    ok(set(re.findall(r"codebuild:(\w+)", p)) == {"StartBuild", "ListBuildsForProject", "BatchGetBuilds"} and "rate(1 minute)" in m and "tar.gz/$COMMIT" in m, "pode só o que usa, e roda a cada minuto")
+    ok(len(fonte.encode()) < 4096, "cabe no modelo da AWS")
+    os.environ.clear()
+    os.environ.update(antes)
+
+
 def permissoes():
     print("Permissões na AWS")
     m = open(os.path.join(local.AQUI, "modelo.yaml"), encoding="utf-8").read().split("PolicyName: so-o-que-o-site-usa")[1].split("  Pagina:")[0]
@@ -394,7 +454,7 @@ def permissoes():
 
 loja.configurar(SITE, "")
 de_verdade(False)
-for t in (paginas_do_site, compra, venda, presente, problemas, baixar, cofre, ligar, permissoes):
+for t in (paginas_do_site, compra, venda, presente, problemas, baixar, cofre, ligar, vigia, permissoes):
     t()
 print(f"\n{certos} de {certos + erros} verificações do site passaram")
 sys.exit(bool(erros))

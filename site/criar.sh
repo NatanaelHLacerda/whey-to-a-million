@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cria ou atualiza o site do jogo na sua conta da AWS e liga o Asaas. Feito para o CloudShell, o terminal do console:
 #   curl -fsSLO https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main/site/criar.sh && bash criar.sh
-# Pode rodar quantas vezes quiser. Rodar de novo também publica na hora a versão mais nova, sem esperar o dia seguinte.
+# Pode rodar quantas vezes quiser. Só precisa rodar de novo se site/modelo.yaml ou o servidor do jogo mudarem.
 set -u
 REGIAO=sa-east-1 PILHA=whey-site JOGO=whey-ranking
 CODIGO="${CODIGO:-https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main}"
@@ -30,7 +30,7 @@ echo "Conta: $conta    Região: São Paulo ($REGIAO)"
 echo "Vou fazer 4 coisas, sem apagar nada:"
 echo "  1. Atualizar o servidor do jogo . O ranking continua lá."
 echo "  2. Criar ou atualizar o site e a fábrica que monta o jogo."
-echo "  3. Montar a versão mais nova do jogo e publicar. Depois a AWS confere o GitHub a cada 24 horas."
+echo "  3. Montar a versão mais nova do jogo e publicar. Depois a AWS confere o GitHub a cada minuto e publica sozinha."
 echo "  4. Ligar o Asaas, que recebe o Pix de quem compra o jogo, se você já tiver a chave."
 echo "Leva uns 15 minutos. Deixe esta tela aberta."
 read -rp "Digite SIM para continuar: " r; [ "${r^^}" = SIM ] || { echo "Cancelado. Nada mudou."; exit 0; }
@@ -51,7 +51,12 @@ site=$(saida "$PILHA" Site); [[ $site == https://* ]] || sair "A AWS não devolv
 echo "Pronto."
 
 echo; echo "3 de 4. Montando o jogo, o lançador e o site (5 a 12 minutos)"
-b=$(aws codebuild start-build --project-name "$(saida "$PILHA" Fabrica)" --query build.id --output text 2>"$T/e") || {
+fabrica=$(saida "$PILHA" Fabrica)
+montando() {   # a montagem em andamento, se houver: o vigia pode ter começado antes, e a fábrica só faz uma por vez
+  local i; i=$(aws codebuild list-builds-for-project --project-name "$fabrica" --query 'ids[0]' --output text 2>/dev/null)
+  [[ $i == *:* ]] && [ "$(aws codebuild batch-get-builds --ids "$i" --query 'builds[0].buildStatus' --output text)" = IN_PROGRESS ] && echo "$i"
+}
+b=$(montando) || b=$(aws codebuild start-build --project-name "$fabrica" --query build.id --output text 2>"$T/e") || b=$(montando) || {
   cat "$T/e"; sair "A AWS não deixou a fábrica começar. Se o motivo falar em 'queue' ou 'limit', a sua conta é nova e o CodeBuild ainda está bloqueado: peça o aumento em Service Quotas, CodeBuild, 'Concurrently running builds for Linux/Small'."; }
 grupo=$(saida "$PILHA" Registros); visto=0
 while :; do

@@ -88,6 +88,7 @@ Resources:
         PrivilegedMode: true
         EnvironmentVariables:
           - {Name: CODIGO, Value: !Ref Codigo}
+          - {Name: COMMIT, Value: refs/heads/main}      # o vigia troca pelo commit que ele viu
           - {Name: BALDE, Value: !Ref Balde}
           - {Name: REPO_IMAGEM, Value: !GetAtt Imagens.RepositoryUri}
           - {Name: FUNCAO, Value: !Sub '${AWS::StackName}-pagina'}
@@ -100,9 +101,9 @@ Resources:
           phases:
             build:
               commands:
-                - mkdir -p /tmp/codigo && curl -fsSL --retry 5 -o /tmp/codigo.tgz "https://codeload.github.com/$CODIGO/tar.gz/refs/heads/main" && tar xzf /tmp/codigo.tgz --strip-components 1 -C /tmp/codigo
+                - mkdir -p /tmp/codigo && curl -fsSL --retry 5 -o /tmp/codigo.tgz "https://codeload.github.com/$CODIGO/tar.gz/$COMMIT" && tar xzf /tmp/codigo.tgz --strip-components 1 -C /tmp/codigo
                 - bash /tmp/codigo/site/publicar.sh
-  # ---- o vigia: a cada 24 horas pergunta ao GitHub se saiu versão nova
+  # ---- o vigia: a cada minuto pergunta ao GitHub se saiu versão nova
   VigiaRegistros:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
@@ -120,7 +121,7 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - {Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt VigiaRegistros.Arn}
-              - {Effect: Allow, Action: 'codebuild:StartBuild', Resource: !GetAtt Fabrica.Arn}
+              - {Effect: Allow, Action: ['codebuild:StartBuild', 'codebuild:ListBuildsForProject', 'codebuild:BatchGetBuilds'], Resource: !GetAtt Fabrica.Arn}
   Vigia:
     Type: AWS::Lambda::Function
     Properties:
@@ -134,7 +135,7 @@ Resources:
         Variables: {CODIGO: !Ref Codigo, FABRICA: !Ref Fabrica, SITE: !GetAtt Porta.ApiEndpoint}
       Code:
         ZipFile: |
-          import json, os, re, urllib.request
+          import json, os, re, time, urllib.request
           import boto3
 
           def ler(url):
@@ -142,20 +143,31 @@ Resources:
                   return r.read(1_000_000).decode()
 
           def vigiar(ev, _):
-              g = "https://raw.githubusercontent.com/" + os.environ["CODIGO"] + "/main/"
+              repo, cb, fabrica = os.environ["CODIGO"], boto3.client("codebuild"), os.environ["FABRICA"]
+              # o commit vem direto do git: o arquivo em "main" pode chegar 5 minutos atrasado
+              commit = re.search(r"([0-9a-f]{40}) refs/heads/main\b", ler(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack"))[1]
+              g = f"https://raw.githubusercontent.com/{repo}/{commit}/"
               nova = (re.search(r'^config/version="([\d.]+)"$', ler(g + "project.godot"), re.M)[1], ler(g + "site/versao.txt").strip())
               d = json.loads(ler(os.environ["SITE"] + "/versao.json"))
               no_ar = (d.get("versao"), d.get("site"))
-              print("no GitHub:", nova, "no site:", no_ar)
               if nova == no_ar:
                   return "igual"
-              boto3.client("codebuild").start_build(projectName=os.environ["FABRICA"])
+              ids = cb.list_builds_for_project(projectName=fabrica, sortOrder="DESCENDING")["ids"][:1]
+              for b in cb.batch_get_builds(ids=ids)["builds"] if ids else []:
+                  if b["buildStatus"] == "IN_PROGRESS":
+                      return "montando"
+                  # falhou com este commit: tenta de novo em 6 horas, ou no commit seguinte. Cada tentativa custa dinheiro
+                  v = {x["name"]: x["value"] for x in b["environment"].get("environmentVariables", [])}
+                  if v.get("COMMIT") == commit and time.time() - b["startTime"].timestamp() < 6 * 3600:
+                      return "falhou ha pouco"
+              print("no GitHub:", nova, commit, "no site:", no_ar)
+              cb.start_build(projectName=fabrica, environmentVariablesOverride=[{"name": "COMMIT", "value": commit, "type": "PLAINTEXT"}])
               return "publicando"
   VigiaRelogio:
     Type: AWS::Events::Rule
     Properties:
-      Description: Uma vez por dia, as 6 da manha de Brasilia.
-      ScheduleExpression: cron(0 9 * * ? *)
+      Description: A cada minuto. Quem decide se publica e o vigia.
+      ScheduleExpression: rate(1 minute)
       State: !If [TemImagem, ENABLED, DISABLED]
       Targets: [{Id: vigia, Arn: !GetAtt Vigia.Arn}]
   VigiaDeixa:
