@@ -2,7 +2,7 @@ class_name TelaJogador
 extends ColorRect
 ## Nome no ranking e permissão para enviar dados de jogo. Aparece uma vez e depois pela pausa.
 
-const CONVITE := "Escolha um nome para entrar no ranking mundial e visitar as fazendas dos outros. No ranking, todos verão o seu nome, o seu tempo, as skills e a planta da sua fábrica.\nNão pedimos e-mail nem senha, e recomendamos não usar o seu nome completo."
+const CONVITE := "Escolha um nome para entrar no ranking mundial e visitar as fazendas dos outros.\nNo ranking, todos verão o seu nome, o seu tempo, as skills e a planta da sua fábrica.\nNão pedimos e-mail nem senha, e recomendamos não usar o seu nome completo."
 const DADOS := "Aceito enviar também dados de jogo: gargalo, skills escolhidas e velocidade do jogo no meu computador.\nEles são somados aos de todos os jogadores, sem o meu nome, e servem para melhorar o jogo."
 
 var hud: Hud
