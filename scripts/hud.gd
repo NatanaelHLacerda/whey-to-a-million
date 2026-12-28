@@ -69,6 +69,8 @@ var _fazendas: TelaFazendas
 var _t_visitar: Button
 var _t_prefs: Button
 var _prefs: TelaPreferencias
+var _t_vip: Button
+var _vip: TelaVip
 var _pergunta_voz: Control     # a primeira vez que há com quem conversar
 var _mic: Label
 var _so_minha: Array[Control] = []      # quadros que não valem na fazenda dos outros
@@ -98,6 +100,7 @@ func _ready() -> void:
 	_jogador = TelaJogador.new(self)
 	add_child(_jogador)
 	_prefs = TelaPreferencias.new(self)
+	_vip = TelaVip.new(self)
 	Rede.mudou.connect(_pintar_vitoria)
 	Rede.mudou.connect(_fazendas._pintar_minha)
 	mundo.sala.mudou.connect(_pintar_gente)
@@ -820,9 +823,17 @@ func _montar_tela() -> void:
 	_t_dados = _botao_grande(v, Color("2f4c5a"))
 	_t_dados.text = "Ranking e dados"
 	_t_dados.pressed.connect(func() -> void: _jogador.abrir())
-	_t_prefs = _botao_grande(v, Color("2f4c5a"))
+	var par := HBoxContainer.new()
+	par.add_theme_constant_override("separation", 14)
+	v.add_child(par)
+	_t_prefs = _botao_grande(par, Color("2f4c5a"))
+	_t_prefs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_t_prefs.text = "Preferências"
 	_t_prefs.pressed.connect(func() -> void: abrir_preferencias(true))
+	_t_vip = _botao_grande(par, Color("b87708"))
+	_t_vip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_t_vip.text = "VIP"
+	_t_vip.pressed.connect(func() -> void: _vip.abrir())
 	_montar_ajuda(h)
 
 
@@ -873,6 +884,8 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_t_dados.visible = Rede.ligada()
 	_t_visitar.visible = Rede.ligada() and titulo in ["PAUSA", "VISITA", "WHEY TO A MILLION"]
 	_t_prefs.visible = _t_visitar.visible
+	_t_vip.visible = _t_visitar.visible
+	_vip.fundo.visible = false
 	_prefs.fundo.visible = false
 	_na_vitoria = false
 	_t_medalha.visible = titulo.begins_with("PATENTE")
@@ -1039,6 +1052,10 @@ func _input(e: InputEvent) -> void:
 		return
 	if _prefs.fundo.visible and e.physical_keycode in [KEY_O, KEY_ESCAPE]:
 		abrir_preferencias(false)
+		get_viewport().set_input_as_handled()
+		return
+	if _vip.fundo.visible and e.physical_keycode == KEY_ESCAPE:
+		_vip.fundo.visible = false
 		get_viewport().set_input_as_handled()
 		return
 	if _jogador.visible:

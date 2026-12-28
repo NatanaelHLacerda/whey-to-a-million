@@ -160,7 +160,7 @@ func _receber(lista: Array, agora: float) -> void:
 	for p: Dictionary in lista:
 		var v: Visitante = gente.get(p.jogador)
 		if not v:
-			v = Visitante.criar(mundo, p.nome, int(p.cara), p.jogador == _dono)
+			v = Visitante.criar(mundo, p.nome, int(p.cara), p.jogador == _dono, p.get("vip", false))
 			v.vez = int(p.vez)
 			gente[p.jogador] = v
 			if p.jogador != _dono:

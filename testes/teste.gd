@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "vip": _vip}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -1917,6 +1917,74 @@ func _visitas_com_servidor() -> void:
 	await tf._abrir_ou_fechar()
 	ok(not Rede.aberta and await _ate(func() -> bool: return m.sala.gente.is_empty()), "fechar manda a visita embora")
 	ok((await Rede.fazendas()).lista.is_empty(), "e tira a fazenda da lista")
+
+
+# ------------------------------------------------------------------ VIP
+
+func _vip() -> void:
+	print("VIP")
+	await novo_mundo()
+	var t: TelaVip = m.hud._vip
+	var foi := []
+	t.abrir_pagina = func(u: String) -> void: foi.append(u)
+	var pid := await _subir_servidor()
+	if pid > 0:
+		await _vip_com_servidor(t, foi)
+	Rede.visita = {}
+	Rede.recarregar = func() -> void: get_tree().reload_current_scene()
+	if is_instance_valid(m):
+		m.free()
+	_baixar_servidor(pid)
+
+
+func _vip_com_servidor(t: TelaVip, foi: Array) -> void:
+	m.hud.pausar()
+	ok(m.hud._t_vip.is_visible_in_tree() and not t.fundo.visible, "o botão VIP fica na pausa")
+	m.hud._t_vip.pressed.emit()
+	ok(t.fundo.visible and t._situacao.text == "VOCÊ AINDA NÃO É VIP", "e abre a tela")
+	await t.ir()
+	ok(m.hud._jogador.visible and foi.is_empty(), "sem nome, o jogo pede um antes")
+	m.hud._jogador.fechar()
+	await Rede.escolher("Beto", false)
+	await t.abrir()
+	await t.ir()
+	ok("não está no ar" in t._aviso.text and foi.is_empty(), "sem site, a tela explica")
+	await Rede._pedir("/teste", {"site": "https://exemplo"})
+	await t.ir()
+	ok(foi.size() == 1 and foi[0].begins_with("https://exemplo/vip#") and foi[0].length() == 28 and "15 minutos" in t._aviso.text, "Ir para o site abre a página com o código de entrada")
+	await t.ir()
+	ok(foi.size() == 2 and foi[0] != foi[1], "cada clique tem um código novo")
+	await Rede._pedir("/teste", {"site": "https://exemplo", "jogador": Rede.jogador(), "segundos": 86400 * 30})
+	await t.abrir()
+	ok(t._situacao.text == "VOCÊ É VIP. FALTAM 30 DIAS", "o VIP aparece com os dias que faltam")
+	_tecla(KEY_ESCAPE)
+	ok(not t.fundo.visible and m.hud._tela.visible, "ESC fecha só esta tela")
+	var certo := Rede.servidor
+	Rede.servidor = "http://127.0.0.1:9"
+	await t.abrir()
+	ok("Sem internet" in t._aviso.text and Rede.vip_falta() > 0.0, "sem internet, o jogo avisa e segue")
+	t.fundo.visible = false
+	Rede.servidor = certo
+	m.hud.continuar()
+
+	# o que os outros veem
+	var ana := "a".repeat(64)
+	var ana_id := ana.sha256_text().left(24)
+	await Rede._pedir("/nome", {"chave": ana, "nome": "Ana"})
+	await Rede._pedir("/teste", {"site": "https://exemplo", "jogador": ana_id, "segundos": 86400})
+	await passos(3)
+	ok(await Rede.abrir_fazenda(true) == "" and await _ate(func() -> bool: return m.sala.dentro), "Beto abre a fazenda")
+	var saldo := Partida.saldo
+	var lista: Array = (await Rede.fazendas()).lista
+	ok(lista.size() == 1 and lista[0].vip, "na lista, a fazenda aparece como VIP")
+	m.hud._fazendas._dados = lista
+	m.hud._fazendas._pintar()
+	ok(m.hud._fazendas._lista.find_children("*", "TextureRect", true, false).size() == 1, "com coroa")
+	await _outro(ana, Rede.jogador(), 3.0)
+	ok(await _ate(func() -> bool: return m.sala.gente.size() == 1), "a Ana chega")
+	var v: Visitante = m.sala.gente[ana_id]
+	ok(v._placa.modulate == Estilo.OURO and v.find_children("*", "Sprite3D", true, false).size() == 1, "de nome dourado e coroa")
+	perto(Partida.saldo, saldo, 60, "e o VIP não muda o dinheiro de ninguém")
 
 
 # ------------------------------------------------------------------ voz

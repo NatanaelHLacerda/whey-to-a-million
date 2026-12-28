@@ -17,6 +17,11 @@ O que fica na tabela (pk / sk):
   GENTE         / <dono>         quantas pessoas há em cada fazenda agora
   VOZ#<dono>    / <jogador>      a ligação de voz de quem está na fazenda e quem ele silenciou
   VOZ           / <dia>          quantas mensagens de voz passaram no dia. A voz em si nunca é guardada
+  ENTRA#<código>/ A              código de uso único para entrar no site, embaralhado. Vale 15 minutos
+  SITE          / A              o endereço do site
+
+O VIP é o campo `vip` em JOG#<jogador> / A: a hora em que ele acaba. Quem escreve é o site (pasta site), que
+também guarda aqui SESSAO#, PEDIDO# e JOG#<jogador> / PED#.
 """
 import base64
 import hashlib
@@ -24,6 +29,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import time
 import unicodedata
 import zlib
@@ -396,7 +402,7 @@ def fazenda(d):
     tudo = {"planta": planta, "vacas": vacas_certas(d, planta), "skills": sk}
     expira = int(agora()) + 180 * DIA
     ordem = velha["ordem"] if velha and ms - int(velha["ordem"][:13]) < 600_000 else f"{ms:013d}#{jog}"
-    cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira}
+    cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira, "vip": int(eu.get("vip", 0))}
     tabela.put_item(Item={"pk": "JOG#" + jog, "sk": "PLA", "expira": expira, "tudo": zlib.compress(json.dumps(tudo, separators=(",", ":")).encode(), 9)})
     acoes = [("Put", {"Item": cartao, "ConditionExpression": Attr("ordem").eq(velha["ordem"]) if velha else Attr("pk").not_exists()})]
     if not velha or ordem != velha["ordem"]:
@@ -439,7 +445,7 @@ def fazendas(q):
 
 
 def cartao(i, g=None):
-    return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"])}
+    return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"]), "vip": i.get("vip", 0) > agora()}
 
 
 def ver_fazenda(q):
@@ -461,7 +467,7 @@ def sala(d):
             tabela.delete_item(Key={"pk": pk + dono, "sk": jog})
         contar(dono, outros, ms)
         return {"saiu": True}
-    nome = eu["nome"] if eu else ""
+    nome, fim_vip = (eu["nome"], int(eu.get("vip", 0))) if eu else ("", 0)
     if not eu or int(eu["t"]) // CONTAR_MS != ms // CONTAR_MS:
         conta = pegar("JOG#" + jog)
         if not conta:
@@ -470,16 +476,16 @@ def sala(d):
             raise Erro(404, "Esta fazenda está fechada")
         if not eu and jog != dono and len(outros) >= LOTACAO:
             raise Erro(409, "Esta fazenda está cheia")
-        nome = conta["nome"]
+        nome, fim_vip = conta["nome"], int(conta.get("vip", 0))
         contar(dono, outros + [{"sk": jog}], ms)
         for i in todos:
             if int(i["t"]) < ms - 4 * NA_SALA_MS and i["sk"] != jog:
                 tabela.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
     passos = lista_de_numeros(d, "passos", 5, 100, 100_000)      # há quantos ms, x, y, z em cm, giro em graus
-    tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
+    tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "vip": fim_vip, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
                           "cara": inteiro(d, "cara", 0, PERSONAGENS - 1), "fala": inteiro(d, "fala", 0, FALAS), "vez": inteiro(d, "vez", 0, 10 ** 9), "v": inteiro(d, "v", 0, 10 ** 15)})
     return {"agora": ms, "espera": 1 if outros else 6, "voz": os.environ.get("VOZ", "") if outros and voz_cabe(0) else "", "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
-            "gente": [{"jogador": i["sk"], "nome": i["nome"], "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
+            "gente": [{"jogador": i["sk"], "nome": i["nome"], "vip": i.get("vip", 0) > agora(), "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
 
 
 def contar(dono, pessoas, ms):
@@ -590,8 +596,9 @@ def dar_nome(d):
 def trocar_nome(jog, nome, m, bloquear=False):
     eu = pegar("JOG#" + jog)
     antigo = eu["miolo"] if eu else None
-    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "A", "nome": nome, "miolo": m},
-                      "ConditionExpression": Attr("miolo").eq(antigo) if eu else Attr("pk").not_exists()})]
+    pago = {"vip": eu["vip"]} if eu and "vip" in eu else {}      # o VIP passa para o nome novo
+    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "A", "nome": nome, "miolo": m, **pago},
+                      "ConditionExpression": Attr("miolo").eq(antigo) & (Attr("vip").eq(eu["vip"]) if pago else Attr("vip").not_exists()) if eu else Attr("pk").not_exists()})]
     if m != antigo:
         acoes.append(("Put", {"Item": {"pk": "NOME#" + m, "sk": "A", "dono": jog}, "ConditionExpression": Attr("pk").not_exists()}))
         if eu and bloquear:
@@ -623,6 +630,31 @@ def apagar(d):
                 lote.delete_item(Key={"pk": "NOME#" + i["miolo"], "sk": "A"})
             lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
     return {"apagados": len(itens)}
+
+
+# ------------------------------------------------------------------ VIP e site
+
+LETRAS = "23456789ABCDEFGHJKMNPQRSTVWXYZ"      # sem as que se confundem
+
+
+def site(_q=None):
+    return {"site": (pegar("SITE", certo=False) or {}).get("url", "")}
+
+
+def vip(d):
+    """Até quando vale o VIP. Com entrar, cria também o código que leva o jogador ao site já identificado."""
+    jog = quem(d)
+    eu = pegar("JOG#" + jog)
+    r = {"vip": int(eu.get("vip", 0)) if eu else 0, "agora": int(agora()), **site()}
+    if not d.get("entrar"):
+        return r
+    if not eu:
+        raise Erro(409, "Escolha um nome primeiro")
+    if not r["site"]:
+        raise Erro(409, "O site do jogo ainda não está no ar")
+    codigo = "".join(secrets.choice(LETRAS) for _ in range(8))
+    tabela.put_item(Item={"pk": "ENTRA#" + hashlib.sha256(codigo.encode()).hexdigest(), "sk": "A", "jog": jog, "expira": int(agora()) + 900})
+    return {**r, "codigo": codigo}
 
 
 # ------------------------------------------------------------------ página do dono do jogo
@@ -716,8 +748,10 @@ def atender(metodo, caminho, q, corpo, ip):
             return fazendas(q)
         if caminho == "/fazenda":
             return ver_fazenda(q)
+        if caminho == "/site":
+            return site()
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/vip": vip, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
     if metodo != "POST" or not acao:
         raise Erro(404, "não existe")
     if len(corpo) > 700_000:

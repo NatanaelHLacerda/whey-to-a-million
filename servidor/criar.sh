@@ -1,7 +1,9 @@
 #!/bin/bash
 # Cria ou atualiza o servidor do ranking na sua conta da AWS. Feito para o CloudShell, o terminal do console:
 #   curl -fsSLO https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main/servidor/criar.sh && bash criar.sh
+# Com SO_ATUALIZAR=1 (usado pelo site/criar.sh) ele atualiza o servidor que já existe sem perguntar nada.
 set -u
+SO_ATUALIZAR="${SO_ATUALIZAR:-}"
 REGIAO=sa-east-1 PILHA=whey-ranking
 MODELO="${MODELO:-https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main/aws/modelo.yaml}"
 cfn() { aws cloudformation "$@" --region "$REGIAO"; }
@@ -17,7 +19,10 @@ trocar=
 codigo=$(od -An -tx1 -N16 /dev/urandom | tr -d " \n")
 echo
 echo "Conta: $conta    Região: São Paulo ($REGIAO)"
-if [ -z "$e" ] || [ "$e" = ROLLBACK_COMPLETE ]; then
+if [ -n "$SO_ATUALIZAR" ]; then
+  [ -n "$e" ] && [ "$e" != ROLLBACK_COMPLETE ] || { echo "O servidor do jogo ainda não existe nesta conta."; exit 1; }
+  mudar=()
+elif [ -z "$e" ] || [ "$e" = ROLLBACK_COMPLETE ]; then
   echo "Vou CRIAR o servidor do ranking: 1 banco de dados, 1 função e 1 endereço na internet."
   read -rp "E-mail para o aviso de gasto acima de 5 dólares (ENTER para não criar): " email
   mudar=(--parameter-overrides "Codigo=$codigo" "Email=$email")
@@ -26,7 +31,7 @@ else
   read -rp "Trocar também o endereço secreto das métricas? Digite TROCAR, ou só ENTER para deixar como está: " trocar
   mudar=(); [ "${trocar^^}" = TROCAR ] && mudar=(--parameter-overrides "Codigo=$codigo")
 fi
-read -rp "Digite SIM para continuar: " r
+r=SIM; [ -n "$SO_ATUALIZAR" ] || read -rp "Digite SIM para continuar: " r
 [ "${r^^}" = SIM ] || { echo "Cancelado. Nada mudou."; exit 0; }
 
 if [ "$e" = ROLLBACK_COMPLETE ]; then      # sobra de uma criação que falhou: está vazia
@@ -46,6 +51,7 @@ for i in 1 2 3 4 5 6; do
 done
 echo
 [ "$t" = 200 ] && echo "PRONTO. O servidor está no ar e respondeu." || echo "O servidor foi criado, mas ainda não respondeu (código $t). Rode este comando de novo em 1 minuto."
+[ -n "$SO_ATUALIZAR" ] && exit 0
 echo
 echo "Endereço do servidor (pode mandar para o Claude):"
 echo "  $servidor"

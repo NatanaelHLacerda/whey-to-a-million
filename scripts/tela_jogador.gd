@@ -114,7 +114,7 @@ func _apagar_dados() -> void:
 	if not _certeza:
 		_certeza = true
 		_apagar.text = "Clique de novo"
-		_erro.text = "Apaga o seu nome, todos os seus tempos do ranking e a sua fazenda aberta. Não dá para desfazer."
+		_erro.text = "Apaga o seu nome, todos os seus tempos do ranking, a sua fazenda aberta e o VIP deste computador. Não dá para desfazer."
 		return
 	_erro.text = "Um momento..."
 	var e := await Rede.apagar_dados()

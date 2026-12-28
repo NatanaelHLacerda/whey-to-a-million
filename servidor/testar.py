@@ -248,7 +248,7 @@ def visitas():
     ok([i["nome"] for i in lista()] == ["Bia do Whey", "Ana"], "a mais recente vem primeiro")
     ok(ir(ana, idb)[1]["espera"] == 6, "sozinho na fazenda, o jogo pergunta menos vezes")
     r = ir(bia, idb, v=77)[1]
-    ok(r["espera"] == 1 and r["gente"] == [{"jogador": ida, "nome": "Ana", "t": int(T[0] * 1000), "cara": 3, "fala": 0, "vez": 0, "passos": [0, 100, 0, -250, 90]}], "o dono vê quem chegou e por onde anda")
+    ok(r["espera"] == 1 and r["gente"] == [{"jogador": ida, "nome": "Ana", "vip": False, "t": int(T[0] * 1000), "cara": 3, "fala": 0, "vez": 0, "passos": [0, 100, 0, -250, 90]}], "o dono vê quem chegou e por onde anda")
     r = ir(ana, idb, fala=2, vez=1)[1]
     ok(r["gente"][0]["nome"] == "Bia do Whey" and r["v"] == 77, "a visita vê o dono e sabe se a fazenda mudou")
     ok(ir(bia, idb)[1]["gente"][0]["fala"] == 2, "a fala chega")
@@ -348,6 +348,39 @@ def voz():
     del os.environ["VOZ"]
 
 
+def vip():
+    print("VIP e site")
+    limpar()
+    a, b = Jogo(), Jogo()
+    ia = f.quem({"chave": a.chave})
+    v = lambda j, **k: pedir("/vip", {"chave": j.chave, **k})
+    ok(pedir("/site", metodo="GET") == (200, {"site": ""}) and v(a)[1]["vip"] == 0, "sem site e sem VIP")
+    ok(v(a, entrar=True)[0] == 409, "sem nome não entra no site")
+    a.nome("Vera"), b.nome("Bruno")
+    ok(v(a, entrar=True)[0] == 409, "sem site no ar, o jogo avisa")
+    f.tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": "https://site"})
+    c, r = v(a, entrar=True)
+    guardado = [i for i in f.tabela.scan()["Items"] if i["pk"].startswith("ENTRA#")]
+    ok(c == 200 and r["site"] == "https://site" and re.fullmatch("[%s]{8}" % f.LETRAS, r["codigo"]) and guardado[0]["jog"] == ia and guardado[0]["expira"] == int(T[0]) + 900, "código de entrada de 15 minutos")
+    ok(r["codigo"] not in json.dumps(guardado, default=repr), "o código não fica escrito no banco")
+    fim = int(T[0]) + 1000
+    f.tabela.update_item(Key={"pk": "JOG#" + ia, "sk": "A"}, UpdateExpression="SET vip = :v", ExpressionAttributeValues={":v": fim})
+    a.nome("Vera Nova")
+    ok(v(a)[1]["vip"] == fim, "trocar o nome não perde o VIP")
+    abre = lambda j: pedir("/fazenda", {"chave": j.chave, "aberta": True, "planta": PLANTA, "vacas": [], "skills": [], "fat": 1, "missao": 0})
+    ir = lambda j: pedir("/sala", {"chave": j.chave, "dono": ia, "passos": [0, 0, 0, 0, 0], "cara": 1, "fala": 0, "vez": 0, "v": 0, "vip": True})[1]
+    abre(a), abre(b)
+    lista = lambda: {i["nome"]: i["vip"] for i in pedir("/fazendas", metodo="GET")[1]["lista"]}
+    ok(lista() == {"Vera Nova": True, "Bruno": False}, "a lista mostra quem é VIP")
+    ir(a), ir(b)
+    ok(ir(b)["gente"][0]["vip"] is True and ir(a)["gente"][0]["vip"] is False, "na fazenda também, e ninguém se faz de VIP")
+    T[0] += 1001
+    ir(a), ir(b)
+    ok(not any(lista().values()) and ir(b)["gente"][0]["vip"] is False, "vencido, some sozinho")
+    pedir("/apagar", {"chave": a.chave})
+    ok(v(a)[1]["vip"] == 0, "apagar os dados apaga o VIP")
+
+
 def juntos():
     print("Ao mesmo tempo")
     limpar()
@@ -378,7 +411,7 @@ def iguais_ao_jogo():
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, voz, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, voz, vip, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

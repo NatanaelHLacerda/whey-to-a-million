@@ -179,7 +179,8 @@ func _linha(f: Dictionary) -> void:
 	var p := PanelContainer.new()
 	var aqui: bool = Rede.visita.get("jogador", "") == f.jogador
 	var minha: bool = f.jogador == Rede.jogador()
-	p.add_theme_stylebox_override("panel", Estilo.caixa(Estilo.CARTAO, 12, 8, Color("e09a12") if aqui else Estilo.BEIRA, 3))
+	var vip: bool = f.get("vip", false)
+	p.add_theme_stylebox_override("panel", Estilo.caixa(Color("fff0c2") if vip else Estilo.CARTAO, 12, 8, Color("e0a512") if vip else Estilo.VERDE if aqui else Estilo.BEIRA, 4 if vip else 3))
 	_lista.add_child(p)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
@@ -195,7 +196,11 @@ func _linha(f: Dictionary) -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 0)
 	h.add_child(v)
-	Estilo.texto(v, "Fazenda de " + f.nome, 18, Estilo.TINTA, true)
+	var nome := HBoxContainer.new()
+	v.add_child(nome)
+	Estilo.texto(nome, "Fazenda de " + f.nome, 18, Color("8a5a00") if vip else Estilo.TINTA, true)
+	if vip:
+		TelaVip.coroa(nome, 26)
 	Estilo.texto(v, "%s   •   faturou %s   •   %d de %d missões%s" % [Dados.PATENTES[pat].nome, Dados.dinheiro(f.fat), int(f.missao), Missoes.LISTA.size(), "   •   o dono está lá" if f.dono and not minha else ""], 14, Estilo.TINTA_2)
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(130, 44)

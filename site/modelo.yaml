@@ -1,0 +1,240 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Whey to a Million: site, downloads e loja do VIP. Usa a tabela da pilha whey-ranking.'
+Parameters:
+  Imagem:
+    Type: String
+    Default: ''
+    Description: Imagem do site. Vazia so na primeira vez, antes de a fabrica montar a primeira.
+  Tabela: {Type: String, Description: Tabela do servidor do jogo.}
+  Jogo: {Type: String, AllowedPattern: 'https://.+', Description: Endereco do servidor do jogo.}
+  Codigo: {Type: String, Default: NatanaelHLacerda/whey-to-a-million, AllowedPattern: '[\w.-]+/[\w.-]+', Description: Repositorio publico no GitHub.}
+  Preco: {Type: Number, Default: 29.90, MinValue: 5, Description: Preco do VIP em reais.}
+  Vendedor: {Type: String, Default: '', Description: 'Nome e CPF ou CNPJ de quem vende. A lei pede que apareca no site.'}
+  Contato: {Type: String, Default: '', AllowedPattern: '|[^@\s]+@[^@\s]+\.[^@\s]+', Description: E-mail de atendimento que aparece no site.}
+  BaixarPorDia: {Type: Number, Default: 1000, MinValue: 0, Description: Limite de downloads grandes por dia. Protege a sua conta.}
+Conditions:
+  TemImagem: !Not [!Equals [!Ref Imagem, '']]
+Resources:
+  # ---- os arquivos do jogo e as imagens do site
+  Balde:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      OwnershipControls: {Rules: [{ObjectOwnership: BucketOwnerEnforced}]}
+      LifecycleConfiguration:
+        Rules: [{Id: restos, Status: Enabled, AbortIncompleteMultipartUpload: {DaysAfterInitiation: 2}}]
+  Imagens:
+    Type: AWS::ECR::Repository
+    Properties:
+      EmptyOnDelete: true
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: {ScanOnPush: true}
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}'
+      RepositoryPolicyText:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: ['ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer']
+            Condition: {ArnLike: {'aws:sourceArn': !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*'}}
+  # ---- a fábrica: monta o jogo, o lançador e o site a partir do GitHub
+  FabricaRegistros:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties: {RetentionInDays: 14}
+  FabricaPermissao:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: 'sts:AssumeRole'
+            Condition: {StringEquals: {'aws:SourceAccount': !Ref AWS::AccountId}}
+      Policies:
+        - PolicyName: montar-e-publicar
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt FabricaRegistros.Arn}
+              - {Effect: Allow, Action: ['s3:GetObject', 's3:PutObject', 's3:AbortMultipartUpload'], Resource: !Sub '${Balde.Arn}/*'}
+              - {Effect: Allow, Action: 's3:ListBucket', Resource: !GetAtt Balde.Arn}
+              - {Effect: Allow, Action: 'ecr:GetAuthorizationToken', Resource: '*'}
+              - Effect: Allow
+                Action: ['ecr:BatchCheckLayerAvailability', 'ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer', 'ecr:InitiateLayerUpload', 'ecr:UploadLayerPart', 'ecr:CompleteLayerUpload', 'ecr:PutImage', 'ecr:BatchDeleteImage']
+                Resource: !GetAtt Imagens.Arn
+              - Effect: Allow
+                Action: ['lambda:GetFunction', 'lambda:GetFunctionConfiguration', 'lambda:UpdateFunctionCode']
+                Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-pagina'
+  Fabrica:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub '${AWS::StackName}-fabrica'
+      Description: Monta o jogo, o lancador e o site a partir do GitHub.
+      ServiceRole: !GetAtt FabricaPermissao.Arn
+      TimeoutInMinutes: 30
+      ConcurrentBuildLimit: 1
+      Artifacts: {Type: NO_ARTIFACTS}
+      LogsConfig: {CloudWatchLogs: {Status: ENABLED, GroupName: !Ref FabricaRegistros}}
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - {Name: CODIGO, Value: !Ref Codigo}
+          - {Name: BALDE, Value: !Ref Balde}
+          - {Name: REPO_IMAGEM, Value: !GetAtt Imagens.RepositoryUri}
+          - {Name: FUNCAO, Value: !Sub '${AWS::StackName}-pagina'}
+          - {Name: SITE, Value: !GetAtt Porta.ApiEndpoint}
+      Source:
+        Type: NO_SOURCE
+        BuildSpec: |
+          version: 0.2
+          env: {shell: bash}
+          phases:
+            build:
+              commands:
+                - mkdir -p /tmp/codigo && curl -fsSL --retry 5 -o /tmp/codigo.tgz "https://codeload.github.com/$CODIGO/tar.gz/refs/heads/main" && tar xzf /tmp/codigo.tgz --strip-components 1 -C /tmp/codigo
+                - bash /tmp/codigo/site/publicar.sh
+  # ---- o vigia: a cada 24 horas pergunta ao GitHub se saiu versão nova
+  VigiaRegistros:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties: {RetentionInDays: 14}
+  VigiaPermissao:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      Policies:
+        - PolicyName: so-ligar-a-fabrica
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt VigiaRegistros.Arn}
+              - {Effect: Allow, Action: 'codebuild:StartBuild', Resource: !GetAtt Fabrica.Arn}
+  Vigia:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.vigiar
+      Timeout: 60
+      MemorySize: 128
+      Role: !GetAtt VigiaPermissao.Arn
+      LoggingConfig: {LogGroup: !Ref VigiaRegistros}
+      Environment:
+        Variables: {CODIGO: !Ref Codigo, FABRICA: !Ref Fabrica, SITE: !GetAtt Porta.ApiEndpoint}
+      Code:
+        ZipFile: |
+          import json, os, re, urllib.request
+          import boto3
+
+          def ler(url):
+              with urllib.request.urlopen(url, timeout=25) as r:
+                  return r.read(1_000_000).decode()
+
+          def vigiar(ev, _):
+              g = "https://raw.githubusercontent.com/" + os.environ["CODIGO"] + "/main/"
+              nova = (re.search(r'^config/version="([\d.]+)"$', ler(g + "project.godot"), re.M)[1], ler(g + "site/versao.txt").strip())
+              d = json.loads(ler(os.environ["SITE"] + "/versao.json"))
+              no_ar = (d.get("versao"), d.get("site"))
+              print("no GitHub:", nova, "no site:", no_ar)
+              if nova == no_ar:
+                  return "igual"
+              boto3.client("codebuild").start_build(projectName=os.environ["FABRICA"])
+              return "publicando"
+  VigiaRelogio:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Uma vez por dia, as 6 da manha de Brasilia.
+      ScheduleExpression: cron(0 9 * * ? *)
+      State: !If [TemImagem, ENABLED, DISABLED]
+      Targets: [{Id: vigia, Arn: !GetAtt Vigia.Arn}]
+  VigiaDeixa:
+    Type: AWS::Lambda::Permission
+    Properties: {FunctionName: !Ref Vigia, Action: 'lambda:InvokeFunction', Principal: events.amazonaws.com, SourceArn: !GetAtt VigiaRelogio.Arn}
+  # ---- o site
+  Porta:
+    Type: AWS::ApiGatewayV2::Api
+    Properties: {Name: !Ref AWS::StackName, ProtocolType: HTTP}
+  Entrada:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Porta
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings: {ThrottlingRateLimit: 30, ThrottlingBurstLimit: 80}
+  Registros:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties: {RetentionInDays: 30}
+  Permissao:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      Policies:
+        - PolicyName: so-o-que-o-site-usa
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - {Effect: Allow, Action: ['logs:CreateLogStream', 'logs:PutLogEvents'], Resource: !GetAtt Registros.Arn}
+              - {Effect: Allow, Action: 's3:GetObject', Resource: [!Sub '${Balde.Arn}/versoes/*', !Sub '${Balde.Arn}/motor/*']}
+              - Effect: Allow
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchGetItem', 'dynamodb:ConditionCheckItem']
+                Resource: !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Tabela}'
+                Condition: {'ForAllValues:StringLike': {'dynamodb:LeadingKeys': ['ENTRA#*', 'SESSAO#*', 'PEDIDO#*', 'JOG#*', SITE]}}
+              - {Effect: Allow, Action: 'ssm:GetParameters', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/*'}
+              - Effect: Allow
+                Action: 'kms:Decrypt'
+                Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition: {StringEquals: {'kms:ViaService': !Sub 'ssm.${AWS::Region}.amazonaws.com'}}
+  Pagina:
+    Type: AWS::Lambda::Function
+    Condition: TemImagem
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-pagina'
+      PackageType: Image
+      Code: {ImageUri: !Ref Imagem}
+      Timeout: 28
+      MemorySize: 512
+      Role: !GetAtt Permissao.Arn
+      LoggingConfig: {LogGroup: !Ref Registros}
+      Environment:
+        Variables:
+          TABELA: !Ref Tabela
+          JOGO: !Ref Jogo
+          BALDE: !Ref Balde
+          COFRE: !Sub '/${AWS::StackName}'
+          PRECO: !Ref Preco
+          VENDEDOR: !Ref Vendedor
+          CONTATO: !Ref Contato
+          BAIXAR_POR_DIA: !Ref BaixarPorDia
+  Ligacao:
+    Type: AWS::ApiGatewayV2::Integration
+    Condition: TemImagem
+    Properties: {ApiId: !Ref Porta, IntegrationType: AWS_PROXY, IntegrationUri: !GetAtt Pagina.Arn, PayloadFormatVersion: '2.0', TimeoutInMillis: 29000}
+  Rota:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: TemImagem
+    Properties: {ApiId: !Ref Porta, RouteKey: $default, Target: !Sub 'integrations/${Ligacao}'}
+  Deixa:
+    Type: AWS::Lambda::Permission
+    Condition: TemImagem
+    Properties: {FunctionName: !Ref Pagina, Action: 'lambda:InvokeFunction', Principal: apigateway.amazonaws.com, SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Porta}/*'}
+Outputs:
+  Site: {Description: Endereco do site., Value: !GetAtt Porta.ApiEndpoint}
+  Fabrica: {Value: !Ref Fabrica}
+  Registros: {Value: !Ref FabricaRegistros}
+  Repositorio: {Value: !Ref Imagens}
+  RepositorioUri: {Value: !GetAtt Imagens.RepositoryUri}

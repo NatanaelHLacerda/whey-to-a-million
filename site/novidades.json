@@ -1,0 +1,7 @@
+[
+ {"versao": "0.13.0", "data": "2026-12-28", "itens": ["Site do jogo e lançador, que mantém o jogo sempre na versão nova.", "Fazenda VIP: nome dourado com coroa e moldura na lista. É só aparência.", "O ícone do jogo agora é uma vaquinha."]},
+ {"versao": "0.12.0", "data": "2026-12-28", "itens": ["Voz nas visitas: quem está a até 10 metros se ouve, sem apertar nada.", "Preferências (tecla O): desligue a voz geral, o seu microfone ou só uma pessoa.", "A tecla N liga e desliga o microfone."]},
+ {"versao": "0.11.0", "data": "2026-12-28", "itens": ["Visite as fazendas dos outros jogadores pela tecla V.", "Quem está na mesma fazenda se vê como personagem, ao vivo.", "Escolha entre 20 personagens e use falas prontas pela tecla C."]},
+ {"versao": "0.10.0", "data": "2026-12-28", "itens": ["16 missões, uma por vez. Cada uma põe um enfeite na fazenda."]},
+ {"versao": "0.9.0", "data": "2026-12-28", "itens": ["Patentes: Bronze, Prata, Ouro e Diamante. Cada uma muda a cara da fazenda."]}
+]

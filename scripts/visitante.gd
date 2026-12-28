@@ -21,12 +21,12 @@ var _fala_ate := 0
 var _gesto_ate := 0
 
 
-static func criar(pai: Node, quem: String, aparencia: int, dono: bool) -> Visitante:
+static func criar(pai: Node, quem: String, aparencia: int, dono: bool, vip := false) -> Visitante:
 	var v := Visitante.new()
 	v.nome = quem
 	v.cara = aparencia
-	v._placa = Malhas.texto(v, quem, Vector3(0, ALTURA + 0.32, 0), 44, Estilo.OURO if dono else Color.WHITE)
-	v._balao = Malhas.texto(v, "", Vector3(0, ALTURA + 0.78, 0), 56, Estilo.TINTA)
+	v._placa = Malhas.texto(v, quem, Vector3(0, ALTURA + 0.46, 0), 44, Estilo.OURO if vip else Color("9be7ff") if dono else Color.WHITE)
+	v._balao = Malhas.texto(v, "", Vector3(0, ALTURA + 0.9, 0), 56, Estilo.TINTA)
 	v._balao.outline_modulate = Color("fffaf0")
 	v._balao.outline_size = 34
 	v._placa.outline_modulate = Color("142b38")
@@ -34,6 +34,14 @@ static func criar(pai: Node, quem: String, aparencia: int, dono: bool) -> Visita
 	for l in [v._placa, v._balao]:
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.pixel_size = 0.005
+	if vip:
+		var c := Sprite3D.new()
+		c.texture = load("res://imagens/coroa.svg")
+		c.pixel_size = 0.0026
+		c.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		c.position.y = ALTURA + 0.7
+		v._balao.position.y += 0.22
+		v.add_child(c)
 	v.boca.position.y = ALTURA - 0.2
 	v.add_child(v.boca)
 	pai.add_child(v)

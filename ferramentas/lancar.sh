@@ -1,0 +1,60 @@
+#!/bin/bash
+# Monta uma versão para o site: jogo, motor e lançador (Windows e Linux), com as somas em versao.json.
+# Uso: GODOT=/caminho/do/godot ferramentas/lancar.sh SAIDA   (antes: ferramentas/preparar_godot.sh)
+set -euo pipefail
+R=$(cd "$(dirname "$0")/.." && pwd); G=${GODOT:-godot}; S=$(mkdir -p "$1" && cd "$1" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+V=$(sed -n 's/^config\/version="\([0-9.]*\)"$/\1/p' "$R/project.godot"); [ -n "$V" ]
+grep -q "$(sed -n 's/^const SERVIDOR := //p' "$R/scripts/dados.gd")" "$R/lancador/lancador.gd" || { echo "O lançador e o jogo falam com servidores diferentes"; exit 1; }
+godot() { ( cd "$1"; shift; timeout 600 "$G" --headless "$@" > "$T/log" 2>&1 ) || { tail -40 "$T/log"; exit 1; }; }
+
+mkdir -p "$T/jogo" "$T/s"
+( cd "$R"; tar c --exclude=./.git --exclude=./.godot --exclude=./site --exclude=./lancador --exclude=./servidor --exclude=./aws --exclude=./docs --exclude=./testes . ) | tar x -C "$T/jogo"
+cp -r "$R/lancador" "$T/lancador"; rm -rf "$T/lancador/.godot"
+for p in jogo lancador; do
+  cp "$R/ferramentas/exportar/$p.cfg" "$T/$p/export_presets.cfg"; cp "$R/ferramentas/exportar/vaca.ico" "$T/$p/"
+  godot "$T/$p" --import
+  mkdir "$T/s/$p"
+done
+godot "$T/jogo" --export-release Linux "$T/s/jogo/WheyToAMillion.x86_64"
+mkdir "$T/s/win"; godot "$T/jogo" --export-release Windows "$T/s/win/WheyToAMillion.exe"
+godot "$T/lancador" --export-release Linux "$T/s/lancador/WheyToAMillion-Lancador.x86_64"
+godot "$T/lancador" --export-release Windows "$T/s/lancador/WheyToAMillion-Lancador.exe"
+
+# o jogo montado precisa abrir sozinho, sem erro, antes de sair daqui
+( cd "$T"; HOME="$T/casa" timeout 60 "$T/s/jogo/WheyToAMillion.x86_64" --headless --quit-after 90 ) > "$T/log" 2>&1 || { cat "$T/log"; exit 1; }
+if grep -E "SCRIPT ERROR|Parse Error|Failed loading" "$T/log"; then exit 1; fi
+
+python3 -I - "$T/s" "$S" "$V" "$R" <<'PY'
+import datetime, gzip, hashlib, json, os, shutil, sys, zipfile
+de, para, v, raiz = sys.argv[1:]
+ler = lambda c: open(c, "rb").read()
+soma = lambda b: hashlib.sha256(b).hexdigest()
+def por(caminho, b):
+    os.makedirs(os.path.dirname(f"{para}/{caminho}"), exist_ok=True)
+    open(f"{para}/{caminho}", "wb").write(b)
+m = {"versao": v, "data": datetime.date.today().isoformat(), "lancador": {}, "motor": {}}
+for s, exe in (("windows", "win/WheyToAMillion.exe"), ("linux", "jogo/WheyToAMillion.x86_64")):
+    b = ler(f"{de}/{exe}")
+    z, n = gzip.compress(b, 9, mtime=0), soma(b)
+    por(f"motor/{n[:24]}.gz", z)
+    m["motor"][s] = {"arquivo": f"motor/{n[:24]}.gz", "sha256": n, "tamanho": len(b), "baixar": len(z), "nome": os.path.basename(exe) + ".gz"}
+b = ler(f"{de}/jogo/WheyToAMillion.pck")
+por(f"versoes/{v}/WheyToAMillion.pck", b)
+m["jogo"] = {"arquivo": f"versoes/{v}/WheyToAMillion.pck", "sha256": soma(b), "tamanho": len(b), "nome": "WheyToAMillion.pck"}
+leia = {"windows": "Clique duas vezes em WheyToAMillion-Lancador.exe.\r\nSe aparecer 'O Windows protegeu o computador': Mais informações, Executar assim mesmo.\r\n",
+        "linux": "Clique com o botão direito em WheyToAMillion-Lancador.x86_64 e escolha 'Executar como um programa'.\n"}
+for s, exe in (("windows", "WheyToAMillion-Lancador.exe"), ("linux", "WheyToAMillion-Lancador.x86_64")):
+    nome = f"WheyToAMillion-{s}.zip"
+    c = f"versoes/{v}/{nome}"
+    with zipfile.ZipFile(f"{para}/{c}", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        i = zipfile.ZipInfo("WheyToAMillion/" + exe, datetime.datetime.now().timetuple()[:6])
+        i.create_system, i.external_attr, i.compress_type = 3, 0o100755 << 16, zipfile.ZIP_DEFLATED
+        z.writestr(i, ler(f"{de}/lancador/{exe}"))
+        z.writestr("WheyToAMillion/LEIA-ME.txt", leia[s])
+        for f in ("bowlby-one", "instrument-sans"):
+            z.write(f"{raiz}/site/estatico/fontes/LICENCA-{f}.txt", f"WheyToAMillion/licencas/{f}.txt")
+    b = ler(f"{para}/{c}")
+    m["lancador"][s] = {"arquivo": c, "sha256": soma(b), "tamanho": len(b), "nome": nome}
+open(f"{para}/versao.json", "w").write(json.dumps(m, ensure_ascii=False, indent=1))
+print(json.dumps(m, indent=1))
+PY

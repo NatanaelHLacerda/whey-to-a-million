@@ -4,7 +4,7 @@ Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao cami
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.12**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
+Este é o **protótipo 0.13**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
 
 ## Como jogar
 
@@ -56,11 +56,14 @@ Este é o **protótipo 0.12**: as formas são simples de propósito, para testar
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
 - Visitas (tecla V): lista das fazendas abertas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. A fazenda só recebe visitas se o dono abrir, e a visita só anda e olha
 - Voz nas visitas: microfone aberto para quem está a até 10 metros, saindo de onde o personagem está. Na primeira vez o jogo pergunta a idade; menor de idade começa com a voz desligada
+- Site com download, lançador que atualiza o jogo sozinho e loja do VIP: veja `site/LEIA-ME.md`
+- VIP (Esc, VIP): nome dourado com coroa e moldura na lista de fazendas. Só aparência; é pago por Pix no site
 - Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. O servidor fica na AWS
 
 ## O que ainda falta
 
 - Ranking por patente e faturamento, e as etapas 2 a 5 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
+- Do VIP: placa na entrada, cores e 6 enfeites (ficha 07)
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto na plataforma
 - Peças em alturas diferentes
@@ -76,13 +79,15 @@ Este é o **protótipo 0.12**: as formas são simples de propósito, para testar
 | `testes/` | Testes automáticos das regras |
 | `servidor/` | Servidor do ranking, das visitas e das métricas, e o passo a passo da AWS |
 | `aws/` | O que está no ar: a AWS lê esta pasta. Só mude para atualizar o servidor |
+| `site/` | Site, loja do VIP e o comando que põe tudo na AWS |
+| `lancador/` | O lançador, um projeto Godot à parte |
 | `docs/` | Documento do jogo (GDD v0.21) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar; o fim de cada uma diz o que mudou depois. Em `imagens/`, a foto deste texto e registros de versões antigas |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python, com as regras da versão 0.7 |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
-Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, das visitas e da voz sobem um servidor local e precisam de Python com `boto3`, `moto` e `websockets` (variável `PYTHON`)
+Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, das visitas, da voz e do VIP sobem um servidor local e precisam de Python com `boto3`, `moto` e `websockets` (variável `PYTHON`)
 
-Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que deixa as partidas antigas fora do ranking.
+Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que deixa as partidas antigas fora do ranking e avisa o site que há versão nova.
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
 

@@ -1,0 +1,371 @@
+extends Control
+## O lançador: procura a versão nova no site, baixa, confere e abre o jogo.
+## O servidor do jogo diz onde fica o site; assim o site pode mudar de endereço sem trocar o lançador.
+## Para testar neste computador: -- --site=http://127.0.0.1:8080 [--jogar]
+
+const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
+const COURO := Color("2a1c17")
+const PASTO := Color("2f7a25")
+const BRINCO := Color("ffc93c")
+const CINZA := Color("66544c")
+const FICHA := "user://instalado.json"
+const PARTE := "user://baixando.parte"
+const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
+
+var tem := {}              # o que está instalado: versao, motor, jogo (as somas) e o último site
+var novo := {}             # o que o site oferece
+var sistema := "windows" if OS.get_name() == "Windows" else "linux"
+var ocupado := false
+var _args := OS.get_cmdline_user_args()
+var _cartaz: Font = load("res://bowlby-one-latin-400-normal.woff2")
+var _texto: Font = load("res://instrument-sans-latin-400-normal.woff2")
+var _forte: Font = load("res://instrument-sans-latin-700-normal.woff2")
+
+var _versao: Label
+var _estado: Label
+var _barra: ProgressBar
+var _jogar: Button
+var _titulo: Label
+var _lista: Label
+var _site: Button
+var _atalho: Button
+
+
+func _ready() -> void:
+	DirAccess.make_dir_recursive_absolute("user://jogo")
+	_montar()
+	tem = _ler(FICHA)
+	if not _instalado():
+		tem = {"site": tem.get("site", "")}
+	await get_tree().process_frame
+	procurar()
+
+
+# ------------------------------------------------------------------ atualizar
+
+func procurar() -> void:
+	if ocupado:
+		return
+	ocupado = true
+	_botao("Procurando...", false)
+	_diz("Procurando versão nova...")
+	var erro := await _atualizar()
+	ocupado = false
+	_barra.visible = false
+	_versao.text = ("beta " + str(tem.versao)) if _instalado() else "beta"
+	if erro == "":
+		_diz("Tudo pronto. Você está na versão mais nova.")
+		_botao("Jogar")
+	elif _instalado():
+		_diz(erro + " Dá para jogar a versão que você já tem.")
+		_botao("Jogar")
+	else:
+		_diz(erro)
+		_botao("Tentar de novo")
+	print("lancador: ", _estado.text)
+	if "--jogar" in _args:
+		_apertou()
+
+
+## Devolve o que deu errado, ou nada.
+func _atualizar() -> String:
+	var site := await _achar_site()
+	if site == "":
+		return "Não consegui falar com o servidor. Confira a internet."
+	tem.site = site
+	_site.disabled = false
+	novo = await _perguntar(site + "/versao.json")
+	if not (novo.get("jogo") is Dictionary and novo.get("motor") is Dictionary and novo.motor.get(sistema) is Dictionary):
+		return "O site não respondeu agora." if novo.is_empty() else "A versão nova ainda está sendo preparada."
+	_noticias()
+	var motor: Dictionary = novo.motor[sistema]
+	var jogo: Dictionary = novo.jogo
+	var falta := []
+	if tem.get("motor") != motor.sha256:
+		falta.append(["motor", motor])
+	if tem.get("jogo") != jogo.sha256:
+		falta.append(["jogo", jogo])
+	var total := 0.0
+	for f: Array in falta:
+		total += float(f[1].get("baixar", f[1].tamanho))
+	var feito := 0.0
+	for f: Array in falta:
+		var x: Dictionary = f[1]
+		var erro := await _baixar(site + "/arquivo/" + str(x.arquivo), x, feito, total)
+		if erro == "":
+			erro = _guardar(x, _exe() if f[0] == "motor" else _pck())
+		DirAccess.remove_absolute(PARTE)
+		if erro != "":
+			return erro
+		feito += float(x.get("baixar", x.tamanho))
+		tem[f[0]] = x.sha256
+		_gravar()
+	tem.versao = str(novo.versao)
+	_gravar()
+	return ""
+
+
+func _achar_site() -> String:
+	for a in _args:
+		if a.begins_with("--site=http://127.0.0.1:"):
+			return a.trim_prefix("--site=")
+	var r := await _perguntar(SERVIDOR + "/site")
+	var s := str(r.get("site", ""))
+	if s.begins_with("https://"):
+		return s.trim_suffix("/")
+	return str(tem.get("site", ""))
+
+
+func _perguntar(url: String) -> Dictionary:
+	for i in 2:
+		var h := HTTPRequest.new()
+		h.timeout = 12
+		h.body_size_limit = 1 << 20
+		add_child(h)
+		var r := [HTTPRequest.RESULT_CANT_CONNECT, 0, [], PackedByteArray()]
+		if h.request(url) == OK:
+			r = await h.request_completed
+		h.queue_free()
+		if r[0] == HTTPRequest.RESULT_SUCCESS and r[1] == 200:
+			var d: Variant = JSON.parse_string((r[3] as PackedByteArray).get_string_from_utf8())
+			if d is Dictionary:
+				return d
+		await get_tree().create_timer(1.0).timeout
+	return {}
+
+
+func _baixar(url: String, x: Dictionary, feito: float, total: float) -> String:
+	var h := HTTPRequest.new()
+	h.download_file = PARTE
+	h.download_chunk_size = 1 << 18
+	h.use_threads = true
+	h.accept_gzip = false
+	add_child(h)
+	var fim := []
+	h.request_completed.connect(func(a: int, b: int, _c: PackedStringArray, _d: PackedByteArray) -> void: fim.append_array([a, b]))
+	if h.request(url) != OK:
+		h.queue_free()
+		return "Não consegui começar o download."
+	_barra.visible = true
+	_botao("Atualizando..." if _instalado() else "Instalando...", false)
+	var antes := -1
+	var quieto := 0.0
+	var t := Time.get_ticks_msec()
+	while fim.is_empty():
+		await get_tree().create_timer(0.1).timeout
+		var agora := h.get_downloaded_bytes()
+		var dt := (Time.get_ticks_msec() - t) / 1000.0
+		t = Time.get_ticks_msec()
+		quieto = quieto + dt if agora == antes else 0.0
+		antes = agora
+		if quieto > PARADO:
+			h.cancel_request()
+			break
+		_barra.value = 100.0 * (feito + agora) / maxf(total, 1.0)
+		_diz("Baixando a versão %s: %.0f de %.0f MB" % [novo.versao, (feito + agora) / 1e6, total / 1e6])
+	h.queue_free()
+	if fim.is_empty() or fim[0] != HTTPRequest.RESULT_SUCCESS:
+		return "Falta espaço no disco para instalar." if not fim.is_empty() and fim[0] == HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR else "O download parou no meio."
+	if fim[1] != 200:
+		return "O site não entregou o arquivo agora. Tente mais tarde."
+	return ""
+
+
+## Confere se o arquivo é exatamente o publicado e só então troca o antigo.
+func _guardar(x: Dictionary, destino: String) -> String:
+	var fresco := destino + ".novo"
+	if str(x.arquivo).ends_with(".gz"):
+		var b := FileAccess.get_file_as_bytes(PARTE).decompress(int(x.tamanho), FileAccess.COMPRESSION_GZIP)
+		var f := FileAccess.open(fresco, FileAccess.WRITE)
+		if not f or not f.store_buffer(b):
+			return "Falta espaço no disco para instalar."
+		f.close()
+	elif DirAccess.rename_absolute(PARTE, fresco) != OK:
+		return "Não consegui gravar o jogo no disco."
+	if FileAccess.get_sha256(fresco) != str(x.sha256):
+		DirAccess.remove_absolute(fresco)
+		return "O arquivo chegou estragado."
+	if sistema == "linux":
+		FileAccess.set_unix_permissions(fresco, 0x1ed)      # 755
+	if DirAccess.rename_absolute(fresco, destino) != OK:
+		DirAccess.remove_absolute(fresco)
+		return "Feche o jogo para ele poder ser atualizado."
+	return ""
+
+
+# ------------------------------------------------------------------ jogar
+
+func _exe() -> String:
+	return "user://jogo/WheyToAMillion" + (".exe" if sistema == "windows" else ".x86_64")
+
+
+func _pck() -> String:
+	return "user://jogo/WheyToAMillion.pck"
+
+
+func _instalado() -> bool:
+	return tem.has("versao") and FileAccess.file_exists(_exe()) and FileAccess.file_exists(_pck())
+
+
+func _apertou() -> void:
+	if not _instalado():
+		procurar()
+		return
+	if OS.create_process(ProjectSettings.globalize_path(_exe()), []) > 0:
+		get_tree().quit()
+	else:
+		tem = {"site": tem.get("site", "")}      # some a ficha para baixar tudo de novo
+		_gravar()
+		_diz("O jogo não abriu. Clique para instalar de novo.")
+		_botao("Instalar de novo")
+
+
+func _ler(caminho: String) -> Dictionary:
+	if not FileAccess.file_exists(caminho):
+		return {}
+	var j := JSON.new()      # não reclama no registro se o arquivo estiver cortado
+	return j.data if j.parse(FileAccess.get_file_as_string(caminho)) == OK and j.data is Dictionary else {}
+
+
+func _gravar() -> void:
+	var f := FileAccess.open(FICHA, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(tem))
+
+
+## No Linux o arquivo não mostra ícone: o atalho põe a vaquinha no menu do sistema.
+func _criar_atalho() -> void:
+	var eu := ProjectSettings.globalize_path("user://lancador.x86_64")
+	var icone := ProjectSettings.globalize_path("user://vaca.png")
+	(load("res://vaca.png") as Texture2D).get_image().save_png(icone)
+	if OS.get_executable_path() != eu:
+		DirAccess.copy_absolute(OS.get_executable_path(), eu + ".novo", 0x1ed)
+		DirAccess.rename_absolute(eu + ".novo", eu)
+	var casa := OS.get_environment("XDG_DATA_HOME")
+	var pasta := (casa if casa != "" else OS.get_environment("HOME") + "/.local/share") + "/applications"
+	DirAccess.make_dir_recursive_absolute(pasta)
+	var f := FileAccess.open(pasta + "/whey-to-a-million.desktop", FileAccess.WRITE)
+	if not f:
+		_diz("Não consegui criar o atalho.")
+		return
+	f.store_string("[Desktop Entry]\nType=Application\nName=Whey to a Million\nComment=Monte a sua fábrica de whey\nExec=\"%s\"\nIcon=%s\nCategories=Game;\nTerminal=false\n" % [eu, icone])
+	f.close()
+	FileAccess.set_unix_permissions(pasta + "/whey-to-a-million.desktop", 0x1ed)
+	_diz("Atalho criado. Procure a vaquinha no menu do sistema.")
+
+
+# ------------------------------------------------------------------ tela
+
+func _montar() -> void:
+	var vaca := TextureRect.new()
+	vaca.texture = load("res://vaca.svg")
+	vaca.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_por(vaca, 44, 38, 132, 132)
+	_rotulo("Whey to a\nMillion", 200, 40, 340, 40, _cartaz, COURO).add_theme_constant_override("line_spacing", -22)
+	_versao = _rotulo("beta", 0, 0, 0, 20, _cartaz, COURO)
+	_versao.position = Vector2(203, 134)
+	_titulo = _rotulo("", 44, 206, 440, 22, _cartaz, COURO)
+	_lista = _rotulo("", 44, 242, 440, 17, _texto, COURO)
+	_lista.size.y = 118
+	_lista.clip_text = false
+	_lista.max_lines_visible = 5
+	_lista.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_estado = _rotulo("", 44, 386, 470, 16, _texto, CINZA)
+	_estado.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_estado.size.y = 46
+	_barra = ProgressBar.new()
+	_barra.show_percentage = false
+	_barra.visible = false
+	_barra.add_theme_stylebox_override("background", _caixa(Color("dff0d3"), 8))
+	_barra.add_theme_stylebox_override("fill", _caixa(Color("2f86c9"), 8))
+	_por(_barra, 44, 442, 470, 16)
+	_jogar = _novo_botao("Jogar", 566, 398, 250, 64, 26, PASTO, Color.WHITE)
+	_jogar.pressed.connect(_apertou)
+	_site = _novo_botao("Abrir o site", 566, 36, 250, 42, 17, BRINCO, COURO)
+	_site.disabled = true
+	_site.pressed.connect(func() -> void: OS.shell_open(str(tem.site)))
+	_atalho = _novo_botao("Criar atalho", 566, 90, 250, 42, 17, Color("dff0d3"), COURO)
+	_atalho.visible = sistema == "linux"
+	_atalho.pressed.connect(_criar_atalho)
+
+
+func _noticias() -> void:
+	var n: Variant = novo.get("novidades")
+	if n is Array and not n.is_empty() and n[0] is Dictionary:
+		_titulo.text = "O que mudou na " + str(n[0].get("versao", ""))
+		var l := []
+		for i: Variant in n[0].get("itens", []):
+			l.append("• " + str(i))
+		_lista.text = "\n".join(l)
+
+
+## As manchas da vaca no canto da janela.
+func _draw() -> void:
+	_mancha([Vector2(700, 190), Vector2(770, 165), Vector2(880, 175), Vector2(880, 350), Vector2(800, 345), Vector2(745, 300), Vector2(690, 270)])
+	_mancha([Vector2(585, 268), Vector2(640, 262), Vector2(662, 300), Vector2(640, 345), Vector2(590, 338), Vector2(566, 305)])
+
+
+func _mancha(p: Array) -> void:
+	var c := Curve2D.new()
+	for i in p.size():
+		var t: Vector2 = (p[(i + 1) % p.size()] - p[i - 1]) / 6.0
+		c.add_point(p[i], -t, t)
+	c.add_point(p[0], -(p[1] - p[-1]) / 6.0)
+	draw_colored_polygon(c.tessellate(), COURO)
+
+
+func _por(c: Control, x: float, y: float, l: float, a: float) -> void:
+	add_child(c)
+	c.position = Vector2(x, y)
+	c.size = Vector2(l, a)
+
+
+func _rotulo(t: String, x: float, y: float, l: float, tam: int, fonte: Font, cor: Color) -> Label:
+	var r := Label.new()
+	r.text = t
+	r.add_theme_font_override("font", fonte)
+	r.add_theme_font_size_override("font_size", tam)
+	r.add_theme_color_override("font_color", cor)
+	_por(r, x, y, l, 0)
+	return r
+
+
+func _caixa(cor: Color, raio: int, pe := 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = cor
+	s.set_corner_radius_all(raio)
+	s.border_color = cor.darkened(0.3)
+	s.border_width_bottom = pe
+	return s
+
+
+func _novo_botao(t: String, x: float, y: float, l: float, a: float, tam: int, cor: Color, letra: Color) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.add_theme_font_override("font", _forte)
+	b.add_theme_font_size_override("font_size", tam)
+	for e: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(e, letra)
+	b.add_theme_color_override("font_disabled_color", Color(letra, 0.75))
+	b.add_theme_stylebox_override("normal", _caixa(cor, 12, 5))
+	b.add_theme_stylebox_override("hover", _caixa(cor.lightened(0.1), 12, 5))
+	b.add_theme_stylebox_override("pressed", _caixa(cor.darkened(0.1), 12, 1))
+	b.add_theme_stylebox_override("disabled", _caixa(cor.lerp(Color.GRAY, 0.35), 12, 5))
+	var foco := _caixa(Color.TRANSPARENT, 14)
+	foco.set_border_width_all(3)
+	foco.border_color = Color("2f86c9")
+	foco.set_expand_margin_all(4)
+	b.add_theme_stylebox_override("focus", foco)
+	_por(b, x, y, l, a)
+	return b
+
+
+func _botao(t: String, pode := true) -> void:
+	_jogar.text = t
+	_jogar.disabled = not pode
+	if pode:
+		_jogar.grab_focus()
+
+
+func _diz(t: String) -> void:
+	_estado.text = t

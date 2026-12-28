@@ -29,6 +29,7 @@ var volume_voz := 1.0
 var aparelho := ""                       # nome do microfone escolhido. Vazio = o padrão do computador
 var mudos := {}                          # jogador -> nome de quem eu silenciei
 var visita := {}                         # a fazenda que estou visitando, ou vazio na minha
+var vip_ate := 0.0                       # até quando vale o VIP, no relógio deste computador
 var voltou := false                      # acabou de voltar de uma visita
 var resultado := ""                      # o que aconteceu com o último tempo enviado
 var relogio := Time.get_unix_time_from_system      # os testes trocam
@@ -304,6 +305,24 @@ func ver_fazenda(quem: String) -> Dictionary:
 		for k: String in ["fat", "missao", "v"]:
 			d[k] = int(d[k])
 	return d
+
+
+## O VIP e o endereço do site. Com entrar, vem também o código que identifica o jogador no site.
+func ver_vip(entrar := false) -> Dictionary:
+	var r := await _pedir("/vip", {"chave": chave, "entrar": entrar})
+	if r.codigo == 404:
+		return {"erro": "O servidor ainda não tem o VIP. Tente mais tarde"}
+	var d := ou_erro(r, "Sem internet: não consegui ver o VIP")
+	if d.has("erro"):
+		return d
+	vip_ate = relogio.call() + d.vip - d.agora if d.vip > 0 else 0.0
+	if entrar and not (d.site.begins_with("https://") or servidor.begins_with("http://127.0.0.1")):
+		return {"erro": "O endereço do site veio errado"}
+	return d
+
+
+func vip_falta() -> float:
+	return maxf(0.0, vip_ate - relogio.call())
 
 
 func ou_erro(r: Dictionary, sem_internet: String) -> Dictionary:
