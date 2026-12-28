@@ -18,7 +18,7 @@ O que fica na tabela (pk / sk):
   GENTE         / <dono>         quantas pessoas há em cada fazenda agora
   VOZ#<dono>    / <jogador>      a ligação de voz de quem está na fazenda e quem ele silenciou
   VOZ           / <dia>          quantas mensagens de voz passaram no dia. A voz em si nunca é guardada
-  SITE          / A              o endereço do site
+  SITE          / A              o endereço do site e a versão do jogo que está nele: é a que todos precisam ter
   JOG#<jogador> / MAPA           o número do mapa deste jogador. Serve para atualizar e para apagar
   MAPAS#<faixa> / <número>       a ficha da fazenda, sem nome, que o mentor compara (ficha 08)
   MAPA#<número> / A              a planta inteira, também sem nome
@@ -76,8 +76,8 @@ RACAS_VACA, FALAS, PERSONAGENS, MISSOES = 5, 9, 20, 16
 
 
 class Erro(Exception):
-    def __init__(self, codigo, texto):
-        self.codigo, self.texto = codigo, texto
+    def __init__(self, codigo, texto, **mais):
+        self.codigo, self.texto, self.mais = codigo, texto, mais
 
 
 banco = boto3.resource("dynamodb")
@@ -819,7 +819,27 @@ def quantos_mapas():
 
 
 def site(_q=None):
-    return {"site": (pegar("SITE", certo=False) or {}).get("url", "")}
+    i = pegar("SITE", certo=False) or {}
+    return {"site": i.get("url", ""), "versao": i.get("versao", "")}
+
+
+_exigida = {"t": -1e9, "v": ""}
+LIVRES = ("/site", "/fim", "/apagar")      # quem ficou para trás ainda descobre onde baixar, entrega um tempo já feito e apaga os seus dados
+
+
+def em_ordem(v):
+    return [int(x) for x in v.split(".")]
+
+
+def conferir_versao(caminho, tem):
+    """Jogo de versão antiga não conversa mais com o servidor. Os de antes da 0.16 nem dizem a versão."""
+    if caminho in LIVRES or caminho.startswith("/painel"):
+        return
+    if time.monotonic() - _exigida["t"] > 60:
+        _exigida.update(t=time.monotonic(), v=site()["versao"])
+    v = _exigida["v"]
+    if v and not (re.fullmatch(VERSAO, tem) and em_ordem(tem) >= em_ordem(v)):
+        raise Erro(426, f"Saiu a versão {v}. Atualize o jogo para continuar", atualizar=v)
 
 
 # ------------------------------------------------------------------ página do dono do jogo
@@ -955,7 +975,8 @@ def handler(evento, _contexto=None):
     if evento.get("isBase64Encoded"):
         corpo = base64.b64decode(corpo)
     try:
+        conferir_versao(evento["rawPath"], (evento.get("headers") or {}).get("x-jogo", ""))
         codigo, r = 200, atender(http["method"], evento["rawPath"], evento.get("queryStringParameters") or {}, corpo, http.get("sourceIp", ""))
     except Erro as e:
-        codigo, r = e.codigo, {"erro": e.texto}
+        codigo, r = e.codigo, {"erro": e.texto, **e.mais}
     return {"statusCode": codigo, "headers": cabecalho, "body": json.dumps(r, ensure_ascii=False)}

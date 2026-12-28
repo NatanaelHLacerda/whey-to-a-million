@@ -4,7 +4,7 @@ Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao cami
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.15**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
+Este é o **protótipo 0.16**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
 
 ## Como abrir o código
 
@@ -63,6 +63,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - Visitas (tecla V): lista das fazendas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. Toda fazenda de quem tem nome recebe visitas; o dono pode pôr campainha ou senha. A visita só anda e olha
 - Voz nas visitas: microfone aberto para quem está a até 10 metros, saindo de onde o personagem está. Na primeira vez o jogo pergunta a idade; menor de idade começa com a voz desligada
 - Site que vende o jogo por Pix (R$ 19,90) e vale-presente. O download e o lançador, que atualiza o jogo sozinho, pedem a chave de quem comprou: veja `site/LEIA-ME.md`
+- Atualização obrigatória: quando a versão nova está no ar, o servidor recusa as antigas. O jogo salva, para e pede para atualizar; o lançador atualiza e abre de novo
 - Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. O servidor fica na AWS
 
 - Mapa da fazenda enviado por padrão, sem o nome, para o futuro mentor aprender (ficha 08). Desliga na tecla O

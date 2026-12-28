@@ -20,6 +20,8 @@ import tabela
 
 tabela.criar()
 funcao.criar_senha({"nova": "senha-de-teste"})
+if os.environ.get("EXIGE"):      # a versão do jogo que o servidor pede
+    funcao.tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": "https://site.exemplo", "versao": os.environ["EXIGE"]})
 hora = threading.local()
 funcao.agora = lambda: getattr(hora, "v", None) or time.time()      # os testes do jogo andam mais rápido que o relógio
 
@@ -59,7 +61,7 @@ class Porta(BaseHTTPRequestHandler):
         hora.v = float(self.headers.get("X-Agora") or 0)
         corpo = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         try:
-            r = funcao.handler({"requestContext": {"http": {"method": self.command, "sourceIp": self.client_address[0]}}, "rawPath": u.path, "queryStringParameters": dict(parse_qsl(u.query)), "body": corpo})
+            r = funcao.handler({"requestContext": {"http": {"method": self.command, "sourceIp": self.client_address[0]}}, "rawPath": u.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "queryStringParameters": dict(parse_qsl(u.query)), "body": corpo})
         except Exception:
             import traceback
             traceback.print_exc()

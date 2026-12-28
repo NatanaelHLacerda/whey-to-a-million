@@ -44,5 +44,8 @@ if ANTES=$(aws lambda get-function --function-name "$FUNCAO" --query Code.ImageU
     aws ecr batch-delete-image --repository-name "${REPO_IMAGEM#*/}" --image-ids imageTag="${IMAGEM##*:}" >/dev/null
     exit 1
   fi
+  # só agora, com a versão nova pronta para baixar, os jogos antigos param e pedem para atualizar
+  aws lambda invoke --function-name "$FUNCAO" --cli-binary-format raw-in-base64-out --payload '{"tarefa":"exigir"}' /tmp/exige >/dev/null && grep -q '"exige"' /tmp/exige &&
+    etapa "os jogos antigos agora pedem a versão $V" || echo "Não consegui avisar o servidor do jogo. Rode site/criar.sh de novo."
 fi
 etapa "pronto: jogo $V, site $N"

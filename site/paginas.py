@@ -193,8 +193,8 @@ def ajuda():
           ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite a sua chave."),
           ("Perdi a minha chave.", "Ela continua na página Baixar do navegador em que você comprou, por 30 dias." + (f" Se não achar, escreva para {contato} com o comprovante do Pix." if contato else "")),
           ("Posso desistir da compra?", "Sim, em até 7 dias. Na página Baixar, em As suas compras, escolha Desistir da compra. A chave ou o vale deixa de valer."),
-          ("Como o jogo se atualiza?", "O lançador procura uma versão nova cada vez que abre. Se houver, ele baixa e depois libera o botão Jogar. A sua partida continua salva."),
-          ("O lançador não consegue atualizar. E agora?", "Feche o jogo, confira a internet e abra o lançador de novo. Se você já tem o jogo instalado, dá para jogar mesmo sem internet."),
+          ("Como o jogo se atualiza?", "Quando sai uma versão nova, o jogo salva a sua partida, para e pede para atualizar. Clique em Atualizar agora: o lançador baixa e abre o jogo de novo. Não dá para continuar na versão antiga."),
+          ("O lançador não consegue atualizar. E agora?", "Feche o jogo, confira a internet e abra o lançador de novo. Sem internet, dá para jogar a versão instalada, a não ser que o jogo já saiba que saiu uma nova."),
           ("Como desligo a voz?", "No jogo, aperte O. Dá para desligar a voz geral, o seu microfone ou silenciar só uma pessoa."),
           ("Alguém está incomodando.", "Aperte O e silencie a pessoa, ou feche a sua fazenda em V, Minha fazenda." + (f" Se for grave, escreva para {contato}." if contato else "")),
           ("Como apago os meus dados?", "No jogo, aperte ESC, clique em Ranking e dados e depois em Apagar meus dados.")]

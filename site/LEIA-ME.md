@@ -36,6 +36,8 @@ A chave fica no cofre da AWS (Parameter Store). Nunca a coloque no GitHub, no jo
 
 Uma vez por dia, às 6h de Brasília, a AWS compara o GitHub com o site. Se `config/version` (em `project.godot`) ou `site/versao.txt` mudou, ela monta o jogo e o lançador, confere e publica. Se o site novo não responder certo, o anterior volta sozinho. Para publicar na hora, rode o `criar.sh`.
 
+**Atualização obrigatória:** depois de publicar, o site diz ao servidor qual versão está nele. Daí em diante o servidor recusa as mais velhas, e o jogo salva, para e pede para atualizar, em até 1 minuto para quem tem nome e em até 10 para os outros. Toda mudança de `config/version` obriga todo mundo; por isso, só publique o que já foi testado.
+
 Ao lançar uma versão:
 
 1. Mude `config/version` em `project.godot`.

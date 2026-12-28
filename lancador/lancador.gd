@@ -1,7 +1,7 @@
 extends Control
 ## O lançador: procura a versão nova no site, baixa, confere e abre o jogo.
 ## O servidor do jogo diz onde fica o site; assim o site pode mudar de endereço sem trocar o lançador.
-## Baixar e atualizar pedem a chave de quem comprou o jogo ou usou um vale-presente. Jogar o que já está instalado, não.
+## Baixar e atualizar pedem a chave de quem comprou o jogo ou usou um vale-presente. Com versão nova no site, a antiga não abre.
 ## Para testar neste computador: -- --site=http://127.0.0.1:8080 [--jogar]
 
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
@@ -18,6 +18,7 @@ var tem := {}              # o que está instalado: versao, motor, jogo (as soma
 var novo := {}             # o que o site oferece
 var sistema := "windows" if OS.get_name() == "Windows" else "linux"
 var ocupado := false
+var _repetir := false       # o botão grande tenta atualizar de novo
 var _recusa := ""           # o que o site disse da última chave
 var _args := OS.get_cmdline_user_args()
 var _cartaz: Font = load("res://bowlby-one-latin-400-normal.woff2")
@@ -62,18 +63,19 @@ func procurar() -> void:
 	if erro == "":
 		_diz("Tudo pronto. Você está na versão mais nova.")
 		_botao("Jogar")
-	elif _instalado():
-		_diz("Há uma versão nova. Cole a sua chave para atualizar, ou jogue a que você já tem." if erro == SEM_CHAVE else erro + " Dá para jogar a versão que você já tem.")
+	elif _instalado() and not novo.has("versao"):      # sem internet ou com o site fora do ar
+		_diz(erro + " Dá para jogar a versão que você já tem.")
 		_botao("Jogar")
 	elif erro == SEM_CHAVE:
-		_diz(_recusa if _recusa != "" else "Cole a chave que apareceu no site quando você comprou o jogo ou usou o vale-presente.")
+		_diz(_recusa if _recusa != "" else "Saiu a versão %s. Cole a sua chave para atualizar." % novo.versao if _instalado() else "Cole a chave que apareceu no site quando você comprou o jogo ou usou o vale-presente.")
 		_botao("Jogar", false)
 		_campo.grab_focus()
 	else:
 		_diz(erro)
 		_botao("Tentar de novo")
+		_repetir = true
 	print("lancador: ", _estado.text)
-	if "--jogar" in _args and _instalado():
+	if "--jogar" in _args and erro == "":
 		_apertou()
 
 
@@ -243,10 +245,11 @@ func _instalado() -> bool:
 
 
 func _apertou() -> void:
-	if not _instalado():
+	if not _instalado() or _repetir:
+		_repetir = false
 		procurar()
 		return
-	if OS.create_process(ProjectSettings.globalize_path(_exe()), []) > 0:
+	if OS.create_process(ProjectSettings.globalize_path(_exe()), ["--", "--lancador=" + OS.get_executable_path()]) > 0:
 		get_tree().quit()
 	else:
 		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", "")}      # some a ficha para baixar tudo de novo

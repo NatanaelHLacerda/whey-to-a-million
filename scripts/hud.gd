@@ -49,6 +49,7 @@ var _t_nova: Button
 var _t_dados: Button
 var _ranking: TelaRanking
 var _jogador: TelaJogador
+var _atualize: TelaAtualizar
 var _na_vitoria := false
 var _medalha: Medalha
 var _patente: Label
@@ -103,6 +104,8 @@ func _ready() -> void:
 	_jogador = TelaJogador.new(self)
 	add_child(_jogador)
 	_prefs = TelaPreferencias.new(self)
+	_atualize = TelaAtualizar.new(self)
+	add_child(_atualize)
 	Rede.mudou.connect(_pintar_vitoria)
 	Rede.mudou.connect(_fazendas._pintar_minha)
 	mundo.sala.mudou.connect(_pintar_gente)
@@ -965,6 +968,8 @@ func pausar(extra := "") -> void:
 
 
 func continuar() -> void:
+	if _atualize.visible:
+		return
 	_premio = 0
 	_parar_passeio()
 	_tela.visible = false
@@ -1059,6 +1064,10 @@ func _abrir(painel: Control, abrir: bool) -> void:
 
 
 func _input(e: InputEvent) -> void:
+	if _atualize.visible:      # só dá para atualizar ou sair
+		if e is InputEventKey:
+			get_viewport().set_input_as_handled()
+		return
 	if _passeio:
 		if (e is InputEventKey or e is InputEventMouseButton) and e.pressed and not e.is_echo():
 			get_viewport().set_input_as_handled()

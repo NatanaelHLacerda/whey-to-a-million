@@ -153,7 +153,7 @@ def fazendas():
     if time.time() - _faz["t"] > 30 and os.environ.get("JOGO"):
         _faz["t"] = time.time()
         try:
-            with urllib.request.urlopen(os.environ["JOGO"] + "/fazendas", timeout=3) as r:
+            with urllib.request.urlopen(urllib.request.Request(os.environ["JOGO"] + "/fazendas", headers={"X-Jogo": VERSAO.get("versao", "")}), timeout=3) as r:
                 _faz["lista"] = [{"nome": str(f["nome"])[:16], "fat": int(f["fat"]), "gente": int(f["gente"])} for f in json.load(r)["lista"][:8]]
         except Exception as e:
             print("ERRO na lista de fazendas:", type(e).__name__, flush=True)
@@ -270,7 +270,9 @@ def responder(p):
 
 def evento(ev):
     if ev.get("tarefa") == "configurar":       # só quem tem acesso à conta da AWS consegue mandar isto
-        return loja.configurar(ev["url"], ev.get("email", ""))
+        return loja.configurar(ev["url"], ev.get("email", ""), VERSAO.get("versao", ""))
+    if ev.get("tarefa") == "exigir":
+        return loja.exigir(VERSAO["versao"])
     corpo = ev.get("body") or ""
     corpo = base64.b64decode(corpo) if ev.get("isBase64Encoded") else corpo.encode()
     cab = {k.lower(): v for k, v in (ev.get("headers") or {}).items()}

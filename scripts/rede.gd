@@ -3,6 +3,7 @@ extends Node
 ## sem internet, ou com o servidor fora do ar, a partida segue igual.
 
 signal mudou          # nome, lista ou resultado do envio
+signal atualizar      # o servidor não aceita mais esta versão do jogo
 
 const MOTIVOS := {
 	"voltou": "a partida voltou no tempo",
@@ -14,6 +15,8 @@ const MOTIVOS := {
 }
 
 var servidor := Dados.SERVIDOR
+var minima := ""                         # a versão que o servidor exige. Fica guardada: desligar a internet não adianta
+var site := ""                           # onde baixar
 var arquivo := "user://jogador.cfg"      # fica fora da partida salva: vale para todas
 var pasta := "user://enviar"             # partidas terminadas que ainda não chegaram ao servidor
 var chave: String                        # só quem tem esta chave usa o nome
@@ -47,6 +50,7 @@ var mundo: Node3D
 var _antes := 0.0
 var _espera := 0.0         # até o próximo sinal
 var _espera_envio := 0.0
+var _espera_versao := 0.0
 var _salto := true         # o jogo acabou de abrir
 var _ocupado := false
 var _enviando := false
@@ -67,6 +71,51 @@ func _ready() -> void:
 
 func ligada() -> bool:
 	return servidor != ""
+
+
+# ------------------------------------------------------------------ versão
+
+func versao() -> String:
+	return ProjectSettings.get_setting("application/config/version")
+
+
+static func _em_ordem(v: String) -> int:
+	var n := 0
+	for i in 3:
+		n = n * 1000 + v.get_slice(".", i).to_int()
+	return n
+
+
+func velha() -> bool:
+	return ligada() and minima != "" and _em_ordem(versao()) < _em_ordem(minima)
+
+
+## O caminho do lançador que abriu este jogo, ou vazio.
+func lancador() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--lancador=") and FileAccess.file_exists(a.trim_prefix("--lancador=")):
+			return a.trim_prefix("--lancador=")
+	return ""
+
+
+func _ver_versao() -> void:
+	_espera_versao = Dados.VERSAO_S
+	var r := await _pedir("/site")
+	if r.codigo != 200:
+		_espera_versao = Dados.SINAL_S
+		return
+	var s := str(r.dados.get("site", ""))
+	if s.begins_with("https://"):
+		site = s.trim_suffix("/")
+	_exigir(str(r.dados.get("versao", "")))
+
+
+func _exigir(v: String) -> void:
+	if v != minima:
+		minima = v
+		gravar()
+	if velha():
+		atualizar.emit()
 
 
 # ------------------------------------------------------------------ jogador
@@ -93,13 +142,15 @@ func carregar() -> void:
 	volume_voz = clampf(c.get_value("jogador", "volume_voz", 1.0), 0.0, 2.0)
 	aparelho = c.get_value("jogador", "aparelho", "")
 	mudos = c.get_value("jogador", "mudos", {})
+	minima = c.get_value("jogador", "minima", "")
+	site = c.get_value("jogador", "site", "")
 	if chave.length() != 64:
 		chave = Crypto.new().generate_random_bytes(32).hex_encode()
 
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "minima", "site"]:
 		c.set_value("jogador", k, get(k))
 	c.save(arquivo)
 	mudou.emit()
@@ -204,6 +255,9 @@ func _process(_dt: float) -> void:
 	_antes = agora
 	if not ligada():
 		return
+	_espera_versao -= d
+	if _espera_versao <= 0.0:
+		_ver_versao()
 	_espera_envio -= d
 	if _espera_envio <= 0.0:
 		_espera_envio = Dados.SINAL_S
@@ -232,7 +286,7 @@ func _mandar_mapa() -> void:
 		return
 	_mapa_indo = true
 	var c: Dictionary = mundo.sala._retrato()
-	c.merge({"chave": chave, "versao": ProjectSettings.get_setting("application/config/version"), "fat": roundi(Partida.faturamento), "ppm": Partida.potes_por_minuto(), "gargalo": mundo.gargalo()})
+	c.merge({"chave": chave, "versao": versao(), "fat": roundi(Partida.faturamento), "ppm": Partida.potes_por_minuto(), "gargalo": mundo.gargalo()})
 	var r := await _pedir("/mapa", c)
 	_mapa_indo = false
 	_sem_mapas = r.codigo == 404
@@ -449,7 +503,7 @@ func definir_porta(qual: int, senha := "") -> String:
 ## Codigo 0 = não chegou ao servidor.
 func _pedir(rota: String, corpo = null) -> Dictionary:
 	var nada := {"codigo": 0, "dados": {}}
-	if not ligada():
+	if not ligada() or velha() and rota not in ["/site", "/fim", "/apagar"]:
 		return nada
 	var h := HTTPRequest.new()
 	h.timeout = limite
@@ -457,7 +511,7 @@ func _pedir(rota: String, corpo = null) -> Dictionary:
 	h.max_redirects = 0
 	h.body_size_limit = 4_000_000
 	add_child(h)
-	var cab := PackedStringArray(["Content-Type: application/json"])
+	var cab := PackedStringArray(["Content-Type: application/json", "X-Jogo: " + versao()])
 	if relogio.get_object() != Time:
 		cab.append("X-Agora: %.3f" % relogio.call())
 	var r := nada
@@ -469,4 +523,8 @@ func _pedir(rota: String, corpo = null) -> Dictionary:
 			if j.parse((v[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary:
 				r = {"codigo": v[1], "dados": j.data}
 	h.queue_free()
+	if r.codigo == 426:
+		if site == "":
+			_espera_versao = 0.0
+		_exigir(str(r.dados.get("atualizar", "")))
 	return r

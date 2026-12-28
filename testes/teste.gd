@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "vista": _vista, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -2162,6 +2162,62 @@ func _porta_com_servidor() -> void:
 	ok("Tocando a campainha de Davi" in tf._estado.text and "CAMPAINHA" in _textos(tf._lista) and not _recarregou, "e a tela mostra que ele está esperando")
 	await Rede._pedir("/atender", {"chave": davi, "jogador": minha, "deixa": true})
 	ok(await _ate(func() -> bool: return _recarregou, 8.0) and Rede.visita.nome == "Davi" and Rede.batendo == "", "ele abre e o Beto entra")
+
+
+# ------------------------------------------------------------------ atualização obrigatória
+
+func _atualizar() -> void:
+	print("Atualização obrigatória")
+	var minha := Rede.versao()
+	OS.set_environment("EXIGE", minha)
+	await novo_mundo()
+	var pid := await _subir_servidor()
+	OS.unset_environment("EXIGE")
+	if pid > 0:
+		await _atualizar_com_servidor(minha)
+	ProjectSettings.set_setting("application/config/version", minha)
+	Rede.minima = ""
+	Rede.site = ""
+	get_tree().paused = false
+	if is_instance_valid(m):
+		m.free()
+	_baixar_servidor(pid)
+
+
+func _atualizar_com_servidor(minha: String) -> void:
+	var t: TelaAtualizar = m.hud._atualize
+	Rede._espera_versao = 0.0
+	ok(await _ate(func() -> bool: return Rede.minima == minha) and not t.visible and Rede.site == "https://site.exemplo", "na versão certa, nada muda")
+	ok((await Rede._pedir("/fazendas")).codigo == 200, "e o servidor responde")
+
+	ProjectSettings.set_setting("application/config/version", "0.0.9")
+	Rede.minima = ""
+	m.hud.continuar()
+	Partida.tempo = maxf(Partida.tempo, 60.0)
+	m.hud.abrir_loja(true)
+	Salvo.apagar()
+	ok((await Rede._pedir("/fazendas")).codigo == 426, "com o jogo antigo, o servidor recusa")
+	ok(t.visible and get_tree().paused and not Partida.jogando, "o jogo para na hora, mesmo com uma janela aberta")
+	Salvo.esperar()
+	ok(Salvo.existe() and "está salva" in t._texto.text and minha in t._texto.text and "0.0.9" in t._texto.text, "a partida é salva, e a tela diz as duas versões")
+	_tecla(KEY_ESCAPE)
+	_tecla(KEY_B)
+	_tecla(KEY_V)
+	await get_tree().process_frame
+	ok(t.visible and not Partida.jogando and get_tree().paused, "nenhuma tecla escapa da tela")
+	ok(t._atualizar.text == "Baixar no site" and "lançador" in t._erro.text, "sem o lançador, o botão leva ao site")
+	ok((await Rede._pedir("/fazendas")).codigo == 0, "o jogo antigo não insiste com o servidor")
+	Rede.minima = ""
+	Rede.carregar()
+	ok(Rede.velha(), "a exigência fica guardada: abrir sem internet não adianta")
+	await novo_mundo()
+	await get_tree().process_frame
+	ok(m.hud._atualize.visible, "e ao abrir de novo, a tela já aparece")
+	ProjectSettings.set_setting("application/config/version", "99.0.0")
+	ok(not Rede.velha(), "uma versão mais nova que a do site joga normalmente")
+	Rede._ver_versao()
+	Rede.gravar()
+	ok(not m.hud._atualize.visible and m.hud._tela.visible, "e a tela sai se o servidor deixar de exigir")
 
 
 # ------------------------------------------------------------------ ver o próprio personagem

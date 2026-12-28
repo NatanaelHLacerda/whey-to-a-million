@@ -352,8 +352,15 @@ def ligar():
     loja._segredos["asaas"] = ""
     ok(f() == {"loja": "sem chave"} and "ainda não abriu" in Navegador().ver("/comprar"), "sem chave, o site abre e a loja espera")
     loja._segredos["asaas"] = banco_asaas.CHAVE
-    ok(jogo.site() == {"site": SITE}, "o jogo já sabe o endereço do site")
-    ok(Navegador().pedir("POST", "/", json.dumps({"tarefa": "configurar", "url": "https://mau"})) == 404 and jogo.site() == {"site": SITE}, "pela internet ninguém muda isso")
+    ok(jogo.site()["site"] == SITE, "o jogo já sabe o endereço do site")
+    app.VERSAO, antes = {**app.VERSAO, "versao": "9.9.9"}, app.VERSAO
+    ok(app.evento({"tarefa": "exigir"}) == {"exige": "9.9.9"} and jogo.site() == {"site": SITE, "versao": "9.9.9"}, "publicada a versão nova, o servidor passa a pedir ela")
+    f()
+    ok(jogo.site()["versao"] == "9.9.9", "rodar o comando de novo mantém")
+    ok(Navegador().pedir("POST", "/", json.dumps({"tarefa": "exigir"})) == 404, "pela internet ninguém exige nada")
+    app.VERSAO = antes
+    f()
+    ok(Navegador().pedir("POST", "/", json.dumps({"tarefa": "configurar", "url": "https://mau"})) == 404 and jogo.site()["site"] == SITE, "pela internet ninguém muda isso")
 
 
 def permissoes():

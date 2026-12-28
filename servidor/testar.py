@@ -22,8 +22,8 @@ def ok(c, nome):
     print("  ok     " if c else "  FALHOU ", nome, sep="")
 
 
-def pedir(caminho, corpo=None, metodo="POST", ip="1.1.1.1", **q):
-    r = f.handler({"requestContext": {"http": {"method": metodo, "sourceIp": ip}}, "rawPath": caminho, "queryStringParameters": q or None, "body": json.dumps(corpo) if corpo is not None else None})
+def pedir(caminho, corpo=None, metodo="POST", ip="1.1.1.1", tem=None, **q):
+    r = f.handler({**({"headers": {"x-jogo": tem}} if tem is not None else {}), "requestContext": {"http": {"method": metodo, "sourceIp": ip}}, "rawPath": caminho, "queryStringParameters": q or None, "body": json.dumps(corpo) if corpo is not None else None})
     return r["statusCode"], json.loads(r["body"]) if "json" in r["headers"]["content-type"] else r["body"]
 
 
@@ -362,6 +362,24 @@ def porta():
     ok(not f.tudo_de("PORTA#" + ida), "apagar os dados apaga a porta também")
 
 
+def atualizar():
+    print("Atualização obrigatória")
+    limpar()
+    exige = lambda v: (f.tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": "https://site.exemplo", "versao": v}), f._exigida.update(t=-1e9))
+    j = Jogo()
+    lista = lambda tem=None: pedir("/fazendas", metodo="GET", tem=tem)
+    ok(lista()[0] == 200 and pedir("/site", metodo="GET")[1] == {"site": "", "versao": ""}, "antes de o site ter uma versão, ninguém é barrado")
+    exige("0.16.0")
+    c, r = lista("0.15.0")
+    ok(c == 426 and r["atualizar"] == "0.16.0" and "Atualize o jogo" in r["erro"], "jogo antigo é barrado e fica sabendo a versão")
+    ok(lista()[0] == 426 and lista("vaca")[0] == 426 and pedir("/nome", {"chave": j.chave, "nome": "Ana"}, tem="0.9.9")[0] == 426 and pedir("/sinal", {}, tem="0.2.0")[0] == 426, "quem não diz a versão, ou diz qualquer coisa, também")
+    ok([lista(v)[0] for v in ("0.16.0", "0.16.1", "0.100.0", "1.0.0")] == [200] * 4, "a versão pedida e as mais novas entram")
+    ok(pedir("/site", metodo="GET")[1] == {"site": "https://site.exemplo", "versao": "0.16.0"} and pedir("/fim", {}, tem="0.15.0")[0] == 400 and pedir("/apagar", {"chave": j.chave})[0] == 200, "o antigo ainda acha o site, entrega um tempo já feito e apaga os seus dados")
+    ok(pedir("/painel", metodo="GET")[0] == 200, "a página de métricas não é afetada")
+    exige("")
+    ok(lista()[0] == 200, "sem versão exigida, volta ao normal")
+
+
 def voz():
     print("Voz")
     limpar()
@@ -489,7 +507,7 @@ def iguais_ao_jogo():
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, porta, voz, mapas, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

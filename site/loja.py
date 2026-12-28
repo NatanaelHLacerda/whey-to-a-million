@@ -430,9 +430,15 @@ def simular(sessao):
 
 # ------------------------------------------------------------------ chamado pelo criar.sh depois de publicar
 
-def configurar(url, email):
+def exigir(versao):
+    """Diz ao servidor do jogo que esta versão já dá para baixar. As mais velhas param e pedem para atualizar."""
+    tabela.update_item(Key={"pk": "SITE", "sk": "A"}, UpdateExpression="SET versao = :v", ExpressionAttributeValues={":v": versao})
+    return {"exige": versao}
+
+
+def configurar(url, email, versao=""):
     """Grava o endereço do site para o jogo e liga os avisos do Asaas. Devolve o que o dono do jogo precisa saber."""
-    tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": url})
+    tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": url, "versao": versao})
     _segredos["t"] = -1e9
     s = segredos()
     if not s["asaas"]:

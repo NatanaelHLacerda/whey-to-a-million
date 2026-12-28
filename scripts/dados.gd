@@ -79,6 +79,7 @@ const FALAS := [
 ]
 const PERSONAGENS := 20
 const PASSO_S := 0.2              # de quanto em quanto tempo o jogo anota onde o jogador está
+const VERSAO_S := 600.0            # pergunta se saiu versão nova
 const CAMPAINHA_S := 60.0         # quanto a visita espera o dono atender
 const PUBLICAR_S := 120.0         # a fazenda aberta se atualiza para os outros neste ritmo
 const PUBLICAR_VISITA_S := 8.0    # e neste, se tem visita
