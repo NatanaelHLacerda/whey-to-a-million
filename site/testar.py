@@ -287,7 +287,7 @@ def baixar():
             f.write(b"vaca")
     antes = dict(app.VERSAO), dict(app.ARQUIVOS)
     app.VERSAO.clear()
-    app.VERSAO.update(versao="9.9.9", lancador={"windows": x, "linux": x}, jogo=y)
+    app.VERSAO.update(versao="9.9.9", lancador={"windows": x, "linux": x, "outro": x}, jogo=y)
     app.ARQUIVOS.clear()
     app.ARQUIVOS.update({x["arquivo"]: x, y["arquivo"]: y})
     s = Navegador()
@@ -301,12 +301,13 @@ def baixar():
     recebe(c)
     ok("Windows 38 MB" in n.ver() and "9.9.9" in n.texto and "abab" in n.texto, "depois de pagar, a página mostra os botões, a versão e a conferência")
     ok(n.pedir("GET", "/baixar/windows") == 302 and n.pedir("GET", n.cab["location"]) == 200 and n.bruto == b"vaca" and "L.zip" in n.cab["content-disposition"], "o botão entrega o arquivo")
+    ok("Baixar para Ubuntu" in n.ver() and n.pedir("GET", "/baixar/outro") == 302 and s.pedir("GET", "/baixar/outro") == 303, "outro Linux também baixa, e só com a chave")
     e, d = lanca(k)
     ok(e == 200 and d["url"].startswith("https://site.exemplo/arquivo/") and s.pedir("GET", d["url"][20:]) == 200 and s.bruto == b"vaca", "o lançador também recebe")
     ok(lanca(k, "versoes/9.9.9/outro")[0] == 409 and lanca(k, "../app.py")[0] == 409, "só os arquivos desta versão")
     os.environ["BALDE"] = "balde-do-jogo"
     ok(n.pedir("GET", "/baixar/linux") == 302 and n.cab["location"].startswith("https://balde-do-jogo.s3.") and "X-Amz-Expires=300" in n.cab["location"], "na AWS, um endereço que vale 5 minutos")
-    os.environ["BAIXAR_POR_DIA"] = "4"
+    os.environ["BAIXAR_POR_DIA"] = "5"
     ok(lanca(k)[0] == 200 and lanca(k)[0] == 409 and "tente de novo amanhã" in s.texto and lanca(k, y["arquivo"])[0] == 200, "o limite do dia segura a conta, sem travar as atualizações pequenas")
     del os.environ["BAIXAR_POR_DIA"]
     T[0] += loja.DIA

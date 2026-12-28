@@ -33,6 +33,9 @@ var _titulo: Label
 var _lista: Label
 var _site: Button
 var _atalho: Button
+var _sair: Button
+var _certeza: Control
+var _tudo: CheckBox
 var _campo: LineEdit
 var _usar: Button
 
@@ -41,10 +44,21 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute("user://jogo")
 	_montar()
 	tem = _ler(FICHA)
-	if not _instalado():
+	if _instalado():
+		_somar("motor", _exe())
+		_somar("jogo", _pck())
+	else:
 		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", "")}
 	await get_tree().process_frame
 	procurar()
+
+
+## O jogo também se atualiza por dentro: se o arquivo mudou, vale a soma de agora.
+func _somar(qual: String, arquivo: String) -> void:
+	var hora := FileAccess.get_modified_time(arquivo)
+	if int(tem.get("hora_" + qual, 0)) != hora:
+		tem[qual] = FileAccess.get_sha256(arquivo)
+		tem["hora_" + qual] = hora
 
 
 # ------------------------------------------------------------------ atualizar
@@ -60,7 +74,10 @@ func procurar() -> void:
 	_barra.visible = false
 	_pedir_chave(erro == SEM_CHAVE)
 	_versao.text = ("beta " + str(tem.versao)) if _instalado() else "beta"
+	_sair.visible = _do_instalador() or _instalado()
 	if erro == "":
+		if _do_instalador():
+			_apagar(_coisas_velhas(), DirAccess.open("user://"))
 		_diz("Tudo pronto. Você está na versão mais nova.")
 		_botao("Jogar")
 	elif _instalado() and not novo.has("versao"):      # sem internet ou com o site fora do ar
@@ -114,6 +131,7 @@ func _atualizar() -> String:
 			return erro
 		feito += float(x.get("baixar", x.tamanho))
 		tem[f[0]] = x.sha256
+		tem["hora_" + f[0]] = FileAccess.get_modified_time(_exe() if f[0] == "motor" else _pck())
 		_gravar()
 	tem.versao = str(novo.versao)
 	_gravar()
@@ -279,17 +297,146 @@ func _criar_atalho() -> void:
 	if OS.get_executable_path() != eu:
 		DirAccess.copy_absolute(OS.get_executable_path(), eu + ".novo", 0x1ed)
 		DirAccess.rename_absolute(eu + ".novo", eu)
-	var casa := OS.get_environment("XDG_DATA_HOME")
-	var pasta := (casa if casa != "" else OS.get_environment("HOME") + "/.local/share") + "/applications"
-	DirAccess.make_dir_recursive_absolute(pasta)
-	var f := FileAccess.open(pasta + "/whey-to-a-million.desktop", FileAccess.WRITE)
+	DirAccess.make_dir_recursive_absolute(_atalho_velho().get_base_dir())
+	var f := FileAccess.open(_atalho_velho(), FileAccess.WRITE)
 	if not f:
 		_diz("Não consegui criar o atalho.")
 		return
 	f.store_string("[Desktop Entry]\nType=Application\nName=Whey to a Million\nComment=Monte a sua fábrica de whey\nExec=\"%s\"\nIcon=%s\nCategories=Game;\nTerminal=false\n" % [eu, icone])
 	f.close()
-	FileAccess.set_unix_permissions(pasta + "/whey-to-a-million.desktop", 0x1ed)
+	FileAccess.set_unix_permissions(_atalho_velho(), 0x1ed)
 	_diz("Atalho criado. Procure a vaquinha no menu do sistema.")
+
+
+# ------------------------------------------------------------------ desinstalar
+
+## Este lançador veio do instalador (.exe ou .deb), e não de uma pasta solta.
+func _do_instalador() -> bool:
+	var eu := OS.get_executable_path()
+	return eu.begins_with("/opt/whey-to-a-million/") if sistema == "linux" else FileAccess.file_exists(eu.get_base_dir().path_join("Desinstalar.exe"))
+
+
+func _atalho_velho() -> String:
+	return OS.get_data_dir().path_join("applications/whey-to-a-million.desktop")
+
+
+## O ícone feito antes de existir o instalador, e a cópia que ele abria. A partida é a mesma para as duas.
+func _coisas_velhas() -> Array:
+	if sistema != "linux" or not FileAccess.file_exists(_atalho_velho()):
+		return []
+	var solta := OS.get_data_dir().path_join("whey-to-a-million")
+	var t := FileAccess.get_file_as_string(_atalho_velho())
+	if t.contains("\"%s/WheyToAMillion.x86_64\"" % solta):
+		return ["WheyToAMillion.x86_64", "WheyToAMillion.pck", "vaca.svg", "LEIA-ME.txt", "LICENCAS.txt"].map(func(f: String) -> String: return solta.path_join(f)) + [solta, _atalho_velho()]
+	return [_atalho_velho()] if t.contains("\"%s\"" % ProjectSettings.globalize_path("user://lancador.x86_64")) else []      # outro atalho não é nosso
+
+
+func _quer_sair() -> void:
+	if ocupado:
+		_diz("Espere terminar antes de desinstalar.")
+	elif sistema == "windows" and _do_instalador():      # ele mesmo pergunta sobre a partida
+		if OS.create_process(OS.get_executable_path().get_base_dir().path_join("Desinstalar.exe"), []) > 0:
+			get_tree().quit()
+	else:
+		_tudo.button_pressed = false
+		_certeza.visible = true
+
+
+func _desinstalar() -> void:
+	_certeza.visible = false
+	ocupado = true
+	_botao("Desinstalando...", false)
+	# a lista é feita antes: depois que o pacote sai, a pasta em que este programa roda não existe mais e o Godot não abre outras
+	var meu := ProjectSettings.globalize_path("user://")
+	var lista := _coisas_velhas()
+	for f: String in ["jogo", "logs", "shader_cache"]:
+		lista.append_array(_dentro(meu.path_join(f)))
+	for f: String in ["baixando.parte", "lancador.x86_64", "vaca.png"]:
+		lista.append(meu.path_join(f))
+	if _tudo.button_pressed:
+		lista.append(meu.path_join("instalado.json"))
+		lista.append_array(_dentro(OS.get_data_dir().path_join("Godot" if sistema == "windows" else "godot").path_join("app_userdata/Whey to a Million")))
+	lista.append(meu.trim_suffix("/"))      # só sai se ficou vazia
+	var mao := DirAccess.open("user://")
+	if _do_instalador():
+		_diz("Digite a sua senha do computador na janela que abriu.")
+		var h := Thread.new()
+		h.start(func() -> int: return OS.execute("pkexec", ["/usr/bin/dpkg", "--remove", "whey-to-a-million"]))
+		while h.is_alive():
+			await get_tree().create_timer(0.1).timeout
+		if h.wait_to_finish() != 0:
+			ocupado = false
+			_botao("Jogar" if _instalado() else "Tentar de novo")
+			_repetir = not _instalado()
+			_diz("Nada foi removido. Para desinstalar, é preciso digitar a senha do computador.")
+			return
+	_apagar(lista, mao)
+	for b: Button in [_sair, _atalho, _site, _usar]:
+		b.visible = false
+	_campo.visible = false
+	_versao.text = ""
+	_titulo.text = "Desinstalado"
+	_lista.text = "O jogo saiu deste computador." + ("" if _tudo.button_pressed else "\nA sua partida e a chave continuam guardadas, para quando você instalar de novo.")
+	_diz("")
+	_botao("Fechar")
+	_jogar.pressed.disconnect(_apertou)
+	_jogar.pressed.connect(func() -> void: get_tree().quit())
+	print("lancador: desinstalado")
+
+
+## Tudo que há em uma pasta, com ela por último. Nunca segue um atalho para fora dela.
+func _dentro(p: String) -> Array:
+	var d := DirAccess.open(p)
+	if not d:
+		return []
+	d.include_hidden = true
+	var l := Array(d.get_files()).map(func(f: String) -> String: return p.path_join(f))
+	for f in d.get_directories():
+		if d.is_link(f):
+			l.append(p.path_join(f))
+		else:
+			l.append_array(_dentro(p.path_join(f)))
+	return l + [p]
+
+
+func _apagar(lista: Array, mao: DirAccess) -> void:
+	for p: String in lista:
+		if mao.file_exists(p) or mao.dir_exists(p) or mao.is_link(p):
+			mao.remove(p)
+
+
+func _montar_certeza() -> void:
+	_certeza = ColorRect.new()
+	(_certeza as ColorRect).color = Color.WHITE
+	_por(_certeza, 0, 0, 860, 500)
+	var por := func(c: Control, x: float, y: float) -> void:
+		c.reparent(_certeza, false)
+		c.position = Vector2(x, y)
+	por.call(_rotulo("Desinstalar o jogo?", 0, 0, 700, 34, _cartaz, COURO), 80, 96)
+	var l := _rotulo("O jogo sai deste computador. A compra continua sua: com a mesma chave, você instala de novo quando quiser.", 0, 0, 700, 19, _texto, COURO)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	por.call(l, 80, 160)
+	l.size = Vector2(700, 60)
+	_tudo = CheckBox.new()
+	_tudo.text = "Apagar também a minha partida e a chave guardada"
+	_tudo.add_theme_font_override("font", _forte)
+	_tudo.add_theme_font_size_override("font_size", 19)
+	for e: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		_tudo.add_theme_color_override(e, COURO)
+	_tudo.add_theme_constant_override("h_separation", 12)
+	for e: String in ["unchecked", "checked"]:
+		var i := Image.new()
+		i.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><rect x="2" y="2" width="24" height="24" rx="6" fill="#fff" stroke="#2a1c17" stroke-width="3"/>%s</svg>' % ('<path d="M8 14l4 5 8-10" fill="none" stroke="#b3382c" stroke-width="4"/>' if e == "checked" else ""))
+		_tudo.add_theme_icon_override(e, ImageTexture.create_from_image(i))
+	_por(_tudo, 0, 0, 640, 44)
+	por.call(_tudo, 76, 240)
+	var nao := _novo_botao("Voltar", 0, 0, 200, 56, 21, Color("dff0d3"), COURO)
+	nao.pressed.connect(func() -> void: _certeza.visible = false)
+	por.call(nao, 80, 330)
+	var sim := _novo_botao("Desinstalar", 0, 0, 230, 56, 21, Color("b3382c"), Color.WHITE)
+	sim.pressed.connect(_desinstalar)
+	por.call(sim, 300, 330)
+	_certeza.visible = false
 
 
 # ------------------------------------------------------------------ tela
@@ -342,8 +489,12 @@ func _montar() -> void:
 	_site.disabled = true
 	_site.pressed.connect(func() -> void: OS.shell_open(str(tem.site)))
 	_atalho = _novo_botao("Criar atalho", 566, 90, 250, 42, 17, Color("dff0d3"), COURO)
-	_atalho.visible = sistema == "linux"
+	_atalho.visible = sistema == "linux" and not _do_instalador()
 	_atalho.pressed.connect(_criar_atalho)
+	_sair = _novo_botao("Desinstalar", 566, 144 if _atalho.visible else 90, 250, 42, 17, Color("dff0d3"), COURO)
+	_sair.visible = _do_instalador() or _instalado()
+	_sair.pressed.connect(_quer_sair)
+	_montar_certeza()
 
 
 ## O campo da chave fica no lugar da barra, só quando faz falta.

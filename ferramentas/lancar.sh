@@ -1,6 +1,6 @@
 #!/bin/bash
-# Monta uma versão para o site: jogo, motor e lançador (Windows e Linux), com as somas em versao.json.
-# Uso: GODOT=/caminho/do/godot ferramentas/lancar.sh SAIDA   (antes: ferramentas/preparar_godot.sh)
+# Monta uma versão para o site: jogo, motor e instaladores do lançador (Windows, Ubuntu e outros Linux), com as somas em versao.json.
+# Uso: GODOT=/caminho/do/godot ferramentas/lancar.sh SAIDA   (antes: ferramentas/preparar_godot.sh e apt install nsis)
 set -euo pipefail
 R=$(cd "$(dirname "$0")/.." && pwd); G=${GODOT:-godot}; S=$(mkdir -p "$1" && cd "$1" && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 V=$(sed -n 's/^config\/version="\([0-9.]*\)"$/\1/p' "$R/project.godot"); [ -n "$V" ]
@@ -24,6 +24,14 @@ godot "$T/lancador" --export-release Windows "$T/s/lancador/WheyToAMillion-Lanca
 ( cd "$T"; HOME="$T/casa" timeout 60 "$T/s/jogo/WheyToAMillion.x86_64" --headless --quit-after 90 ) > "$T/log" 2>&1 || { cat "$T/log"; exit 1; }
 if grep -E "SCRIPT ERROR|Parse Error|Failed loading" "$T/log"; then exit 1; fi
 
+# os instaladores: o do Windows (.exe) e o do Ubuntu (.deb)
+mkdir "$T/s/lancador/licencas" "$T/s/inst"
+cp "$R/ferramentas/exportar/LICENCAS.txt" "$T/s/lancador/licencas/godot.txt"      # a licença do Godot manda o aviso ir junto
+for f in bowlby-one instrument-sans; do cp "$R/site/estatico/fontes/LICENCA-$f.txt" "$T/s/lancador/licencas/$f.txt"; done
+makensis -V2 -WX -INPUTCHARSET UTF8 "-DVERSAO=$V" "-DDE=$T/s/lancador" "-DRAIZ=$R" "-DSAIDA=$T/s/inst/WheyToAMillion-Instalador.exe" "$R/ferramentas/instalador/windows.nsi" > "$T/nsis" 2>&1 & WIN=$!
+bash "$R/ferramentas/instalador/ubuntu.sh" "$V" "$T/s/lancador" "$T/s/inst/WheyToAMillion-Instalador.deb" || { kill $WIN; exit 1; }
+wait $WIN || { cat "$T/nsis"; exit 1; }
+
 python3 -I - "$T/s" "$S" "$V" "$R" <<'PY'
 import datetime, gzip, hashlib, json, os, shutil, sys, zipfile
 de, para, v, raiz = sys.argv[1:]
@@ -41,21 +49,23 @@ for s, exe in (("windows", "win/WheyToAMillion.exe"), ("linux", "jogo/WheyToAMil
 b = ler(f"{de}/jogo/WheyToAMillion.pck")
 por(f"versoes/{v}/WheyToAMillion.pck", b)
 m["jogo"] = {"arquivo": f"versoes/{v}/WheyToAMillion.pck", "sha256": soma(b), "tamanho": len(b), "nome": "WheyToAMillion.pck"}
-leia = {"windows": "Clique duas vezes em WheyToAMillion-Lancador.exe.\r\nSe aparecer 'O Windows protegeu o computador': Mais informações, Executar assim mesmo.\r\n",
-        "linux": "Clique com o botão direito em WheyToAMillion-Lancador.x86_64 e escolha 'Executar como um programa'.\n"}
-for s, exe in (("windows", "WheyToAMillion-Lancador.exe"), ("linux", "WheyToAMillion-Lancador.x86_64")):
-    nome = f"WheyToAMillion-{s}.zip"
-    c = f"versoes/{v}/{nome}"
-    with zipfile.ZipFile(f"{para}/{c}", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        i = zipfile.ZipInfo("WheyToAMillion/" + exe, datetime.datetime.now().timetuple()[:6])
-        i.create_system, i.external_attr, i.compress_type = 3, 0o100755 << 16, zipfile.ZIP_DEFLATED
-        z.writestr(i, ler(f"{de}/lancador/{exe}"))
-        z.writestr("WheyToAMillion/LEIA-ME.txt", leia[s])
-        z.write(f"{raiz}/ferramentas/exportar/LICENCAS.txt", "WheyToAMillion/licencas/godot.txt")      # a licença do Godot manda o aviso ir junto
-        for f in ("bowlby-one", "instrument-sans"):
-            z.write(f"{raiz}/site/estatico/fontes/LICENCA-{f}.txt", f"WheyToAMillion/licencas/{f}.txt")
-    b = ler(f"{para}/{c}")
-    m["lancador"][s] = {"arquivo": c, "sha256": soma(b), "tamanho": len(b), "nome": nome}
+def oferecer(s, nome):
+    b = ler(f"{para}/versoes/{v}/{nome}")
+    m["lancador"][s] = {"arquivo": f"versoes/{v}/{nome}", "sha256": soma(b), "tamanho": len(b), "nome": nome}
+for s, fim in (("windows", "exe"), ("linux", "deb")):
+    nome = f"WheyToAMillion-Instalador.{fim}"
+    por(f"versoes/{v}/{nome}", ler(f"{de}/inst/{nome}"))
+    oferecer(s, nome)
+# para os Linux que não usam .deb: o mesmo lançador, sem instalador
+exe, nome = "WheyToAMillion-Lancador.x86_64", "WheyToAMillion-linux.zip"
+with zipfile.ZipFile(f"{para}/versoes/{v}/{nome}", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    i = zipfile.ZipInfo("WheyToAMillion/" + exe, datetime.datetime.now().timetuple()[:6])
+    i.create_system, i.external_attr, i.compress_type = 3, 0o100755 << 16, zipfile.ZIP_DEFLATED
+    z.writestr(i, ler(f"{de}/lancador/{exe}"))
+    z.writestr("WheyToAMillion/LEIA-ME.txt", "Clique com o botão direito em WheyToAMillion-Lancador.x86_64 e escolha 'Executar como um programa'.\nNo lançador, Criar atalho põe o jogo no menu do sistema.\n")
+    for f in sorted(os.listdir(f"{de}/lancador/licencas")):
+        z.write(f"{de}/lancador/licencas/{f}", f"WheyToAMillion/licencas/{f}")
+oferecer("outro", nome)
 open(f"{para}/versao.json", "w").write(json.dumps(m, ensure_ascii=False, indent=1))
 print(json.dumps(m, indent=1))
 PY

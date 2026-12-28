@@ -183,7 +183,7 @@ def atender(p):
             return Resposta(json.dumps({**VERSAO, "novidades": paginas.NOVIDADES[:3], "site": ler("versao.txt").strip()}, ensure_ascii=False), tipo=JSON)
         if c.startswith("/arquivo/"):
             return arquivo(c[9:]) or nada()
-        if c in ("/baixar/windows", "/baixar/linux"):
+        if c in ("/baixar/windows", "/baixar/linux", "/baixar/outro"):
             x, cs = VERSAO.get("lancador", {}).get(c[8:]), loja.meus(p.sessao)["chaves"]
             if not x or not cs:
                 return ir("/baixar")

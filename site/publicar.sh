@@ -10,7 +10,8 @@ if aws s3 cp --only-show-errors "s3://$BALDE/versoes/$V/versao.json" site/versao
   etapa "o jogo $V já está guardado"
 else
   etapa "baixando o Godot"; bash ferramentas/preparar_godot.sh /tmp/godot
-  etapa "montando o jogo $V e o lançador"; GODOT=/tmp/godot/godot bash ferramentas/lancar.sh /tmp/saida
+  etapa "baixando o montador do instalador"; command -v makensis >/dev/null || { apt-get update -qq && apt-get install -y -qq nsis; } >/tmp/nsis.log 2>&1 || { tail -20 /tmp/nsis.log; exit 1; }
+  etapa "montando o jogo $V e os instaladores"; GODOT=/tmp/godot/godot bash ferramentas/lancar.sh /tmp/saida
   etapa "guardando os arquivos"
   aws s3 cp --only-show-errors --recursive /tmp/saida/motor "s3://$BALDE/motor/"
   aws s3 cp --only-show-errors --recursive "/tmp/saida/versoes/$V" "s3://$BALDE/versoes/$V/"

@@ -1,6 +1,6 @@
 # Site do jogo
 
-Mostra o jogo, vende por Pix, pelo Asaas, e entrega o lançador a quem pagou ou tem um vale-presente. Roda num contêiner Docker na sua conta da AWS, em São Paulo.
+Mostra o jogo, vende por Pix, pelo Asaas, e entrega o instalador a quem pagou ou tem um vale-presente. Roda num contêiner Docker na sua conta da AWS, em São Paulo.
 
 ## Pôr no ar
 
@@ -43,6 +43,18 @@ Ao lançar uma versão:
 1. Mude `config/version` em `project.godot`.
 2. Escreva o que mudou no começo de `novidades.json`.
 3. Se só o site mudou, some 1 em `versao.txt`.
+
+## Os instaladores
+
+`ferramentas/lancar.sh` monta três arquivos, e a página Baixar entrega cada um a quem tem a chave:
+
+- **Windows:** `WheyToAMillion-Instalador.exe`, feito com o NSIS. Instala só para o usuário, sem senha, e aparece em Configurações > Aplicativos.
+- **Ubuntu, Debian e Mint:** `WheyToAMillion-Instalador.deb`.
+- **Outro Linux:** o lançador solto, em um zip.
+
+Os três instalam o lançador. Ele pede a chave, baixa o jogo, atualiza e desinstala. Ninguém precisa voltar ao site para atualizar.
+
+O instalador do Windows ainda não tem assinatura digital, por isso o Windows mostra um aviso na primeira vez. A assinatura é um certificado pago, em nome de uma pessoa ou empresa.
 
 ## Custo
 

@@ -67,8 +67,8 @@ def _botoes():
     l = VERSAO.get("lancador")
     if not l:
         return '<p class="nota">A versão de hoje está sendo preparada. Volte em alguns minutos.</p>'
-    return f"""<div class="baixe"><a class="botao grande" data-sistema="windows" href="/baixar/windows">Baixar para Windows</a><a class="botao grande claro" data-sistema="linux" href="/baixar/linux">Baixar para Linux</a></div>
-<p class="nota">Versão {e(VERSAO["versao"])}. Windows {mb(l["windows"]["tamanho"])}, Linux {mb(l["linux"]["tamanho"])}.</p>"""
+    return f"""<div class="baixe"><a class="botao grande" data-sistema="windows" href="/baixar/windows">Baixar para Windows</a><a class="botao grande claro" data-sistema="linux" href="/baixar/linux">Baixar para Ubuntu</a></div>
+<p class="nota">Versão {e(VERSAO["versao"])}. Windows {mb(l["windows"]["tamanho"])}, Ubuntu {mb(l["linux"]["tamanho"])}.{' Fedora, Arch ou outro Linux: <a href="/baixar/outro">baixe sem instalador</a>.' if "outro" in l else ""}</p>"""
 
 
 def inicio():
@@ -101,8 +101,8 @@ def baixar(meu, aviso="", ruim=False):
         corpo = f"""<section class="folha" id="conta"><div class="conta"><h1>O jogo é seu</h1><form method="post" action="/baixar/sair"><button class="liga">Sair</button></form></div>{recado_}{_botoes()}
 {"".join(_codigo("chave" if len(cs) == 1 else f"chave{i}", "A sua chave", c["n"]) for i, c in enumerate(cs))}
 <p>O lançador pede esta chave na primeira vez. Ela também abre o download em outro computador. <b>Guarde em um lugar seguro e não mostre para ninguém.</b></p></section>
-<section class="duas"><div><h2>No Windows</h2><ol><li>Abra o arquivo baixado e extraia o lançador para uma pasta sua.</li><li>Clique duas vezes na vaquinha.</li><li>Se aparecer “O Windows protegeu o computador”, clique em Mais informações e depois em Executar assim mesmo. O aviso aparece porque o jogo é novo e ainda não tem assinatura digital.</li><li>Cole a sua chave e clique em Jogar.</li></ol></div>
-<div><h2>No Linux</h2><ol><li>Extraia a pasta.</li><li>Clique com o botão direito em <code>WheyToAMillion-Lancador.x86_64</code> e escolha Executar como um programa.</li><li>No lançador, Criar atalho põe a vaquinha no menu do sistema.</li><li>Cole a sua chave e clique em Jogar.</li></ol></div></section>"""
+<section class="duas"><div><h2>No Windows</h2><ol><li>Abra o arquivo baixado e clique em Instalar. Não pede senha.</li><li>Se aparecer “O Windows protegeu o computador”, clique em Mais informações e depois em Executar assim mesmo. O aviso aparece porque o instalador é novo e ainda não tem assinatura digital.</li><li>O lançador abre sozinho. Cole a sua chave e clique em Jogar.</li><li>Depois, é só clicar na vaquinha do menu Iniciar.</li></ol><p><b>Para desinstalar:</b> Configurações, Aplicativos, Whey to a Million. Ou o botão Desinstalar do lançador.</p></div>
+<div><h2>No Ubuntu</h2><ol><li>Abra o arquivo baixado com dois cliques e clique em Instalar. O Ubuntu avisa que o pacote é de terceiros e pede a senha do computador.</li><li>Em Mostrar aplicativos, abra a vaquinha.</li><li>Cole a sua chave e clique em Jogar.</li></ol><p><b>Para desinstalar:</b> o botão Desinstalar do lançador.</p><p>Serve também para Debian e Mint.</p></div></section>"""
     else:
         espera = any(p["estado"] == "aberto" for p in meu["pedidos"])
         corpo = f"""<section class="folha" id="entrar"><h1>Baixar o jogo</h1>{recado_}{'<p class="aviso">Você tem um Pix esperando pagamento. <a href="/comprar">Ver o Pix</a>.</p>' if espera else ''}
@@ -114,7 +114,7 @@ def baixar(meu, aviso="", ruim=False):
         corpo += '<section class="folha"><h2>As suas compras</h2>' + "".join(map(_compra, feitos)) + "</section>"
     if cs:
         corpo += f'<section class="folha"><details><summary>Tenho outra chave ou vale-presente</summary>{_campo("Digite o código")}</details></section>'
-    somas = "".join(f"<dt>{t}</dt><dd><code>{e(l[k]['sha256'])}</code></dd>" for k, t in (("windows", "Windows"), ("linux", "Linux")) if k in l)
+    somas = "".join(f"<dt>{t}</dt><dd><code>{e(l[k]['sha256'])}</code></dd>" for k, t in (("windows", "Windows"), ("linux", "Ubuntu"), ("outro", "Outro Linux")) if k in l)
     corpo += _precisa() + (f'<section class="folha"><details><summary>Conferir o arquivo (SHA-256)</summary><dl>{somas}</dl></details></section>' if somas and cs else "")
     return pagina("Baixar Whey to a Million", corpo, "/baixar")
 
@@ -193,8 +193,9 @@ def ajuda():
           ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite a sua chave."),
           ("Perdi a minha chave.", "Ela continua na página Baixar do navegador em que você comprou, por 30 dias." + (f" Se não achar, escreva para {contato} com o comprovante do Pix." if contato else "")),
           ("Posso desistir da compra?", "Sim, em até 7 dias. Na página Baixar, em As suas compras, escolha Desistir da compra. A chave ou o vale deixa de valer."),
-          ("Como o jogo se atualiza?", "Quando sai uma versão nova, o jogo salva a sua partida, para e pede para atualizar. Clique em Atualizar agora: o lançador baixa e abre o jogo de novo. Não dá para continuar na versão antiga."),
+          ("Como o jogo se atualiza?", "Quando sai uma versão nova, o jogo salva a sua partida, para e pede para atualizar. Clique em Atualizar agora: ele baixa a versão nova e abre de novo. O lançador também procura versão nova toda vez que você o abre. Você não precisa baixar nada aqui no site outra vez. Não dá para continuar na versão antiga."),
           ("O lançador não consegue atualizar. E agora?", "Feche o jogo, confira a internet e abra o lançador de novo. Sem internet, dá para jogar a versão instalada, a não ser que o jogo já saiba que saiu uma nova."),
+          ("Como desinstalo?", "Abra o lançador e clique em Desinstalar. No Windows, também dá por Configurações, Aplicativos. A sua partida e a chave ficam guardadas no computador, a não ser que você escolha apagar. Desinstalar não cancela a compra: com a mesma chave, você instala de novo quando quiser."),
           ("Como desligo a voz?", "No jogo, aperte O. Dá para desligar a voz geral, o seu microfone ou silenciar só uma pessoa."),
           ("Alguém está incomodando.", "Aperte O e silencie a pessoa, ou feche a sua fazenda em V, Minha fazenda." + (f" Se for grave, escreva para {contato}." if contato else "")),
           ("Como apago os meus dados?", "No jogo, aperte ESC, clique em Ranking e dados e depois em Apagar meus dados.")]
