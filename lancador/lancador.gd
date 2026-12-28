@@ -13,6 +13,7 @@ const FICHA := "user://instalado.json"
 const PARTE := "user://baixando.parte"
 const SEM_CUPOM := "cupom"
 const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
+const ABRINDO := 5.0       # segundos que o jogo precisa ficar aberto para o lançador fechar
 
 var tem := {}              # o que está instalado: versao, motor, jogo (as somas), o último site e o cupom, com o nome antigo: chave
 var novo := {}             # o que o site oferece
@@ -284,13 +285,36 @@ func _apertou() -> void:
 		_repetir = false
 		procurar()
 		return
-	if OS.create_process(ProjectSettings.globalize_path(_exe()), ["--", "--lancador=" + OS.get_executable_path()]) > 0:
-		get_tree().quit()
+	var pid := OS.create_process(ProjectSettings.globalize_path(_exe()), ["--", "--lancador=" + OS.get_executable_path()])
+	if pid > 0:
+		if await _ficou_aberto(pid):
+			get_tree().quit()
+			return
+		for q: String in ["motor", "jogo"]:      # soma de novo: o que estiver estragado é baixado na próxima tentativa
+			tem.erase("hora_" + q)
+			_somar(q, _exe() if q == "motor" else _pck())
+		_gravar()
+		_repetir = true
+		_diz("O jogo não abriu, ou fechou logo depois de abrir. Clique para conferir os arquivos e tentar de novo.")
+		_botao("Tentar de novo")
+		print("lancador: ", _estado.text)
 	else:
 		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", ""), "semente": tem.get("semente", "")}      # some a ficha para baixar tudo de novo
 		_gravar()
 		_diz("O jogo não abriu. Clique para instalar de novo.")
 		_botao("Instalar de novo")
+
+
+## No Linux, create_process dá certo até quando o programa não abre. Por isso olha se ele continua lá.
+func _ficou_aberto(pid: int) -> bool:
+	ocupado = true
+	_botao("Abrindo...", false)
+	_diz("Abrindo o jogo...")
+	var ate := Time.get_ticks_msec() + ABRINDO * 1000.0
+	while OS.is_process_running(pid) and Time.get_ticks_msec() < ate:
+		await get_tree().create_timer(0.1).timeout
+	ocupado = false
+	return OS.is_process_running(pid) or OS.get_process_exit_code(pid) == 0      # zero: a própria pessoa fechou o jogo
 
 
 func _ler(caminho: String) -> Dictionary:
