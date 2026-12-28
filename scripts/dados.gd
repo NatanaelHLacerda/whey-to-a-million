@@ -2,7 +2,14 @@ class_name Dados
 ## Todos os números do jogo ficam aqui (GDD v0.21).
 ## Para mudar o balanceamento, altere só este arquivo.
 
-const META := 1_000_000.0
+const META := 1_000_000.0        # a meta do ranking, que é também a da Prata
+## Patentes (ficha 06). Tempo de um jogador médio, simulado: Prata 2h35, Ouro 3h35, Diamante 5h27.
+const PATENTES := [
+	{"nome": "Bronze", "meta": 0.0, "cor": Color("b8743a"), "premio": "Fazenda com cerca de madeira"},
+	{"nome": "Prata", "meta": META, "cor": Color("9fb0bb"), "premio": "Cerca moderna, com vidro, luz e portão dourado"},
+	{"nome": "Ouro", "meta": 3_000_000.0, "cor": Color("e8a91c"), "premio": "A casa vira a sede da fazenda"},
+	{"nome": "Diamante", "meta": 10_000_000.0, "cor": Color("2fa8d6"), "premio": "Celeiro moderno e estrada asfaltada e iluminada"},
+]
 const SALDO_INICIAL := 4000.0    # eram $ 7.000: o posto de coleta, de $ 3.000, já vem montado
 const METROS_GRATIS := 20
 

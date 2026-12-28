@@ -4,6 +4,7 @@ extends Node
 signal vendeu(potes: int)
 signal quebrou(numero: int)
 signal venceu
+signal promovido(patente: int)
 signal ganhou_ponto
 signal aviso(texto: String)
 signal mudou          # compra, skill ou venda: hora de salvar
@@ -148,7 +149,18 @@ func vender(potes: int) -> void:
 	if antes < Dados.META and faturamento >= Dados.META:
 		tempo_final = tempo
 		venceu.emit()
+	for i in range(1, Dados.PATENTES.size()):
+		if antes < Dados.PATENTES[i].meta and faturamento >= Dados.PATENTES[i].meta:
+			promovido.emit(i)
 	mudou.emit()
+
+
+## 0 = Bronze. Sai direto do faturamento, então não precisa ser salva.
+func patente() -> int:
+	var n := 0
+	while n + 1 < Dados.PATENTES.size() and faturamento >= Dados.PATENTES[n + 1].meta:
+		n += 1
+	return n
 
 
 # ------------------------------------------------------------------ skills

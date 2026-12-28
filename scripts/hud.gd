@@ -47,6 +47,13 @@ var _t_dados: Button
 var _ranking: TelaRanking
 var _jogador: TelaJogador
 var _na_vitoria := false
+var _medalha: Medalha
+var _patente: Label
+var _t_medalha: Medalha
+var _patentes: Control
+var _cartoes_p := []
+var _premio := 0              # patente nova, à espera do passeio da câmera
+var _passeio: Passeio
 var _antes := []               # tela para onde o "Voltar" leva
 
 
@@ -58,6 +65,7 @@ func _ready() -> void:
 	_montar_jogo()
 	_montar_loja()
 	_montar_skills()
+	_montar_patentes()
 	_ranking = TelaRanking.new(self)
 	add_child(_ranking)
 	_montar_tela()
@@ -69,11 +77,11 @@ func _ready() -> void:
 	Partida.ganhou_ponto.connect(func() -> void:
 		_viu_skills = false
 		_pintar_skills())
-	Partida.venceu.connect(_vitoria)
+	Partida.promovido.connect(_promover)
 	if Partida.tempo > 0.0:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
-		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey, fature $ 1.000.000 e modernize a fazenda.", "Começar")
+		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey, fature $ 1.000.000 e suba de patente. A cada patente, a fazenda muda de cara.", "Começar")
 	if Rede.ligada() and not Rede.respondeu:
 		_jogador.abrir()
 
@@ -87,7 +95,7 @@ func _resumo() -> String:
 	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
-const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
+const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["P", "Patentes"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
 const PASSOS := [
 	"Segure a vaca e solte na plataforma de ordenha.",
 	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo.",
@@ -142,10 +150,17 @@ func _linha(pai: Node, nome: String, tam: int, cor := Color.WHITE) -> Label:
 
 func _montar_jogo() -> void:
 	var a := _painel(_jogo, Control.PRESET_TOP_LEFT, Vector2(18, 18), Vector2(300, 0))
-	_rotulo(a, "FATURAMENTO", 13, CLARO)
-	_fat = _rotulo(a, "", 26)
+	var topo := HBoxContainer.new()
+	topo.add_theme_constant_override("separation", 12)
+	a.add_child(topo)
+	_medalha = Medalha.criar(topo, 44)
+	var ao_lado := VBoxContainer.new()
+	ao_lado.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ao_lado.add_theme_constant_override("separation", -2)
+	topo.add_child(ao_lado)
+	_patente = _rotulo(ao_lado, "", 14, Color("ffe3b0"))
+	_fat = _rotulo(ao_lado, "", 25)
 	_barra = ProgressBar.new()
-	_barra.max_value = Dados.META
 	_barra.step = 1.0
 	_barra.show_percentage = false
 	_barra.custom_minimum_size.y = 10
@@ -153,7 +168,7 @@ func _montar_jogo() -> void:
 	_barra.add_theme_stylebox_override("fill", _fundo(Color("35c4c0"), 5, 0))
 	a.add_child(_barra)
 	_de_quanto = _rotulo(a, "", 13, Color("c3dcdc"), HORIZONTAL_ALIGNMENT_RIGHT)
-	var b := _painel(_jogo, Control.PRESET_TOP_LEFT, Vector2(18, 156), Vector2(300, 0))
+	var b := _painel(_jogo, Control.PRESET_TOP_LEFT, Vector2(18, 160), Vector2(300, 0))
 	_saldo = _linha(b, "SALDO", 22)
 	for c: String in ["Ordenha", "Ração", "No caminhão"]:
 		_custos[c] = _linha(b, c, 14, Color("ffb3a6") if c != "No caminhão" else Color("a8e39a"))
@@ -180,7 +195,7 @@ func _montar_jogo() -> void:
 	_jogo.add_child(h)
 	h.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
 	h.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	for t: String in ["1  Manuseio", "2  Chave", "B  Loja", "K  Skills"]:
+	for t: String in ["1  Manuseio", "2  Chave", "B  Loja", "K  Skills", "P  Patentes"]:
 		var p := PanelContainer.new()
 		p.custom_minimum_size = Vector2(112, 46)
 		h.add_child(p)
@@ -409,6 +424,53 @@ func _pintar_skills() -> void:
 		x[5].add_theme_color_override("font_color", Color.WHITE if tem else Color("8a3a0c") if pode else Estilo.TINTA_2)
 
 
+## As quatro patentes, com a foto do prêmio e quanto falta.
+func _montar_patentes() -> void:
+	var j := _cortina(func() -> void: abrir_patentes(false), "PATENTES", "P")
+	_patentes = j[0]
+	Estilo.texto(j[1], "O faturamento soma tudo o que você já vendeu e nunca diminui. Ao bater a meta, a fazenda ganha o prêmio.", 15, Estilo.TINTA_2)
+	var g := HBoxContainer.new()
+	g.add_theme_constant_override("separation", 12)
+	j[1].add_child(g)
+	for i in Dados.PATENTES.size():
+		var x: Dictionary = Dados.PATENTES[i]
+		var p := PanelContainer.new()
+		p.custom_minimum_size = Vector2(262, 430)
+		g.add_child(p)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 7)
+		p.add_child(v)
+		var m := Medalha.criar(v, 84, i)
+		Estilo.texto(v, x.nome.to_upper(), 23, Estilo.TINTA, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		Estilo.texto(v, "Começo" if i == 0 else Dados.dinheiro(x.meta), 17, Color("1c5f64"), true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var foto := TextureRect.new()
+		foto.texture = load("res://imagens/patentes/%d.jpg" % i)
+		foto.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		foto.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		foto.custom_minimum_size.y = 136
+		v.add_child(foto)
+		var premio := Estilo.texto(v, x.premio, 15, Estilo.TINTA_2, false, true)
+		premio.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		premio.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_cartoes_p.append([p, m, Estilo.etiqueta(v, "", 15, Estilo.CINZA)])
+	_patentes.visible = false
+
+
+func _pintar_patentes() -> void:
+	var n := Partida.patente()
+	for i in _cartoes_p.size():
+		var x: Array = _cartoes_p[i]
+		x[0].add_theme_stylebox_override("panel", Estilo.caixa(Estilo.CARTAO if i <= n + 1 else Color("ece0c8"), 14, 12, Color("e09a12") if i == n else Estilo.BEIRA, 5 if i == n else 3, 3))
+		x[1].apagada = i > n
+		x[2].text = "SUA PATENTE" if i == n else "CONQUISTADA" if i < n else "Faltam " + Dados.dinheiro(ceilf(Dados.PATENTES[i].meta - Partida.faturamento))
+		Estilo.pintar(x[2], Color("a86a10") if i == n else Estilo.VERDE if i < n else Estilo.CINZA)
+
+
+func abrir_patentes(abrir: bool) -> void:
+	_pintar_patentes()
+	_abrir(_patentes, abrir)
+
+
 func _texto_pontos(n: int) -> String:
 	return "%d %s" % [n, "ponto livre" if n == 1 else "pontos livres"]
 
@@ -429,6 +491,7 @@ func _montar_tela() -> void:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 14)
 	h.add_child(v)
+	_t_medalha = Medalha.criar(v, 150)
 	_t_titulo = _rotulo(v, "", 46, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER)
 	_t_titulo.add_theme_font_override("font", Estilo.forte())
 	_t_texto = _rotulo(v, "", 18, Color("e4eef2"), HORIZONTAL_ALIGNMENT_CENTER)
@@ -438,7 +501,9 @@ func _montar_tela() -> void:
 	v.add_child(vao)
 	_t_botao = _botao_grande(v, Estilo.VERDE)
 	_t_botao.pressed.connect(func() -> void:
-		if _antes.is_empty():
+		if _premio > 0 and _antes.is_empty():
+			_passear()
+		elif _antes.is_empty():
 			continuar()
 		else:
 			_voltar())
@@ -500,10 +565,13 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_t_nova.visible = com_nova
 	_t_dados.visible = Rede.ligada()
 	_na_vitoria = false
+	_t_medalha.visible = titulo.begins_with("PATENTE")
+	_parar_passeio()
 	Partida.jogando = false
 	get_tree().paused = true
 	_loja.visible = false
 	_skills.visible = false
+	_patentes.visible = false
 	_ranking.visible = false
 	_ajuda.visible = titulo in ["PAUSA", "WHEY TO A MILLION"]
 	_t_titulo.text = titulo
@@ -528,11 +596,14 @@ func _voltar() -> void:
 
 
 func pausar(extra := "") -> void:
+	_premio = 0
 	var salvou: bool = mundo.salvar()
 	mostrar_tela("PAUSA", "Tempo de jogo: %s\n%s%s" % [Dados.relogio(Partida.tempo), "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
 
 
 func continuar() -> void:
+	_premio = 0
+	_parar_passeio()
 	_tela.visible = false
 	_jogo.visible = true
 	get_tree().paused = false
@@ -540,17 +611,47 @@ func continuar() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-func _vitoria() -> void:
-	mostrar_tela("1 MILHÃO!", "", "Ver a fazenda", true)
+func _promover(n: int) -> void:
+	mostrar_tela("PATENTE " + Dados.PATENTES[n].nome.to_upper(), "", "Ver a fazenda", true)
+	_t_medalha.n = n
+	_premio = n
 	_na_vitoria = true
 	_pintar_vitoria()
 
 
 ## O resultado do envio chega depois, com a tela já aberta.
 func _pintar_vitoria() -> void:
-	if _na_vitoria and _antes.is_empty():
-		var fora := "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else ""
-		_t_texto.text = "Meta batida: $ 1.000.000\nA cerca da sua fazenda foi modernizada. Você mostrou que é de outro nível.\n\nTempo de jogo: %s\n%s\nA partida continua." % [Dados.relogio(Partida.tempo_final), "\n" + Rede.resultado + "\n" if Rede.resultado != "" and fora == "" else fora + "\n" if fora != "" else ""]
+	if not _na_vitoria or not _antes.is_empty() or _premio == 0:
+		return
+	var x: Dictionary = Dados.PATENTES[_premio]
+	var t := "Você faturou %s!\nPrêmio: %s." % [Dados.dinheiro(x.meta), x.premio]
+	if _premio == 1:      # só o primeiro milhão conta para o ranking
+		if Partida.fora != "" and Rede.nome != "":
+			t += "\n\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "")
+		elif Rede.resultado != "":
+			t += "\n\n" + Rede.resultado
+	if _premio + 1 < Dados.PATENTES.size():
+		t += "\n\nPróxima patente: %s, com %s." % [Dados.PATENTES[_premio + 1].nome, Dados.dinheiro(Dados.PATENTES[_premio + 1].meta)]
+	else:
+		t += "\n\nEsta é a patente mais alta. A partida continua."
+	_t_texto.text = t
+
+
+## A câmera voa até o prêmio, que sai do chão. O jogo fica parado.
+func _passear() -> void:
+	var n := _premio
+	_tela.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_passeio = Passeio.criar(mundo, n)
+	_passeio.acabou.connect(continuar)
+	mundo.paisagem.subir(n)
+
+
+func _parar_passeio() -> void:
+	if _passeio:
+		_passeio.queue_free()
+		_passeio = null
+		mundo.jogador.camera.make_current()
 
 
 func abrir_loja(abrir: bool) -> void:
@@ -577,11 +678,17 @@ func _abrir(painel: Control, abrir: bool) -> void:
 		mundo.jogador.cancelar()
 	_loja.visible = abrir and painel == _loja
 	_skills.visible = abrir and painel == _skills
+	_patentes.visible = abrir and painel == _patentes
 	_ranking.visible = abrir and painel == _ranking
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if abrir else Input.MOUSE_MODE_CAPTURED
 
 
 func _input(e: InputEvent) -> void:
+	if _passeio:
+		if (e is InputEventKey or e is InputEventMouseButton) and e.pressed and not e.is_echo():
+			get_viewport().set_input_as_handled()
+			continuar()
+		return
 	if not (e is InputEventKey and e.pressed and not e.echo):
 		return
 	if _jogador.visible:
@@ -595,8 +702,10 @@ func _input(e: InputEvent) -> void:
 		abrir_loja(not _loja.visible)
 	elif e.physical_keycode == KEY_K and not _tela.visible:
 		abrir_skills(not _skills.visible)
+	elif e.physical_keycode == KEY_P and not _tela.visible:
+		abrir_patentes(not _patentes.visible)
 	elif e.physical_keycode == KEY_ESCAPE:
-		if _loja.visible or _skills.visible or _ranking.visible:
+		if _loja.visible or _skills.visible or _patentes.visible or _ranking.visible:
 			abrir_loja(false)
 		elif not _antes.is_empty():
 			_voltar()
@@ -620,10 +729,16 @@ func _process(dt: float) -> void:
 	if not _jogo.visible:
 		return
 	_fat.text = Dados.dinheiro(Partida.faturamento)
-	_barra.value = Partida.faturamento
+	var n := Partida.patente()
+	_medalha.n = n
+	_patente.text = "PATENTE " + Dados.PATENTES[n].nome.to_upper()
+	var de: float = Dados.PATENTES[n].meta
+	var ate: float = Dados.PATENTES[mini(n + 1, Dados.PATENTES.size() - 1)].meta
+	_barra.max_value = maxf(1.0, ate - de)
+	_barra.value = Partida.faturamento - de if ate > de else 1.0
 	_saldo.text = Dados.dinheiro(Partida.saldo)
 	_saldo.add_theme_color_override("font_color", Color("ff9c8f") if Partida.saldo < 0 else Color.WHITE)
-	_de_quanto.text = "meta de $ 1.000.000" + (" batida!" if Partida.faturamento >= Dados.META else "")
+	_de_quanto.text = "%s com %s" % [Dados.PATENTES[n + 1].nome, Dados.dinheiro(ate)] if ate > de else "Patente máxima"
 	for c: String in ["Ordenha", "Ração"]:
 		_custos[c].text = "−%s por min" % Dados.dinheiro(Partida.custo_min(c))
 	var carga: int = mundo.caminhoes.reduce(func(n: int, c: Caminhao) -> int: return n + c.potes, 0)
@@ -636,19 +751,19 @@ func _process(dt: float) -> void:
 	var pulso := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.005)
 	_pontos.text = _texto_pontos(livres)
 	_pontos.add_theme_color_override("font_color", Estilo.OURO if livres > 0 else Color.WHITE)
-	_chama.visible = livres > 0 and not _viu_skills and not _loja.visible and not _skills.visible and not _ranking.visible
+	_chama.visible = livres > 0 and not _viu_skills and not _loja.visible and not _skills.visible and not _patentes.visible and not _ranking.visible
 	_chama_t.text = "VOCÊ GANHOU %s!" % ("1 SKILL" if livres == 1 else "%d SKILLS" % livres)
 	_chama.modulate.a = 0.82 + 0.18 * pulso
 	_prox.visible = Partida.pontos_ganhos < Dados.PONTOS_EM.size()
 	if _prox.visible:
-		var de: float = Dados.PONTOS_EM[Partida.pontos_ganhos - 1] if Partida.pontos_ganhos > 0 else 0.0
-		var ate: float = Dados.PONTOS_EM[Partida.pontos_ganhos]
-		_prox_t.text = "Próxima skill: faltam " + Dados.dinheiro(ceilf(ate - Partida.faturamento))
-		_prox_b.value = (Partida.faturamento - de) / (ate - de) * 100.0
+		var sk_de: float = Dados.PONTOS_EM[Partida.pontos_ganhos - 1] if Partida.pontos_ganhos > 0 else 0.0
+		var sk_ate: float = Dados.PONTOS_EM[Partida.pontos_ganhos]
+		_prox_t.text = "Próxima skill: faltam " + Dados.dinheiro(ceilf(sk_ate - Partida.faturamento))
+		_prox_b.value = (Partida.faturamento - sk_de) / (sk_ate - sk_de) * 100.0
 	for i in _slots.size():
 		_slots[i].add_theme_stylebox_override("panel", _estilo_slot(mundo.jogador.ferramenta == i + 1, i == 3 and livres > 0))
 	_dica.text = mundo.jogador.dica()
-	_dica.visible = _dica.text != "" and not _loja.visible and not _skills.visible and not _ranking.visible
+	_dica.visible = _dica.text != "" and not _loja.visible and not _skills.visible and not _patentes.visible and not _ranking.visible
 	_aviso_t -= dt
 	_aviso.visible = _aviso_t > 0.0
 	if _loja.visible:

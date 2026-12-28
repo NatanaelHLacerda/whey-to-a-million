@@ -7,14 +7,23 @@ var _r := RandomNumberGenerator.new()
 var _pas: Node3D
 var _lampadas: MultiMeshInstance3D
 var _janelas: Array[MeshInstance3D] = []
+var _subindo := false
+var _tween: Tween
 var _da_cerca: Node3D
 var _faixa: MultiMeshInstance3D      # a linha de luz da cerca moderna
-var moderna := false
+var patente := 0
+var _casa: Node3D
+var _celeiro: Node3D
+var _estrada: Node3D
+var _luz_estrada: MultiMeshInstance3D
+var moderna: bool:
+	get: return patente >= 1
 
 const OURO := Color("f0b429")
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS      # os prêmios sobem com o jogo parado
 	_r.seed = 2026
 	_chao()
 	_cerca()
@@ -24,9 +33,12 @@ func _ready() -> void:
 
 
 func _process(dt: float) -> void:
-	_pas.rotate_object_local(Vector3(0, 0, 1), dt * 0.7)
+	if not get_tree().paused or _subindo:
+		_pas.rotate_object_local(Vector3(0, 0, 1), dt * 0.7)
 	var noite := Ceu.escuro(Partida.hora()) > 0.45
 	_lampadas.material_override = Malhas.material(Color("ffe08a"), 3.0 if noite else 0.0)
+	if _luz_estrada:
+		_luz_estrada.material_override = _lampadas.material_override
 	if _faixa:
 		_faixa.material_override = Malhas.material(Color("35e0d8"), 2.5 if noite else 0.4)
 	for j in _janelas:
@@ -162,15 +174,33 @@ func _parte(tam: Vector3, y: float, cor: Color, onde: Array[Transform3D]) -> Mul
 	return n
 
 
-## Prêmio do primeiro milhão. Na hora da conquista, a cerca nova sobe do chão.
-func modernizar(subir := true) -> void:
-	if moderna:
+## Deixa a fazenda com a cara da patente. Cada uma mantém os prêmios das anteriores.
+func promover(n: int) -> void:
+	var antes := patente
+	patente = maxi(patente, n)
+	if patente == antes:
 		return
-	moderna = true
-	_cerca()
-	if subir:
-		_da_cerca.position.y = -3.5
-		create_tween().tween_property(_da_cerca, "position:y", 0.0, 3.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_cerca()             # a placa do portão muda em todas
+	if antes < 2 and patente >= 2:
+		_sede()
+	if antes < 3 and patente >= 3:
+		_celeiro_moderno()
+		_asfaltar()
+
+
+## Faz o prêmio da patente sair do chão, para o passeio da câmera.
+func subir(n: int) -> void:
+	var o: Node3D = [null, _da_cerca, _casa, _celeiro][n]
+	if not o:
+		return
+	if _tween:
+		_tween.kill()
+	_subindo = true
+	o.position.y = -[0.0, 3.5, 14.0, 18.0][n]
+	_tween = create_tween()
+	var t := _tween
+	t.tween_property(o, "position:y", 0.0, 3.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_callback(func() -> void: _subindo = false)
 
 
 func _portao(pos: Vector3, giro: float, larg: float, nome: String) -> void:
@@ -189,7 +219,7 @@ func _portao(pos: Vector3, giro: float, larg: float, nome: String) -> void:
 		for g in [0.0, 180.0]:
 			var z := 0.2 if g == 0.0 else -0.2
 			Malhas.texto(n, nome, Vector3(0, 5.02, z), 120, Color.WHITE, Vector3(0, g, 0))
-			Malhas.texto(n, "FAZENDA DE 1 MILHÃO", Vector3(0, 4.42, z), 72, Color("ffd45e"), Vector3(0, g, 0))
+			Malhas.texto(n, "FAZENDA DE " + ["", "1 MILHÃO", "3 MILHÕES", "10 MILHÕES"][patente], Vector3(0, 4.42, z), 72, Color("ffd45e"), Vector3(0, g, 0))
 		for i in int(larg / 0.5):
 			Malhas.caixa(n, Vector3(0.08, 1.7, 0.08), Vector3(-larg / 2.0 + 0.5 + i * (larg - 1.0) / (int(larg / 0.5) - 1), 0.95, 0), Color("142b38"))
 		for y in [0.2, 1.7]:
@@ -225,9 +255,9 @@ func _janela(pai: Node3D, tam: Vector3, pos: Vector3) -> void:
 	_janelas.append(Malhas.caixa(pai, tam, pos, Color("9fc4d3")))
 
 
-func _fazenda() -> void:
-	# casa da fazenda
+func _casa_simples() -> void:
 	var casa := _grupo(Vector3(-46, 0, -88), 18)
+	_casa = casa
 	Malhas.caixa(casa, Vector3(15, 5, 9), Vector3(0, 2.5, 0), Color("f4ecdc"))
 	_telhado(casa, 17, 4, 11, 5, Color("b9573a"))
 	Malhas.caixa(casa, Vector3(1.4, 4, 1.4), Vector3(4.5, 8, -1), Color("8d4a35"))
@@ -235,8 +265,11 @@ func _fazenda() -> void:
 	for x in [-4.8, 4.8]:
 		_janela(casa, Vector3(2.2, 1.7, 0.2), Vector3(x, 2.8, 4.52))
 	_fumaca(casa, Vector3(4.5, 10.2, -1))
-	# celeiro e silo
+
+
+func _celeiro_simples() -> void:
 	var cel := _grupo(Vector3(-8, 0, -92), 0)
+	_celeiro = cel
 	var verm := Color("b23a32")
 	Malhas.caixa(cel, Vector3(16, 8, 18), Vector3(0, 4, 0), verm)
 	_telhado(cel, 18, 6, 19, 8, Color("7c2a25"))
@@ -245,8 +278,135 @@ func _fazenda() -> void:
 		Malhas.caixa(cel, Vector3(8.4, 0.35, 0.25), Vector3(0, 3, 9.15), Color("f3efe6"), Vector3(0, 0, 45 * s))
 		Malhas.caixa(cel, Vector3(0.35, 6, 0.25), Vector3(3 * s, 3, 9.15), Color("f3efe6"))
 	_janela(cel, Vector3(2, 1.6, 0.2), Vector3(0, 9.2, 9.45))
-	Malhas.cilindro(self, 3.4, 15, Vector3(10, 7.5, -94), Color("c9d2d6"))
-	Malhas.esfera(self, 3.4, Vector3(10, 15, -94), Color("9fb0b7"))
+	Malhas.cilindro(cel, 3.4, 15, Vector3(18, 7.5, -2), Color("c9d2d6"))
+	Malhas.esfera(cel, 3.4, Vector3(18, 15, -2), Color("9fb0b7"))
+
+
+## Tira a construção antiga. As janelas dela saem da lista das que acendem à noite.
+func _demolir(n: Node3D) -> void:
+	var ficam: Array[MeshInstance3D] = []
+	for j in _janelas:
+		if not n.is_ancestor_of(j):
+			ficam.append(j)
+	_janelas = ficam
+	n.free()
+
+
+## Ouro: a casa simples dá lugar à sede, com dois andares, colunas, varanda e fonte.
+func _sede() -> void:
+	_demolir(_casa)
+	var s := _grupo(Vector3(-46, 0, -88), 18)
+	_casa = s
+	var branco := Color("f7f3ea")
+	var pedra := Color("d9d2c3")
+	var telha := Color("33454f")
+	Malhas.caixa(s, Vector3(27, 0.5, 15), Vector3(0, 0.25, 0.5), pedra)
+	Malhas.caixa(s, Vector3(15, 9, 10), Vector3(0, 5, -0.5), branco)
+	for l in [-1.0, 1.0]:
+		Malhas.caixa(s, Vector3(6, 5.4, 9), Vector3(9.5 * l, 3.2, -0.5), branco)
+		Malhas.caixa(s, Vector3(6.6, 0.35, 9.8), Vector3(9.6 * l, 6.05, -0.5), OURO)
+		var asa := PrismMesh.new()
+		asa.size = Vector3(9.8, 2.2, 6.8)
+		Malhas.por(s, asa, Vector3(9.6 * l, 7.3, -0.5), telha, Vector3(0, 90, 0))
+		_janela(s, Vector3(3.6, 2.8, 0.2), Vector3(9.5 * l, 3.0, 4.02))
+		for x in [3.2, 6.0]:
+			_janela(s, Vector3(1.7, 2.5, 0.2), Vector3(x * l, 2.9, 4.52))
+			_janela(s, Vector3(1.7, 2.1, 0.2), Vector3(x * l, 7.2, 4.52))
+		for x in [1.9, 4.6]:
+			Malhas.cilindro(s, 0.32, 8.4, Vector3(x * l, 4.7, 6.8), Color.WHITE)
+			Malhas.caixa(s, Vector3(0.95, 0.35, 0.95), Vector3(x * l, 0.65, 6.8), OURO)
+			Malhas.caixa(s, Vector3(0.95, 0.35, 0.95), Vector3(x * l, 8.75, 6.8), OURO)
+		Malhas.caixa(s, Vector3(1.3, 4.5, 1.3), Vector3(5.6 * l, 11.4, -2.5), Color("8d4a35"))
+		for k in 4:
+			Malhas.esfera(s, 0.75, Vector3((4.0 + k * 2.6) * l, 0.6, 9.4), Color("3f7d3e"))
+	_telhado(s, 17, 3.4, 11.4, 9.5, telha)
+	Malhas.caixa(s, Vector3(11.4, 0.6, 3.4), Vector3(0, 9.2, 6), branco)
+	var frontao := PrismMesh.new()
+	frontao.size = Vector3(11.6, 2.4, 3.6)
+	Malhas.por(s, frontao, Vector3(0, 10.7, 6), OURO)
+	Malhas.caixa(s, Vector3(11, 0.3, 2.6), Vector3(0, 5.0, 5.7), pedra)
+	for x in range(-5, 6):
+		Malhas.caixa(s, Vector3(0.12, 0.9, 0.12), Vector3(x, 5.6, 6.8), branco)
+	Malhas.caixa(s, Vector3(10.6, 0.14, 0.2), Vector3(0, 6.05, 6.8), OURO)
+	Malhas.caixa(s, Vector3(2.8, 3.8, 0.2), Vector3(0, 2.4, 4.55), Color("5f3a22"))
+	Malhas.caixa(s, Vector3(0.1, 3.8, 0.24), Vector3(0, 2.4, 4.56), OURO)
+	_janela(s, Vector3(2.4, 2.6, 0.2), Vector3(0, 7.0, 4.52))
+	for k in 3:
+		Malhas.caixa(s, Vector3(6 + k, 0.17, 0.8), Vector3(0, 0.42 - k * 0.15, 8.2 + k * 0.7), pedra)
+	# fonte
+	Malhas.cilindro(s, 3.0, 0.7, Vector3(0, 0.35, 15.5), pedra)
+	Malhas.cilindro(s, 2.6, 0.1, Vector3(0, 0.7, 15.5), Color("6cc3e0"))
+	Malhas.cilindro(s, 0.3, 2.2, Vector3(0, 1.4, 15.5), pedra)
+	Malhas.cilindro(s, 0.3, 0.4, Vector3(0, 2.5, 15.5), OURO, Vector3.ZERO, 1.3)
+	_fumaca(s, Vector3(5.6, 14, -2.5))
+
+
+## Diamante: celeiro de aço e vidro, com painéis solares e três silos.
+func _celeiro_moderno() -> void:
+	_demolir(_celeiro)
+	var c := _grupo(Vector3(-8, 0, -92), 0)
+	_celeiro = c
+	var aco := Color("e6ecef")
+	var navy := Color("142b38")
+	Malhas.caixa(c, Vector3(22, 0.4, 24), Vector3(0, 0.2, 0), Color("b9c2c6"))
+	Malhas.caixa(c, Vector3(19, 8, 20), Vector3(0, 4.4, 0), aco)
+	Malhas.caixa(c, Vector3(19.4, 0.9, 20.4), Vector3(0, 0.85, 0), navy)
+	for l in [-1.0, 1.0]:      # telhado em duas águas, com painéis solares
+		Malhas.caixa(c, Vector3(11.4, 0.4, 21.4), Vector3(5.1 * l, 10.35, 0), navy, Vector3(0, 0, -22 * l))
+		for k in 4:
+			Malhas.caixa(c, Vector3(8.4, 0.12, 4.2), Vector3(5.2 * l, 10.65, -7.4 + k * 4.9), Color("2a5fa8"), Vector3(0, 0, -22 * l))
+		for k in 5:
+			_janela(c, Vector3(0.2, 2.2, 2.4), Vector3(9.52 * l, 5.6, -7.6 + k * 3.8))
+	var oitao := PrismMesh.new()
+	oitao.size = Vector3(19, 3.9, 19.6)
+	Malhas.por(c, oitao, Vector3(0, 10.3, 0), aco)
+	_janelas.append(Malhas.caixa(c, Vector3(9, 6, 0.2), Vector3(0, 3.8, 10.05), Color("9fc4d3")))
+	for x in [-4.5, -1.5, 1.5, 4.5]:
+		Malhas.caixa(c, Vector3(0.22, 6.2, 0.3), Vector3(x, 3.8, 10.1), navy)
+	for y in [0.8, 3.8, 6.9]:
+		Malhas.caixa(c, Vector3(9.2, 0.22, 0.3), Vector3(0, y, 10.1), navy)
+	Malhas.caixa(c, Vector3(12, 1.7, 0.3), Vector3(0, 8.4, 10.15), navy)
+	Malhas.texto(c, "WHEY TO A MILLION", Vector3(0, 8.4, 10.33), 230, Color("ffd45e"))
+	for k in 3:
+		var x := 15.5 + k * 6.2
+		Malhas.cilindro(c, 2.7, 13.0 + k * 1.5, Vector3(x, 6.5 + k * 0.75, -2), aco)
+		Malhas.esfera(c, 2.7, Vector3(x, 13.0 + k * 1.5, -2), Color("9fb0b7"))
+		for y in [3.0, 7.0, 11.0]:
+			Malhas.cilindro(c, 2.76, 0.3, Vector3(x, y, -2), Color("2fa8d6"))
+
+
+## Diamante: asfalto, faixa amarela e postes de luz no caminho do caminhão.
+func _asfaltar() -> void:
+	_estrada = _grupo(Vector3.ZERO, 0)
+	var asfalto := Color("3f474c")
+	Malhas.caixa(_estrada, Vector3(54, 0.034, 4), Vector3(23, 0.006, -9), asfalto)
+	Malhas.caixa(_estrada, Vector3(200, 0.06, 7), Vector3(150, -0.05, -9), asfalto)
+	Malhas.caixa(_estrada, Vector3(7, 0.06, 109), Vector3(248, -0.04, 42), asfalto)
+	Malhas.caixa(_estrada, Vector3(306, 0.06, 7), Vector3(98, -0.045, 92), asfalto)
+	Malhas.caixa(_estrada, Vector3(7, 0.06, 38), Vector3(15, -0.05, 70), asfalto)
+	var faixas: Array[Transform3D] = []
+	for i in 56:
+		faixas.append(_em(Vector3(-2.0 + i * 4.4, 0.028 if i < 12 else -0.01, -9)))
+	var postes: Array[Transform3D] = []
+	var bracos: Array[Transform3D] = []
+	var luzes: Array[Transform3D] = []
+	for i in 12:
+		var l := 1.0 if i % 2 == 0 else -1.0
+		var p := Vector3(58 + i * 14, 0, -9 + 4.6 * l)
+		postes.append(_em(p + Vector3(0, 3.4, 0)))
+		bracos.append(_em(p + Vector3(0, 6.7, -0.9 * l)))
+		luzes.append(_em(p + Vector3(0, 6.5, -1.8 * l), 2.2))
+	for x: Array in [[Vector3(1.8, 0.012, 0.16), Color("f1c84b"), faixas], [Vector3(0.18, 6.8, 0.18), Color("142b38"), postes], [Vector3(0.14, 0.14, 2.0), Color("142b38"), bracos]]:
+		var ts: Array[Transform3D] = []
+		ts.assign(x[2])
+		_multi(_bloco(x[0]), x[1], ts).reparent(_estrada)
+	_luz_estrada = _multi(_bola(0.13), Color("ffe08a"), luzes)
+	_luz_estrada.reparent(_estrada)
+
+
+func _fazenda() -> void:
+	_casa_simples()
+	_celeiro_simples()
 	# cata-vento
 	var cv := _grupo(Vector3(32, 0, -84), 0)
 	for x in [-1.3, 1.3]:

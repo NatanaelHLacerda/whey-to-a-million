@@ -39,7 +39,7 @@ func _ready() -> void:
 	_montar_terreno()
 	paisagem = Paisagem.new()
 	add_child(paisagem)
-	Partida.venceu.connect(paisagem.modernizar)
+	Partida.promovido.connect(paisagem.promover)
 	caminhao = Caminhao.new()
 	caminhao.mundo = self
 	add_child(caminhao)
@@ -53,8 +53,7 @@ func _ready() -> void:
 	add_child(jogador)
 	if not salvo.is_empty():
 		Salvo.restaurar(self, salvo)
-		if Partida.faturamento >= Dados.META:
-			paisagem.modernizar(false)
+		paisagem.promover(Partida.patente())
 	Partida.mudou.connect(_pedir_salvar)
 	hud = Hud.new()
 	hud.mundo = self

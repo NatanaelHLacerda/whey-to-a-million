@@ -657,16 +657,37 @@ func _skills() -> void:
 	m.hud._botoes["esteira"].b.pressed.emit()
 	ok(not m.hud._loja.visible and m.jogador.construindo == "esteira", "clicar no cartão fecha a loja e põe a peça na mão")
 	m.jogador.cancelar()
-	# prêmio do primeiro milhão
-	ok(not m.paisagem.moderna, "a cerca começa de madeira")
-	Partida.faturamento = Dados.META - 130.0
-	Partida.vender(1)
-	ok(m.paisagem.moderna and m.hud._tela.visible, "no primeiro milhão, a cerca é modernizada")
-	m.hud.continuar()
-	await passos(0.5)
-	ok(Partida.jogando and Partida.faturamento >= Dados.META, "e a partida continua")
+	await _patentes()
+
+
+func _patentes() -> void:
+	ok(Partida.patente() == 0 and not m.paisagem.moderna and "BRONZE" in m.hud._patente.text, "começa no Bronze, com cerca de madeira")
+	m.hud.abrir_patentes(true)
+	ok(m.hud._patentes.visible and m.hud._cartoes_p[0][2].text == "SUA PATENTE" and "Faltam" in m.hud._cartoes_p[1][2].text, "a tela de patentes diz qual é a sua e quanto falta para a próxima")
+	m.hud.abrir_patentes(false)
+	var nomes := ["", "PRATA", "OURO", "DIAMANTE"]
+	for i in [1, 2, 3]:
+		var casa: Node3D = m.paisagem._casa
+		var celeiro: Node3D = m.paisagem._celeiro
+		Partida.faturamento = Dados.PATENTES[i].meta - 130.0
+		ok(Partida.patente() == i - 1, "$ 130 antes da meta, a patente ainda é a anterior (%s)" % nomes[i])
+		Partida.vender(1)
+		ok(Partida.patente() == i and m.paisagem.patente == i and m.hud._tela.visible and nomes[i] in m.hud._t_titulo.text, "ao bater a meta, vira " + nomes[i])
+		ok(is_instance_valid(casa) == (i != 2) and is_instance_valid(celeiro) == (i != 3) and (m.paisagem._estrada != null) == (i == 3), "e muda só o prêmio de " + nomes[i])
+		m.hud._t_botao.pressed.emit()
+		ok(m.hud._passeio != null and get_tree().paused and not Partida.jogando, "a câmera mostra o prêmio com o jogo parado")
+		if i == 2:      # troca de janela no meio do passeio
+			await get_tree().create_timer(0.5).timeout
+			m.hud.pausar()
+			ok(m.hud._passeio == null and m.hud._t_titulo.text == "PAUSA", "pausar no meio do passeio volta para a pausa")
+		m.hud.continuar()
+		ok(m.hud._passeio == null and m.jogador.camera.current and not get_tree().paused, "depois a câmera volta para o jogador")
+		await passos(4)
+		ok(is_zero_approx(m.paisagem._casa.position.y) and is_zero_approx(m.paisagem._celeiro.position.y) and is_zero_approx(m.paisagem._da_cerca.position.y), "e o prêmio fica no nível do chão")
+		ok(Partida.jogando and nomes[i] in m.hud._patente.text, "a partida continua, com a patente nova na tela")
+	ok(m.hud._de_quanto.text == "Patente máxima" and is_equal_approx(m.hud._barra.value, m.hud._barra.max_value), "no Diamante, a barra fica cheia")
 	_reabrir()
-	ok(m.paisagem.moderna, "ao reabrir, a cerca continua moderna")
+	ok(m.paisagem.patente == 3 and m.paisagem._estrada != null and not m.hud._t_titulo.text.begins_with("PATENTE"), "ao reabrir, a fazenda continua Diamante, sem repetir o aviso")
 
 
 ## Esteira em L: produtos passam um a um e saem de cena no fim.
