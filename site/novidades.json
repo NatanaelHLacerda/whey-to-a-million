@@ -1,4 +1,5 @@
 [
+ {"versao": "0.17.0", "data": "2026-12-28", "itens": ["Peça nova na loja: Cruzamento. Um cano passa por cima do outro sem misturar leite com whey.", "Ponha em cima de um cano reto e passe o outro cano por ele, em um clique só.", "Se um cano encosta em outro e não liga, os dois dizem o motivo."]},
  {"versao": "0.16.8", "data": "2026-12-28", "itens": ["A ponta de um cano agora liga no cano em que ela encosta, na lateral ou em esquina. Os que já estavam encostados na sua fábrica ligam sozinhos.", "Se os dois levam produtos diferentes, eles não ligam, e o jogo diz o motivo."]},
  {"versao": "0.16.7", "data": "2026-12-28", "itens": ["Tubo e esteira agora são construídos sem parar: clique no começo e em cada ponto do caminho, com esquina e tudo. R troca o lado da esquina.", "Canos lado a lado não se juntam mais sozinhos. Eles ligam quando você clica de um no outro, e só se levarem o mesmo produto."]},
  {"versao": "0.16.6", "data": "2026-12-28", "itens": ["Agora existe um código só: o cupom. O mesmo serve no site, no lançador e no jogo, e é pedido uma vez.", "Quem já tinha uma chave não precisa fazer nada: ela virou o seu cupom."]},

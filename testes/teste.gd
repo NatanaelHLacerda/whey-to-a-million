@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -459,6 +459,119 @@ func _canos() -> void:
 	ok(q4.fontes.size() == 1, "a máquina que dependia da lateral não para")
 
 
+## A cena da foto de 28/12: 1 m na ENTRADA da máquina, e a ponta de outro cano chegando pelo lado dele.
+func _ponta_na_entrada() -> void:
+	print("Ponta na entrada")
+	for produto: String in ["receptor", "maquina", "posto"]:
+		for ordem in 2:
+			for metros in [1, 2]:
+				await novo_mundo()
+				Partida.saldo = 1000000
+				var q: Peca = m.colocar("maquina", Vector2i(20, 10), 0)
+				var ent: Vector2i = q.encaixes().filter(func(b: Dictionary) -> bool: return not b.sai)[0].fora
+				var alto := ent + Vector2i(0, metros - 1)
+				var o: Peca = m.colocar(produto, Vector2i(34, 30), 0)
+				var sai: Vector2i = o.encaixes().filter(func(b: Dictionary) -> bool: return b.sai)[0].fora
+				var canto := Vector2i(sai.x, ent.y)
+				var faz := [func() -> bool: return _reta("tubo", ent, alto, 0),
+					func() -> bool: return _reta("tubo", sai, canto, 0) and _reta("tubo", canto, ent + Vector2i(1, 0), 0)]
+				if ordem:
+					faz.reverse()
+				ok(faz[0].call() and faz[1].call(), "preparo: %s, ordem %d, %d m" % [produto, ordem, metros])
+				var ligou: bool = m.juntos(ent, ent + Vector2i(1, 0))
+				if produto == "receptor":
+					ok(ligou and q.fontes == ([o] as Array[Peca]), "leite do receptor: liga, e a máquina recebe")
+				else:
+					ok(not ligou and "Não dá para ligar" in m.canos[ent].descricao() and "Não dá para ligar" in m.canos[ent + Vector2i(1, 0)].descricao(), "produto errado: não liga, e os dois canos dizem por quê (%s)" % m.canos[ent].descricao())
+				_reabrir()
+				ok(m.juntos(ent, ent + Vector2i(1, 0)) == ligou, "e abrindo a partida continua igual")
+
+
+## Dois canos se cruzam sem misturar.
+func _cruzamento() -> void:
+	print("Cruzamento")
+	await novo_mundo()
+	Partida.saldo = 1000000
+	var avisos: Array[String] = []
+	Partida.aviso.connect(func(t: String) -> void: avisos.append(t))
+	var bocal := func(p: Peca, sai: bool) -> Vector2i: return p.encaixes().filter(func(b: Dictionary) -> bool: return b.sai == sai)[0].fora
+	# leite de baixo para cima, whey da direita para a esquerda
+	var r: Peca = m.colocar("receptor", Vector2i(20, 30), 0)
+	var q: Peca = m.colocar("maquina", Vector2i(20, 10), 0)
+	var q2: Peca = m.colocar("maquina", Vector2i(28, 20), 3)
+	var e: Peca = m.colocar("embaladora", Vector2i(10, 20), 3)
+	var lx: int = bocal.call(r, true).x
+	ok(_reta("tubo", bocal.call(r, true), bocal.call(q, false), 0) and q.fontes == ([r] as Array[Peca]), "preparo: o cano de leite")
+	var s: Vector2i = bocal.call(q2, true)
+	var ent: Vector2i = bocal.call(e, false)
+	ok(s.y == ent.y, "preparo: a SAÍDA e a ENTRADA do whey na mesma linha")
+	var t := Traco.new(m, "tubo")
+	t.mirar(s, 0)
+	t.comecar()
+	t.mirar(ent, 0)
+	ok(not t.cabe() and "cruzamento" in t.motivo, "sem a peça, o jogo diz o que falta")
+	var x := Vector2i(lx, s.y)
+	var curva: Vector2i = bocal.call(r, true) + Vector2i(-8, 0)
+	_reta("tubo", curva, curva + Vector2i(3, -3), 0)
+	ok(m.construir("cruzamento", curva + Vector2i(3, 0), 0) == null and "curva" in avisos[-1], "na curva ele não entra, e o jogo diz por quê")
+	var saldo := Partida.saldo
+	ok(m.construir("cruzamento", x, 1) != null and saldo - Partida.saldo == 400.0 and m.construir("cruzamento", x, 1) == null, "entra em cima do cano, uma vez, por $ 400")
+	ok(q.fontes == ([r] as Array[Peca]) and m.canos[x].ramos == 12, "e o leite continua passando")
+	ok(m.canos[x]._forma[0] == [0, 0, 1, 1], "os dois lados livres ficam com a tampa laranja")
+	saldo = Partida.saldo
+	Partida.metros_gratis = 0
+	t.mirar(ent, 0)
+	ok(t.cabe() and t.novas().size() == s.x - ent.x and t.construir() and t.chegou(), "o cano de whey atravessa em um clique só")
+	ok(saldo - Partida.saldo == (s.x - ent.x) * 200.0, "e o metro do cruzamento não é cobrado de novo")
+	ok(e.fontes == ([q2] as Array[Peca]) and q.fontes == ([r] as Array[Peca]) and q2.fontes.is_empty(), "o whey chega na embaladora e o leite na máquina, sem misturar")
+	ok(m.o_que_liga(m.canos[x]) == "por cima, leva whey da máquina para a embaladora   •   por baixo, leva leite do receptor para a máquina", "a tela diz o que passa em cada um (%s)" % m.o_que_liga(m.canos[x]))
+	ok(m.canos[x].collision_layer == 1 and not m.pode_colocar("esteira", x, 0) and not m.pode_colocar("cercado", x, 0) and not m.pode_colocar("tubo", x, 0), "nada entra em cima dele")
+	# parar no cruzamento e seguir do outro lado
+	await novo_mundo()
+	Partida.saldo = 1000000
+	_reta("tubo", Vector2i(30, 20), Vector2i(30, 30), 0)
+	m.construir("cruzamento", Vector2i(30, 25), 1)
+	var a := Traco.new(m, "tubo")
+	a.mirar(Vector2i(25, 25), 0)
+	a.comecar()
+	a.mirar(Vector2i(30, 25), 0)
+	ok(a.construir() and a.chegou() and m.juntos(Vector2i(29, 25), Vector2i(30, 25)), "mirando no cruzamento, o cano encaixa nele")
+	ok(_reta("tubo", Vector2i(30, 25), Vector2i(35, 25), 0) and m._rede(Vector2i(25, 25), Vector2i.LEFT) == m._rede(Vector2i(35, 25), Vector2i.LEFT) and m._rede_de[Vector2i(25, 25)] == m._rede_de[Vector2i(35, 25)] and m._rede_de[Vector2i(30, 20)] != m._rede_de[Vector2i(25, 25)], "e clicando nele, segue do outro lado, sem ligar no cano de baixo")
+	# em uma junção antiga, separa os dois
+	_reta("tubo", Vector2i(-30, 20), Vector2i(-30, 30), 0)
+	_reta("tubo", Vector2i(-35, 25), Vector2i(-31, 25), 0)
+	_reta("tubo", Vector2i(-25, 25), Vector2i(-29, 25), 0)
+	ok(m._rede_de[Vector2i(-35, 25)] == m._rede_de[Vector2i(-30, 20)] and m._rede_de[Vector2i(-25, 25)] == m._rede_de[Vector2i(-30, 20)], "preparo: quatro canos em uma junção")
+	m.construir("cruzamento", Vector2i(-30, 25), 0)
+	ok(m._rede_de[Vector2i(-35, 25)] == m._rede_de[Vector2i(-25, 25)] and m._rede_de[Vector2i(-35, 25)] != m._rede_de[Vector2i(-30, 20)], "o cruzamento separa os dois")
+	# mudar de lugar
+	var c: Peca = m.canos[Vector2i(-30, 25)]
+	m.retirar(c)
+	ok(m._rede_de[Vector2i(-35, 25)] != m._rede_de[Vector2i(-25, 25)], "tirando a peça, os dois canos abrem")
+	m.fixar(c, Vector2i(-30, 25), 1)
+	ok(c.ramos == 15 and m._rede_de[Vector2i(-35, 25)] == m._rede_de[Vector2i(-25, 25)] and c.giro == 1, "de volta ao lugar, liga de novo")
+	m.retirar(c)
+	m.fixar(c, Vector2i(30, 22), 0)
+	ok(c.ramos == 12 and m._rede_de[Vector2i(30, 20)] == m._rede_de[Vector2i(30, 30)], "em outro cano, entra no lugar do metro que estava ali")
+	# salvar e visitar
+	var foto := {}
+	for k: Vector2i in m.canos:
+		foto[k] = [m.canos[k].tipo, m.canos[k].ramos, m.canos[k]._forma[0]]
+	var de_cima: int = m.canos[Vector2i(30, 25)].giro % 2
+	var igual := func() -> bool: return m.canos.size() == foto.size() and foto.keys().all(func(k: Vector2i) -> bool: return [m.canos[k].tipo, m.canos[k].ramos, m.canos[k]._forma[0]] == foto[k]) and m.canos[Vector2i(30, 25)].giro % 2 == de_cima
+	var planta: Array = m.planta()
+	_reabrir()
+	ok(igual.call(), "salvar e abrir mantém os cruzamentos")
+	for i in 2:
+		m.aplicar_fazenda({"skills": [], "fat": 0.0, "missao": 0, "planta": planta, "vacas": []})
+	var em_ordem := func(l: Array) -> Array:      # a peça trocada vai para o fim da lista
+		var o := range(0, l.size(), 4).map(func(i: int) -> Array: return l.slice(i, i + 4))
+		o.sort()
+		return o
+	ok(igual.call(), "e quem visita vê igual")
+	ok(em_ordem.call(m.planta()) == em_ordem.call(planta), "com a mesma planta")
+
+
 ## Um trecho de esteira ou tubo, como o jogador faz.
 func _reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
 	var t := Traco.new(m, tipo)
@@ -516,6 +629,21 @@ func _mouse() -> void:
 	ok(m.chao.has(Vector2i(24, 20)) and m.chao[Vector2i(22, 20)].giro == 1 and Partida.metros_gratis == 14, "e o próximo clique continua da ponta, que vira para o lado novo")
 	j._botao_direito(true)
 	ok(j.construindo == "" and m.chao.has(Vector2i(24, 20)), "o direito termina, e o que foi construído fica")
+	# cruzamento, mirando no próprio cano
+	var como_estava := [Partida.saldo, Partida.metros_gratis, j.giro]
+	_reta("tubo", Vector2i(17, 20), Vector2i(17, 23), 0)
+	var antes := Partida.saldo
+	j.por_na_mao("cruzamento")
+	j._girar()
+	olhar.call(17.5, 21.5)
+	clique.call()
+	ok(m.canos[Vector2i(17, 21)].tipo == "cruzamento" and m.canos[Vector2i(17, 21)].giro % 2 == 1 and j.construindo == "" and antes - Partida.saldo == 400.0, "cruzamento: um clique em cima do cano coloca, e o [R] escolhe quem passa por cima")
+	for z in range(20, 24):
+		m._tirar_do_mapa(m.canos[Vector2i(17, z)])
+	m.recalcular()
+	Partida.saldo = como_estava[0]
+	Partida.metros_gratis = como_estava[1]
+	j.giro = como_estava[2]
 	j.por_na_mao("esteira")
 	olhar.call(17.5, 23.5)
 	j._botao_esquerdo(true)

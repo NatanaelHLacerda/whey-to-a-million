@@ -7,9 +7,10 @@ enum Luz { ESPERA, TRABALHA, PARADA, SOLTA }
 
 const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e"), Color("8b959a")]
 const SIMBOLO := ["II", "OK", "!", "SEM ENCAIXE"]       # símbolo junto da cor, para daltônicos
-const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "esteira": 0.6, "rapida": 0.6, "tubo": 0.5, "alimentador": 2.1, "vaga": 2.5}
+const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "esteira": 0.6, "rapida": 0.6, "tubo": 0.5, "cruzamento": 0.8, "alimentador": 2.1, "vaga": 2.5}
 const ALTURA_TUBO := 0.35      # o centro do tubo: passa por baixo da esteira e dá para pular por cima
 const RAIO_TUBO := 0.11
+const ALTURA_CIMA := 0.68      # no cruzamento, o cano que passa por cima
 const DIRECOES: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]
 
 var tipo := ""
@@ -36,7 +37,7 @@ var _trava: Node3D      # só esteira que termina num caminhão: a barra vermelh
 var _nivel: MeshInstance3D
 var _cano: Node3D       # só tubo: o desenho, refeito quando a vizinhança muda
 var _forma := []
-var ramos := -1         # só tubo: com quais vizinhos ele se liga, um bit por lado (+x, −x, +z, −z). −1 = ainda não disse
+var ramos := -1         # só tubo e cruzamento: com quais vizinhos ele se liga, um bit por lado (+x, −x, +z, −z). −1 = ainda não disse
 var lote := 0.0          # só máquina: leite que ela já puxou e ainda está virando whey
 var _litros := 0.0       # leite que passou por aqui neste passo
 var _vazao := 0.0        # a média disso, em litros por segundo, para a dica na tela
@@ -109,7 +110,7 @@ func descricao() -> String:
 			return nome() + (": fazendo whey" if lote > 0.0 else ": esperando %d L no receptor" % roundi(Partida.litros_pote()))
 		"embaladora":
 			return nome() + (": embalando 1 pote" if ciclo > 0.0 else ": esperando whey da máquina" if estoque < 0.01 else ": próximo pote %d%%" % int(minf(estoque, 1.0) * 100.0))
-		"tubo":
+		"tubo", "cruzamento":
 			var nao: String = mundo.por_que_nao(celula)
 			return nome() + ": " + (nao if nao != "" else mundo.o_que_liga(self))
 	return nome()
@@ -282,7 +283,7 @@ func _mudar_luz(nova: Luz) -> void:
 
 ## Esteira, tubo e vaga não fazem nada a cada passo.
 func tem_passo() -> bool:
-	return not (tipo in Dados.POR_METRO or tipo == "vaga")
+	return not (tipo in Dados.POR_METRO or tipo in Dados.CANOS or tipo == "vaga")
 
 
 ## A vaga e o tubo enterrado ou sob a esteira só servem para mirar: ninguém bate neles.
@@ -304,8 +305,8 @@ func _montar() -> void:
 			_montar_cercado()
 			_montar_lampada(2.1)
 			return
-		"tubo":
-			return      # quem desenha é desenhar_tubo(), que precisa conhecer os vizinhos
+		"tubo", "cruzamento":
+			return      # quem desenha é desenhar_tubo() ou desenhar_cruzamento(), que precisam conhecer os vizinhos
 		"vaga":
 			Malhas.caixa(self, Vector3(3, 0.02, 8), Vector3(0, 0.01, 0), Color("8d8f8c"))
 			for x in [-1.42, 1.42]:
@@ -438,6 +439,51 @@ func encaixes() -> Array[Dictionary]:
 		var s := -1.0 if lado == "entra" else 1.0
 		l.append({"dentro": Vector2i((p + f * s * (t.y / 2.0 - 0.5)).floor()), "fora": Vector2i((p + f * s * (t.y / 2.0 + 0.5)).floor()), "sai": lado == "sai", "passa": Dados.ENCAIXES[tipo][lado]})
 	return l
+
+
+## Dois canos que não se misturam. O que segue a frente da peça passa por cima do outro.
+## vizinhos: como em desenhar_tubo. uteis: se cada cano, o do eixo x e o do eixo z, liga alguma coisa.
+func desenhar_cruzamento(vizinhos: Array[int], uteis: Array[bool]) -> void:
+	var forma := [vizinhos, false, false, giro, uteis]
+	if forma == _forma:
+		return
+	if _forma.is_empty():
+		Malhas.colisao(self, Vector3(1, ALTURA_TUBO + RAIO_TUBO, 0.3), Vector3(0, (ALTURA_TUBO + RAIO_TUBO) / 2.0, 0))
+		Malhas.colisao(self, Vector3(0.3, ALTURA_TUBO + RAIO_TUBO, 1), Vector3(0, (ALTURA_TUBO + RAIO_TUBO) / 2.0, 0))
+		Malhas.colisao(self, Vector3(0.7, ALTURA_CIMA + RAIO_TUBO, 0.3) if giro % 2 == 1 else Vector3(0.3, ALTURA_CIMA + RAIO_TUBO, 0.7), Vector3(0, (ALTURA_CIMA + RAIO_TUBO) / 2.0, 0))
+	_forma = forma
+	if _cano:
+		_cano.free()
+	_cano = Node3D.new()
+	add_child(_cano)
+	_cano.rotation.y = -rotation.y
+	var navy := Color("142b38")
+	var baixo := Vector3(0, ALTURA_TUBO, 0)
+	var sobe := Vector3(0, ALTURA_CIMA - ALTURA_TUBO, 0)
+	for i in 4:
+		var d := DIRECOES[i]
+		var deitado := Vector3(0, 0, 90) if i < 2 else Vector3(90, 0, 0)
+		var cor := Color("4aa3cf") if uteis[i / 2] else Color("9aa5aa")
+		var por_cima := (i < 2) == (giro % 2 == 1)
+		var de := 0.27 if por_cima else 0.0
+		Malhas.cilindro(_cano, RAIO_TUBO, 0.5 - de, d * (0.5 + de) / 2.0 + baixo, cor, deitado)
+		if por_cima:
+			Malhas.esfera(_cano, RAIO_TUBO, d * de + baixo, cor)
+			Malhas.cilindro(_cano, RAIO_TUBO, sobe.y, d * de + baixo + sobe / 2.0, cor)
+			Malhas.esfera(_cano, RAIO_TUBO, d * de + baixo + sobe, cor)
+			Malhas.cilindro(_cano, RAIO_TUBO, de, d * de / 2.0 + baixo + sobe, cor, deitado)
+			Malhas.cilindro(_cano, RAIO_TUBO + 0.025, 0.07, d * de + baixo + sobe / 2.0, navy)
+		match vizinhos[i]:
+			0:
+				Malhas.cilindro(_cano, 0.16, 0.08, d * 0.46 + baixo, Color("f08a24"), deitado)
+			2:
+				Malhas.cilindro(_cano, 0.2, 0.07, d * 0.47 + baixo, navy, deitado)
+			3:
+				Malhas.esfera(_cano, RAIO_TUBO, d * 0.5 + baixo, cor)
+				Malhas.cilindro(_cano, RAIO_TUBO, ALTURA_TUBO, d * 0.5 + baixo / 2.0, cor)
+	Malhas.caixa(_cano, Vector3(0.4, 0.04, 0.4), Vector3(0, 0.02, 0), navy)
+	Malhas.caixa(_cano, Vector3(0.1, ALTURA_TUBO, 0.1), baixo / 2.0, navy)
+	Malhas.cilindro(_cano, RAIO_TUBO + 0.025, 0.1, baixo, navy, Vector3(90, 0, 0) if giro % 2 == 1 else Vector3(0, 0, 90))
 
 
 ## vizinhos: 4 lados (+x, −x, +z, −z), 0 = nada, 1 = tubo, 2 = peça ligada, 3 = tubo enterrado. Ponta laranja = solta.

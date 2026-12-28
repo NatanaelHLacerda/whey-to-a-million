@@ -546,6 +546,8 @@ func dica() -> String:
 			return "%s%s por %s   •   botão esquerdo coloca%s   •   direito cancela" % ["2 × " if mundo.faltam_vacas(construindo, lugar) == 2 else "", Dados.RACAS[construindo].nome + (" nesta plataforma" if lugar else " com plataforma"), Dados.dinheiro(_preco_vaca()), "" if lugar else "   •   [R] gira: a seta é a SAÍDA"]
 		if construindo == "vaga":
 			return "Caminhão extra por %s   •   encoste na rua   •   botão esquerdo coloca   •   direito cancela" % Dados.dinheiro(Partida.preco(construindo))
+		if construindo == "cruzamento":
+			return "Cruzamento por %s   •   ponha em cima de um cano   •   [R] gira: a seta é o cano de cima   •   direito cancela" % Dados.dinheiro(Partida.preco(construindo))
 		return "%s por %s   •   botão esquerdo coloca   •   [R] gira%s   •   direito cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo)), ": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else ""]
 	if segurando:
 		if segurando is Vaca:

@@ -68,7 +68,10 @@ func mirar(cel: Vector2i, giro: int) -> void:
 	_aparar()
 	if tipo == "tubo":
 		_emendar()
-		motivo = mundo.sem_sentido(novas(), inicio, juntas, no_bocal)
+		motivo = mundo.sem_sentido(novas(), _de_onde(), juntas, no_bocal)
+		for i in range(1, cels.size() - 1):
+			if motivo == "" and mundo.canos.has(cels[i]) and not _cabe_em(i, cels.size()):
+				motivo = "Tem um cano no caminho: para passar, ponha nele um cruzamento (loja, TRANSPORTE)"
 
 
 ## Ao trocar um metro só, a rápida segue o sentido da esteira que estava ali.
@@ -89,7 +92,7 @@ func virar() -> void:
 ## Mirou em cima da máquina, da esteira ou do cano onde quer chegar: o trecho para logo antes, se ali ele encaixa.
 func _aparar() -> void:
 	var n := cels.size()
-	while n > 1 and not mundo.pode_colocar(tipo, cels[n - 1], giros[n - 1], true):
+	while n > 1 and not _cabe_em(n - 1, n):
 		n -= 1
 	if n == cels.size():
 		return
@@ -123,7 +126,7 @@ func _emendar() -> void:
 			lados.append([cels[-1], frente(giros[-1])])
 	for l in lados:
 		var par: Array = [l[0], l[0] + l[1]]
-		if mundo.ponta_solta(par[1], -l[1]) and not par in juntas and not par[1] in feito and mundo.sem_sentido(novas(), inicio, juntas + [par]) == "":
+		if mundo.ponta_solta(par[1], -l[1]) and not par in juntas and not par[1] in feito and mundo.sem_sentido(novas(), _de_onde(), juntas + [par]) == "":
 			juntas.append(par)
 
 
@@ -135,15 +138,35 @@ func _e_ponta(c: Vector2i) -> bool:
 	return p != null and p.tipo == tipo and not mundo.chao.has(c + frente(p.giro))
 
 
+## As células que o trecho vai ocupar. O começo que já existe e os cruzamentos do caminho não contam.
 func novas() -> Array[Vector2i]:
-	return cels.slice(int(ponta))
+	return cels.slice(int(ponta)).filter(func(c: Vector2i) -> bool: return tipo != "tubo" or not _cruza(c))
+
+
+func _cruza(c: Vector2i) -> bool:
+	return mundo.canos.has(c) and mundo.canos[c].tipo == "cruzamento"
+
+
+## A peça número i de um trecho de n cabe no lugar dela? O cano atravessa um cruzamento reto, e não termina nele.
+func _cabe_em(i: int, n: int) -> bool:
+	if tipo == "tubo" and _cruza(cels[i]):
+		return i > 0 and i < n - 1 and giros[i - 1] == giros[i]
+	return mundo.pode_colocar(tipo, cels[i], giros[i], true)
+
+
+## O nó da rede de onde o trecho sai: em um cruzamento, depende do lado.
+func _de_onde() -> Vector2i:
+	if not ponta or tipo != "tubo":
+		return inicio
+	var para: Vector2i = cels[1] if cels.size() > 1 else juntas[0][1] if juntas else inicio
+	return mundo.no(inicio, mundo.LADOS.find(para - inicio)) if para != inicio else inicio
 
 
 func cabe() -> bool:
 	if inicio == null and _e_ponta(cels[0]):
 		return true
 	for i in range(int(ponta), cels.size()):
-		if not mundo.pode_colocar(tipo, cels[i], giros[i], true):
+		if not _cabe_em(i, cels.size()):
 			return false
 	return motivo == ""
 
@@ -170,7 +193,7 @@ func construir() -> bool:
 	if not Partida.comprar(tipo, n.size()):
 		return false
 	if tipo == "tubo":
-		mundo.por_canos(cels, n, giros.slice(int(ponta)), juntas)
+		mundo.por_canos(cels, giros, n, juntas)
 	else:
 		if ponta:
 			mundo.chao[inicio].posicionar(inicio, giros[0])      # a ponta vira para o lado do trecho novo

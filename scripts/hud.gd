@@ -556,7 +556,7 @@ func _montar_loja() -> void:
 	for a: String in Dados.ABAS:
 		for id: String in Dados.ABAS[a]:
 			_cartao(id)
-	Estilo.texto(j[1], "A vaca já vem na plataforma de ordenha, e o preço é a soma das duas. Cada compra do mesmo item encarece 5% a próxima. Esteira e tubo têm preço fixo por metro.", 14, Estilo.TINTA_2)
+	Estilo.texto(j[1], "A vaca já vem na plataforma de ordenha, e o preço é a soma das duas. Cada compra do mesmo item encarece 5% a próxima. Esteira, tubo e cruzamento têm preço fixo.", 14, Estilo.TINTA_2)
 	_trocar_aba(_aba)
 	_loja.visible = false
 

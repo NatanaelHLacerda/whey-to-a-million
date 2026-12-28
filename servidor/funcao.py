@@ -53,7 +53,7 @@ RAMOS = [["pasto", "negociador", "obra", "rebanho"], ["reguladas", "lote", "tran
 SKILLS = [s for r in RAMOS for s in r]
 GARGALOS = ["vacas", "encaixe", "ração", "chão cheio", "leite", "coleta", "máquinas", "embaladoras", "caminhões"]
 # Igual a PLANTA em dados.gd. A encaixotadora saiu do jogo, mas o lugar dela na lista fica.
-PECAS = ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga"]
+PECAS = ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga", "cruzamento"]
 
 VOLTA_MS = 30_000            # voltar mais que isto é arquivo antigo copiado de volta
 SEM_INTERNET_MS = 600_000    # soma dos trechos sem sinal que ainda vale
@@ -203,9 +203,9 @@ def skills_certas(lista):
 
 
 def planta_certa(p):
-    """Lista corrida: tipo, x, z, giro, tipo, x, z, giro..."""
+    """Lista corrida: tipo, x, z, giro, tipo, x, z, giro... No cruzamento, o giro vai até 7: as ligações e o lado de cima."""
     return isinstance(p, list) and 0 < len(p) <= 80_000 and len(p) % 4 == 0 and all(type(n) is int for n in p) \
-        and all(0 <= p[i] < len(PECAS) and -50 <= p[i + 1] < 50 and -50 <= p[i + 2] < 50 and 0 <= p[i + 3] < 4 for i in range(0, len(p), 4))
+        and all(0 <= p[i] < len(PECAS) and -50 <= p[i + 1] < 50 and -50 <= p[i + 2] < 50 and 0 <= p[i + 3] < (8 if PECAS[p[i]] == "cruzamento" else 4) for i in range(0, len(p), 4))
 
 
 # ------------------------------------------------------------------ andamento da partida

@@ -115,6 +115,7 @@ const PECAS := {
 	"esteira": {"nome": "Esteira", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, 1 m/s"},
 	"rapida": {"nome": "Esteira rápida", "tam": Vector2i(1, 1), "preco": 300.0, "ppm": 240.0, "nota": "por metro, 2 m/s"},
 	"tubo": {"nome": "Tubo", "tam": Vector2i(1, 1), "preco": 200.0, "ppm": 120.0, "nota": "por metro, leva leite e whey"},
+	"cruzamento": {"nome": "Cruzamento", "tam": Vector2i(1, 1), "preco": 400.0, "ppm": 0.0, "nota": "dois canos, sem misturar"},
 	"vaga": {"nome": "Caminhão extra", "tam": Vector2i(3, 8), "preco": 15000.0, "ppm": 0.0, "nota": "100 potes por viagem"},
 }
 
@@ -153,7 +154,7 @@ const ABAS := {
 	"VACAS": ["gir", "girolando", "jersey", "pardo", "holandesa"],
 	"ORDENHA": ["cercado", "posto", "alimentador"],
 	"FÁBRICA": ["receptor", "maquina", "embaladora"],
-	"TRANSPORTE": ["esteira", "rapida", "tubo", "vaga"],
+	"TRANSPORTE": ["esteira", "rapida", "tubo", "cruzamento", "vaga"],
 }
 const PARA_QUE := {
 	"cercado": "Para uma vaca que ficou sem lugar",
@@ -165,14 +166,17 @@ const PARA_QUE := {
 	"esteira": "Leva os potes até o caminhão",
 	"rapida": "Leva o dobro de potes",
 	"tubo": "Liga uma SAÍDA a uma ENTRADA",
+	"cruzamento": "Um cano passa por cima do outro",
 	"vaga": "Mais um caminhão levando potes",
 }
 const POR_METRO := ["esteira", "rapida", "tubo"]
+const CANOS := ["tubo", "cruzamento"]      # ficam no mapa dos canos, e não no do chão
+const PRECO_FIXO := ["esteira", "rapida", "tubo", "cruzamento"]      # os outros encarecem 5% a cada compra
 const ESTEIRAS := {"esteira": 1.0, "rapida": 2.0}      # metros por segundo
 const COM_METROS_GRATIS := ["esteira", "tubo"]
 const QUEBRAM := ["posto", "maquina", "embaladora"]
 ## A ordem que o ranking usa para guardar as plantas. Não mude: a encaixotadora saiu do jogo, mas o lugar dela fica.
-const PLANTA := ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga"]
+const PLANTA := ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga", "cruzamento"]
 
 
 static func dinheiro(v: float) -> String:

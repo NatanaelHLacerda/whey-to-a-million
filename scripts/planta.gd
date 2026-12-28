@@ -4,7 +4,7 @@ extends Control
 
 const CORES := {
 	"cercado": Color("b98a5a"), "alimentador": Color("9fae4a"), "posto": Color("f2f2ee"), "receptor": Color("8fd0e8"), "maquina": Color("35c4c0"),
-	"embaladora": Color("f1dfb4"), "esteira": Color("4d626d"), "rapida": Color("d8743a"), "tubo": Color("4aa3cf"), "vaga": Color("f1c84b"),
+	"embaladora": Color("f1dfb4"), "esteira": Color("4d626d"), "rapida": Color("d8743a"), "tubo": Color("4aa3cf"), "cruzamento": Color("2f7fa8"), "vaga": Color("f1c84b"),
 }
 
 var _pecas: Array[Dictionary] = []
@@ -22,7 +22,7 @@ func mostrar(lista: Array) -> void:
 		var p := {"tipo": tipos[t], "giro": int(lista[i + 3]), "onde": Rect2(Vector2(lista[i + 1], lista[i + 2]), Peca.tamanho(tipos[t], int(lista[i + 3])))}
 		area = p.onde if _pecas.is_empty() else area.merge(p.onde)
 		_pecas.append(p)
-	_pecas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.tipo != "tubo" and b.tipo == "tubo")      # o tubo passa por cima
+	_pecas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return not a.tipo in Dados.CANOS and b.tipo in Dados.CANOS)      # o tubo passa por cima
 	_area = area.grow(2.0)
 	queue_redraw()
 
@@ -54,8 +54,8 @@ func _draw() -> void:
 	for p in _pecas:
 		var r := Rect2(p.onde.position * e + desl, p.onde.size * e)
 		var cor: Color = CORES[p.tipo]
-		if p.tipo == "tubo":
-			draw_circle(r.get_center(), e * 0.22, cor)
+		if p.tipo in Dados.CANOS:
+			draw_circle(r.get_center(), e * (0.22 if p.tipo == "tubo" else 0.36), cor)
 			continue
 		draw_rect(r if p.tipo in Dados.ESTEIRAS else r.grow(-minf(1.0, e * 0.06)), cor)
 		if p.tipo == "cercado":

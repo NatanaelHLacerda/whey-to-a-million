@@ -113,7 +113,7 @@ func aplicar_fazenda(d: Dictionary) -> void:
 	var tem := {}
 	for p in pecas:
 		p.vacas.clear()
-		tem[[p.tipo, p.celula, posmod(p.giro, 4)]] = p
+		tem[[p.tipo, p.celula, p.get_meta("planta", -1 if p.tipo == "cruzamento" else posmod(p.giro, 4))]] = p
 	var na_ordem: Array[Peca] = []
 	var novas := []
 	for i in range(0, d.planta.size(), 4):
@@ -129,12 +129,14 @@ func aplicar_fazenda(d: Dictionary) -> void:
 			p.caminhao.queue_free()
 		p.queue_free()
 	for n: Array in novas:
-		var p := por_peca(n[1][0], n[1][1], n[1][2])
+		var p := por_peca(n[1][0], n[1][1], n[1][2] if n[1][0] != "cruzamento" else n[1][2] >> 2)
+		p.set_meta("planta", n[1][2])
 		na_ordem[n[0]] = p
 		if p.tipo == "receptor":      # para a visita não achar a fábrica parada
 			p.estoque = Partida.litros_pote() * 4.0
 	for p: Peca in canos.values():
-		p.ramos = p.giro & 1 | (p.giro >> 1 & 1) << 2
+		var v: int = p.get_meta("planta", posmod(p.giro, 4))
+		p.ramos = v & 1 | (v >> 1 & 1) << 2
 	casar_ramos()
 	for i in range(0, d.vacas.size(), 2):
 		var c := na_ordem[d.vacas[i]]
@@ -238,8 +240,8 @@ func _notification(o: int) -> void:
 ## A fábrica em uma lista corrida: tipo, x, z e giro de cada peça.
 func planta() -> Array:
 	var l := []
-	for p in pecas:      # no cano, o lugar do giro diz se ele liga com o da direita (1) e com o de baixo (2)
-		l.append_array([Dados.PLANTA.find(p.tipo), p.celula.x, p.celula.y, (p.ramos & 1 | (p.ramos >> 2 & 1) << 1) if p.tipo == "tubo" else posmod(p.giro, 4)])
+	for p in pecas:      # no cano, o lugar do giro diz se ele liga com o da direita (1) e com o de baixo (2). No cruzamento, também qual passa por cima (4)
+		l.append_array([Dados.PLANTA.find(p.tipo), p.celula.x, p.celula.y, (p.ramos & 1 | (p.ramos >> 2 & 1) << 1 | (posmod(p.giro, 2) << 2 if p.tipo == "cruzamento" else 0)) if p.tipo in Dados.CANOS else posmod(p.giro, 4)])
 	return l
 
 
@@ -539,6 +541,11 @@ func pode_colocar(tipo: String, cel: Vector2i, giro: int, trocar := false) -> bo
 			if tipo == "tubo":
 				if canos.has(c) or (p and p.tipo != "cercado" and not p.tipo in Dados.ESTEIRAS):
 					return false
+			elif tipo == "cruzamento":      # no chão livre, ou no lugar de um cano que não faça curva ali
+				if p or (canos.has(c) and (canos[c].tipo == "cruzamento" or _faz_curva(c))):
+					return false
+			elif canos.has(c) and canos[c].tipo == "cruzamento":
+				return false
 			elif trocar and tipo == "rapida" and p and p.tipo == "esteira":
 				continue
 			elif p or (canos.has(c) and tipo != "cercado" and not tipo in Dados.ESTEIRAS):
@@ -559,14 +566,34 @@ func colocar(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	return p
 
 
+## O cruzamento entra no lugar do cano que estava ali e herda as ligações dele.
+func _tomar_lugar(cel: Vector2i) -> int:
+	var velho: Peca = canos.get(cel)
+	if not velho:
+		return 0
+	_tirar_do_mapa(velho)
+	velho.queue_free()
+	return maxi(0, velho.ramos)
+
+
+func _herdar(cel: Vector2i, r: int) -> void:
+	canos[cel].ramos = 0
+	for i in 4:
+		if r >> i & 1 and canos.has(cel + LADOS[i]):
+			juntar(cel, cel + LADOS[i])
+
+
 ## Põe a peça no mapa sem refazer as ligações: quem chama deve usar recalcular() no fim.
 func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
+	var herda := _tomar_lugar(cel) if tipo == "cruzamento" else 0
 	var p := Peca.criar(tipo)
 	p.mundo = self
 	add_child(p)
 	pecas.append(p)
 	p.posicionar(cel, giro)
 	_marcar(p, true)
+	if tipo == "cruzamento":
+		_herdar(cel, herda)
 	if p.tem_passo():
 		_com_passo.append(p)
 	if tipo == "vaga":
@@ -580,6 +607,7 @@ func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
 
 func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 	var mudou := p.celula != cel
+	var herda := _tomar_lugar(cel) if p.tipo == "cruzamento" and mudou else p.ramos
 	p.posicionar(cel, giro)
 	for v in p.vacas:
 		v.segurado = false
@@ -598,7 +626,12 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 	if p.tem_passo() and not p in _com_passo:
 		_com_passo.append(p)
 	_marcar(p, true)
-	if p.tipo == "tubo":      # no mesmo lugar, liga como antes. Em outro, só com as pontas soltas viradas para ele
+	if p.tipo == "cruzamento":
+		p._forma = []
+		for c in p.find_children("*", "CollisionShape3D", false, false):
+			c.free()
+		_herdar(cel, herda)
+	elif p.tipo == "tubo":      # no mesmo lugar, liga como antes. Em outro, só com as pontas soltas viradas para ele
 		var r := 0 if mudou else p.ramos
 		p.ramos = 0
 		var juntas := []
@@ -622,7 +655,7 @@ func retirar(p: Peca) -> void:
 
 
 func _tirar_do_mapa(p: Peca) -> void:
-	if p.tipo == "tubo" and p.ramos > 0:      # os vizinhos soltam; ele lembra, para poder voltar ao mesmo lugar
+	if p.tipo in Dados.CANOS and p.ramos > 0:      # os vizinhos soltam; ele lembra, para poder voltar ao mesmo lugar
 		var r := p.ramos
 		for i in 4:
 			if r >> i & 1 and canos.has(p.celula + LADOS[i]):
@@ -640,7 +673,7 @@ func _tirar_do_mapa(p: Peca) -> void:
 
 
 func _marcar(p: Peca, por: bool) -> void:
-	var mapa := canos if p.tipo == "tubo" else chao
+	var mapa := canos if p.tipo in Dados.CANOS else chao
 	var r := p.area()
 	for x in range(r.position.x, r.end.x):
 		for z in range(r.position.y, r.end.y):
@@ -652,7 +685,7 @@ func _marcar(p: Peca, por: bool) -> void:
 
 func construir(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	if not pode_colocar(tipo, cel, giro):
-		Partida.aviso.emit("Não cabe aqui")
+		Partida.aviso.emit("Aqui o cano faz uma curva: ponha o cruzamento em um trecho reto" if tipo == "cruzamento" and canos.has(cel) and _faz_curva(cel) else "Não cabe aqui")
 		return null
 	if not Partida.comprar(tipo):
 		return null
@@ -671,9 +704,10 @@ func por_esteiras(tipo: String, cels: Array[Vector2i], giros: Array[int]) -> voi
 
 
 ## Um trecho de cano, já conferido e pago. Ele se liga por dentro, e com os outros só nas juntas.
-func por_canos(caminho: Array[Vector2i], cels: Array[Vector2i], giros: Array[int], juntas: Array[Array]) -> void:
-	for i in cels.size():
-		por_peca("tubo", cels[i], giros[i]).ramos = 0
+func por_canos(caminho: Array[Vector2i], giros: Array[int], cels: Array[Vector2i], juntas: Array[Array]) -> void:
+	for i in caminho.size():
+		if caminho[i] in cels:      # o giro diz para que lado ficam as tampas de um metro sozinho
+			por_peca("tubo", caminho[i], giros[i]).ramos = 0
 	for i in caminho.size() - 1:
 		juntar(caminho[i], caminho[i + 1])
 	for j in juntas:
@@ -715,7 +749,7 @@ func recalcular() -> void:
 	for p: Peca in recebe:
 		for e in p.encaixes():
 			if canos.has(e.fora):
-				var r: Dictionary = _redes[_rede_de[e.fora]]
+				var r := _rede(e.fora, e.dentro - e.fora)
 				(r.sai if e.sai else r.entra).get_or_add(e.passa, {})[p] = true
 			elif e.sai:
 				var f := _encaixe(e.fora, e.dentro)
@@ -794,31 +828,57 @@ func _achar_redes() -> void:
 				juntar(p.celula, p.celula + d)
 	_redes.clear()
 	_rede_de.clear()
-	for inicio: Vector2i in canos:
-		if _rede_de.has(inicio):
-			continue
-		var fila: Array[Vector2i] = [inicio]
-		while not fila.is_empty():
-			var c: Vector2i = fila.pop_back()
-			if _rede_de.has(c):
+	for c: Vector2i in canos:
+		for lado in [0, 2]:      # no tubo, os dois dão no mesmo nó
+			if _rede_de.has(no(c, lado)):
 				continue
-			_rede_de[c] = _redes.size()
-			for i in 4:
-				if canos[c].ramos >> i & 1:
-					fila.append(c + LADOS[i])
-		_redes.append({"sai": {}, "entra": {}, "util": false, "toca": {"sai": {}, "entra": {}}})
+			var fila: Array[Array] = [[c, lado]]
+			while not fila.is_empty():
+				var onde: Array = fila.pop_back()
+				var n := no(onde[0], onde[1])
+				if _rede_de.has(n):
+					continue
+				_rede_de[n] = _redes.size()
+				for i in 4:
+					if canos[onde[0]].ramos >> i & 1 and no(onde[0], i) == n:
+						fila.append([onde[0] + LADOS[i], i ^ 1])
+			_redes.append({"sai": {}, "entra": {}, "util": false, "toca": {"sai": {}, "entra": {}}})
 	for p in pecas:
 		if p.tipo in Dados.ENCAIXES:
 			for e in p.encaixes():
 				if canos.has(e.fora):
-					_redes[_rede_de[e.fora]].toca["sai" if e.sai else "entra"][e.passa] = true
+					_rede(e.fora, e.dentro - e.fora).toca["sai" if e.sai else "entra"][e.passa] = true
+
+
+## Um tubo é um nó só. O cruzamento são dois: o cano do eixo z fica na célula, e o do eixo x em um andar à parte.
+const ANDAR := Vector2i(1000, 0)
+
+func no(c: Vector2i, lado: int) -> Vector2i:
+	return c + ANDAR if lado < 2 and canos.has(c) and canos[c].tipo == "cruzamento" else c
+
+
+## A rede do cano desta célula, vista pelo lado d.
+func _rede(c: Vector2i, d: Vector2i) -> Dictionary:
+	return _redes[_rede_de[no(c, LADOS.find(d))]]
+
+
+## Os lados em que este cano está ligado, a outro cano ou a uma máquina.
+func _ligados(c: Vector2i) -> Array:
+	return LADOS.filter(func(d: Vector2i) -> bool: return (canos.has(c + d) and juntos(c, c + d)) or not _encaixe(c + d, c).is_empty())
+
+
+func _faz_curva(c: Vector2i) -> bool:
+	var l := _ligados(c)
+	return l.size() == 2 and l[0] != -l[1]
 
 
 ## Os lados em que este cano termina aberto, com a tampa laranja: o oposto da única ligação, ou os dois se não há nenhuma.
 func _abertos(c: Vector2i) -> Array[Vector2i]:
-	var ligados := LADOS.filter(func(d: Vector2i) -> bool: return (canos.has(c + d) and juntos(c, c + d)) or not _encaixe(c + d, c).is_empty())
+	var ligados := _ligados(c)
 	var l: Array[Vector2i] = []
-	if ligados.is_empty():
+	if canos[c].tipo == "cruzamento":      # cada um dos dois canos tem as suas pontas. Um cano vazio espera alguém encostar nele
+		l.assign(ligados.map(func(d: Vector2i) -> Vector2i: return -d).filter(func(d: Vector2i) -> bool: return not d in ligados))
+	elif ligados.is_empty():
 		l.assign([Vector2i.DOWN, Vector2i.UP] if canos[c].giro % 2 == 0 else [Vector2i.RIGHT, Vector2i.LEFT])
 	elif ligados.size() == 1:
 		l.append(-ligados[0])
@@ -834,10 +894,15 @@ func _ligar_uma_ponta() -> bool:
 			continue
 		for d in LADOS:
 			var v := c + d
-			if canos.has(v) and not juntos(c, v) and (d in abertos or (_abertos(v) and _completa(c, v))) and sem_sentido([], c, [[c, v]]) == "":
+			if canos.has(v) and not juntos(c, v) and (d in abertos or (canos[c].tipo == "tubo" and canos[v].tipo == "tubo" and _abertos(v) and _completa(c, v))) and _pode_juntar(c, v) == "":
 				juntar(c, v)
 				return true
 	return false
+
+
+## Por que estes dois canos vizinhos não podem se ligar, ou nada.
+func _pode_juntar(a: Vector2i, b: Vector2i) -> String:
+	return sem_sentido([], no(a, LADOS.find(b - a)), [[a, b]])
 
 
 func _completa(a: Vector2i, b: Vector2i) -> bool:
@@ -847,11 +912,12 @@ func _completa(a: Vector2i, b: Vector2i) -> bool:
 		return (x.sai.has(t) and y.entra.has(t) and not y.sai.has(t)) or (y.sai.has(t) and x.entra.has(t) and not x.sai.has(t)))
 
 
-## A ponta aberta encosta em um cano e não ligou: por quê.
+## Este cano encosta em outro e não ligou, seja a ponta aberta dele ou a do vizinho: por quê.
 func por_que_nao(c: Vector2i) -> String:
-	for d in _abertos(c):
-		if canos.has(c + d) and not juntos(c, c + d):
-			var m := sem_sentido([], c, [[c, c + d]])
+	var abertos := _abertos(c)
+	for d in LADOS:
+		if canos.has(c + d) and not juntos(c, c + d) and (d in abertos or -d in _abertos(c + d)):
+			var m := _pode_juntar(c, c + d)
 			if m != "":
 				return m
 	return ""
@@ -875,7 +941,9 @@ func juntos(a: Vector2i, b: Vector2i) -> bool:
 
 ## O cano desta célula termina aqui, virado para o lado d?
 func ponta_solta(c: Vector2i, d: Vector2i) -> bool:
-	return canos.has(c) and canos[c].ramos in [0, 1 << LADOS.find(-d)] and not _encaixe(c + d, c)
+	if not canos.has(c) or _encaixe(c + d, c):
+		return false
+	return canos[c].ramos >> LADOS.find(d) & 1 == 0 if canos[c].tipo == "cruzamento" else canos[c].ramos in [0, 1 << LADOS.find(-d)]
 
 
 ## Depois de abrir uma partida ou uma fazenda: a ligação vale para os dois lados, e só com cano que existe.
@@ -965,7 +1033,7 @@ const LEITES := {"ordenha": "leite da ordenha", "leite cru": "leite do posto", "
 
 
 ## Por que este trecho de cano não pode ser feito, ou nada. juntas: onde ele se liga a canos que já existem.
-## no_bocal: o jogador mirou na máquina, então o último metro tem de servir no bocal dela.
+## inicio: o nó de onde o trecho sai. no_bocal: o jogador mirou na máquina, então o último metro tem de servir no bocal dela.
 func sem_sentido(cels: Array[Vector2i], inicio: Vector2i, juntas: Array, no_bocal := false) -> String:
 	var meu := {"sai": {}, "entra": {}}
 	var ja := 0
@@ -985,7 +1053,7 @@ func sem_sentido(cels: Array[Vector2i], inicio: Vector2i, juntas: Array, no_boca
 			if e:
 				meu["sai" if e.sai else "entra"][e.passa] = true
 	for j in juntas:
-		var r: Dictionary = _redes[_rede_de[j[1]]].toca
+		var r: Dictionary = _rede(j[1], j[0] - j[1]).toca
 		var a := _leva(meu)
 		var b := _leva(r)
 		if a and b and not a.any(func(t: String) -> bool: return t in b):
@@ -1004,12 +1072,15 @@ const LADOS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Ve
 
 func _desenhar_tubo(p: Peca) -> void:
 	var viz: Array[int] = []
-	var r: Dictionary = _redes[_rede_de[p.celula]]
 	for i in 4:
+		var r := _rede(p.celula, LADOS[i])
 		var c := p.celula + LADOS[i]
 		var e := _encaixe(c, p.celula)
 		viz.append((3 if _enterra(c) else 1) if p.ramos >> i & 1 else 2 if e and r["sai" if e.sai else "entra"].has(e.passa) else 0)
-	p.desenhar_tubo(viz, _enterra(p.celula), chao.has(p.celula), r.util)
+	if p.tipo == "cruzamento":
+		p.desenhar_cruzamento(viz, [_rede(p.celula, LADOS[0]).util, _rede(p.celula, LADOS[2]).util] as Array[bool])
+	else:
+		p.desenhar_tubo(viz, _enterra(p.celula), chao.has(p.celula), _rede(p.celula, LADOS[0]).util)
 
 
 ## Onde passam caminhão e vacas, o tubo vai por baixo da terra.
@@ -1023,7 +1094,13 @@ const QUEM_ENTRA := {"ordenha": "o posto", "leite cru": "o receptor", "leite": "
 
 ## O que o encanamento deste tubo está ligando, para a dica na tela.
 func o_que_liga(tubo: Peca) -> String:
-	var r: Dictionary = _redes[_rede_de[tubo.celula]]
+	if tubo.tipo == "tubo":
+		return _liga(_rede(tubo.celula, LADOS[0]))
+	var cima := 0 if tubo.giro % 2 == 1 else 2
+	return "por cima, %s   •   por baixo, %s" % [_liga(_rede(tubo.celula, LADOS[cima])), _liga(_rede(tubo.celula, LADOS[2 - cima]))]
+
+
+func _liga(r: Dictionary) -> String:
 	var l: Array[String] = []
 	var solto: Array[String] = []
 	for passa: String in QUEM_SAI:

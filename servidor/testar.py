@@ -174,6 +174,8 @@ def falsos():
     ok(all(pedir("/sinal", {**b, **r})[0] == 400 for r in ruins), "campos inválidos são recusados")
     ruins = [{"skills": ["obra"]}, {"skills": SK + ["firme"]}, {"skills": ["pasto", "pasto"]}, {"skills": "pasto"}, {"skills": [{}]}, {"planta": []}, {"planta": [99, 0, 0, 0]}, {"planta": [0, 50, 0, 0]}, {"planta": [0, 0, 0]}, {"planta": [True, 0, 0, 0]}]
     ok(all(pedir("/fim", {**b, "fat": 1_000_090, **r})[0] == 400 for r in ruins), "skills fora de ordem e planta impossível são recusadas")
+    cruz, tubo = f.PECAS.index("cruzamento"), f.PECAS.index("tubo")
+    ok(f.planta_certa([cruz, 0, 0, 7]) and not f.planta_certa([cruz, 0, 0, 8]) and not f.planta_certa([tubo, 0, 0, 4]), "o cruzamento é aceito, e só ele guarda até 7 no lugar do giro")
     ok(f.handler({"requestContext": {"http": {"method": "POST"}}, "rawPath": "/sinal", "body": "[1"})["statusCode"] == 400 and pedir("/outro", {})[0] == 404, "pedido estragado não derruba o servidor")
 
 

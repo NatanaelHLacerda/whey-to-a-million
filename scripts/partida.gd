@@ -96,7 +96,7 @@ func hora() -> float:
 func preco(tipo: String, depois := 0) -> float:
 	var base: float = Dados.RACAS[tipo].preco if Dados.RACAS.has(tipo) else Dados.PECAS[tipo].preco
 	base *= _desconto(tipo)
-	if tipo in Dados.POR_METRO:
+	if tipo in Dados.PRECO_FIXO:
 		return base
 	return roundf(base * pow(Dados.AUMENTO, compradas.get(tipo, 0) + depois))
 
@@ -258,7 +258,7 @@ func _desconto(tipo: String) -> float:
 		return Dados.SK_VACAS if tem("negociador") else 1.0
 	if tipo == "cercado":
 		return Dados.SK_CERCADO if tem("obra") else 1.0
-	if tipo in Dados.POR_METRO or tipo == "vaga":
+	if tipo in Dados.PRECO_FIXO or tipo == "vaga":
 		return Dados.SK_TRANSPORTE if tem("transporte") else 1.0
 	return Dados.SK_EQUIPAMENTOS if tipo in Dados.EQUIPAMENTOS and tem("lote") else 1.0
 
