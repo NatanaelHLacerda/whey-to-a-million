@@ -33,6 +33,7 @@ var _salto := true         # o jogo acabou de abrir
 var _ocupado := false
 var _enviando := false
 var _caiu := false
+var _metrica_em := 0.0     # quando chegou o último sinal com métricas
 var _quadros := 0
 var _quadros_s := 0.0
 
@@ -114,12 +115,24 @@ func abriu(m: Node3D, salva: bool) -> void:
 	_pausado = 0.0
 	_espera = 0.0
 	_caiu = false
+	_metrica_em = 0.0
 	resultado = ""
 
 
-## Com nome, vale para o ranking. Sem nome, só envia algo quem aceitou as métricas.
+## Com nome, vale para o ranking. Sem nome, ou em partida de outra versão, só envia algo quem aceitou as métricas.
 func _envia() -> bool:
-	return ligada() and respondeu and not Partida.mudou_versao and (metrica or (nome != "" and Partida.fora == ""))
+	return ligada() and respondeu and (metrica or (nome != "" and Partida.fora == "" and not Partida.mudou_versao))
+
+
+## Para a tela de pausa.
+func estado_metricas() -> String:
+	if not ligada():
+		return ""
+	if not metrica:
+		return "Métricas desligadas. Para ligar: Ranking e dados"
+	if _caiu:
+		return "Métricas: sem internet"
+	return "Métricas: ainda não enviadas. Leva até 2 minutos de jogo" if _metrica_em <= 0.0 else "Métricas ligadas. Último envio: %d s atrás" % maxf(0.0, relogio.call() - _metrica_em)
 
 
 func _process(_dt: float) -> void:
@@ -144,7 +157,8 @@ func _process(_dt: float) -> void:
 
 func _corpo() -> Dictionary:
 	var c := {"chave": chave, "partida": Partida.numero, "versao": Partida.versao, "tempo": roundi(Partida.tempo * 1000.0), "fat": roundi(Partida.faturamento), "pausado": roundi(_pausado * 1000.0), "salto": _salto}
-	if metrica:
+	# partida de outra versão: o 1º sinal só apresenta a partida, para não contar pontos antigos como se fossem de agora
+	if metrica and not (_salto and Partida.mudou_versao):
 		c.metrica = {"gargalo": mundo.gargalo(), "produtos": mundo.produtos.size(), "skills": Partida.skills.duplicate()}
 		if _quadros_s > 1.0:
 			c.metrica.fps = snappedf(_quadros / _quadros_s, 0.1)
@@ -166,20 +180,22 @@ func _sinal() -> void:
 		_quadros = 0
 		_quadros_s = 0.0
 		_caiu = false
-		if not r.dados.get("vale", true) and Partida.fora == "":
+		if c.has("metrica"):
+			_metrica_em = relogio.call()
+		if not r.dados.get("vale", true) and Partida.fora == "" and not Partida.mudou_versao:
 			Partida.fora = r.dados.motivo
 			if nome != "":
 				Partida.aviso.emit("Esta partida saiu do ranking: " + MOTIVOS.get(Partida.fora, "") + ". Ela continua normalmente")
 	elif not _caiu:
 		_caiu = true
-		if nome != "":
+		if nome != "" and not Partida.mudou_versao:
 			Partida.aviso.emit("Sem internet. Até 10 minutos assim ainda valem para o ranking")
 
 
 # ------------------------------------------------------------------ fim da partida
 
 func _venceu() -> void:
-	if not _envia():
+	if not _envia() or Partida.mudou_versao:
 		return
 	var c := _corpo()
 	c.tempo = roundi(Partida.tempo_final * 1000.0)

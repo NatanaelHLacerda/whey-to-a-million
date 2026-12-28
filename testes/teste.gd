@@ -1533,4 +1533,33 @@ func _ranking_com_servidor(porta: int) -> void:
 	await novo_mundo()
 	await _avancar(200)
 	ok(not Rede._envia() and Rede._salto == false and Rede._espera <= 0.0, "sem nome e sem aceitar os dados, nada é enviado")
+	m.hud.pausar()
+	ok("Métricas desligadas" in m.hud._t_texto.text, "a pausa diz que as métricas estão desligadas")
+
+	# partida começada em outra versão: métricas sim, ranking não
+	await Rede._pedir("/painel/senha", {"codigo": "codigo-de-teste", "nova": "senha-de-teste-1"})
+	Rede.sem_ranking(true)
+	Rede.servidor = ""
+	await novo_mundo()
+	Rede.servidor = "http://127.0.0.1:%d" % porta
+	Partida.versao = "0.6.0"
+	Partida.mudou_versao = true
+	Partida.tempo = 4500.0
+	Partida.faturamento = 45_110.0
+	Rede._salto = true
+	await _avancar(50)
+	m.hud.pausar()
+	ok("ainda não enviadas" in m.hud._t_texto.text, "a pausa avisa que as métricas ainda não foram")
+	m.hud.continuar()
+	await _avancar(150)
+	m.hud.pausar()
+	ok("Último envio" in m.hud._t_texto.text and Partida.fora == "", "e depois diz que foram enviadas")
+	m.hud.continuar()
+	var pv: Array = (await Rede._pedir("/painel/dados", {"senha": "senha-de-teste-1"})).dados.versoes.filter(func(x: Dictionary) -> bool: return x.versao == "0.6.0")
+	ok(pv.size() == 1 and pv[0].soma.comecou == 1.0 and not pv[0].soma.has("p0_n"), "partida antiga aparece na página, sem contar os pontos que já tinha")
+	Partida.faturamento = 999_960.0
+	Partida.vender(1)
+	for i in 30:
+		await get_tree().process_frame
+	ok(Partida.tempo_final > 0.0 and not Rede._enviando and (await Rede._pedir("/ranking?versao=0.6.0")).dados.lista.is_empty(), "e não entra no ranking")
 	Partida.aviso.disconnect(ouvir)

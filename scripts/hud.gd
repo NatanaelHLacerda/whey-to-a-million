@@ -375,7 +375,7 @@ func _voltar() -> void:
 
 func pausar(extra := "") -> void:
 	var salvou: bool = mundo.salvar()
-	mostrar_tela("PAUSA", "Cronômetro parado em %s\n%s%s" % [Dados.relogio(Partida.tempo), "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra], "Continuar", true)
+	mostrar_tela("PAUSA", "Cronômetro parado em %s\n%s%s" % [Dados.relogio(Partida.tempo), "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
 
 
 func continuar() -> void:

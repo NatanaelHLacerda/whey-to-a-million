@@ -236,7 +236,7 @@ def andamento(d, terminar=None):
         if gravar_partida(jog, partida, antes, p):
             if soma_a or soma_b:
                 if listar:
-                    tabela.update_item(Key={"pk": "VERSOES", "sk": "A"}, UpdateExpression="ADD v :v", ExpressionAttributeValues={":v": {versao}})
+                    tabela.update_item(Key={"pk": "VERSOES", "sk": "A"}, UpdateExpression="ADD v :v", ExpressionAttributeValues={":v": {p["versao"]}})
                 somar("MET#" + p["versao"], "A", soma_a)
                 somar("MET#" + p["versao"], "B", soma_b)
             return jog, partida, p, True

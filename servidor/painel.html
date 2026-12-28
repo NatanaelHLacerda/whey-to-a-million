@@ -29,7 +29,7 @@ async function pedir(rota,extra){const r=await fetch(rota,{method:'POST',body:JS
 function bloco(t,nota){const s=el('section',null,$('corpo'));el('h2',t,s);el('p',nota,s,'nota');return s}
 function barra(pai,nome,v,max,rotulo){const l=el('div',null,pai,'l');el('span',nome,l);const u=el('u',null,el('i',null,l));u.style.width=(max?100*v/max:0)+'%';el('em',rotulo,l)}
 function lista(pai,pares,total){pares=pares.filter(p=>p[1]).sort((a,b)=>b[1]-a[1]);if(!pares.length)return el('p','Ainda sem dados.',pai,'nota');for(const[k,v]of pares)barra(pai,k,v,pares[0][1],pc(v,total))}
-function mostrar(){const V=D.versoes[$('versao').value],c=$('corpo');c.textContent='';if(!V)return el('p','Nenhuma métrica chegou ainda. Só conta quem marca "Aceito enviar também dados de jogo" e joga uma partida começada na versão atual.',c,'nota')
+function mostrar(){const V=D.versoes[$('versao').value],c=$('corpo');c.textContent='';if(!V)return el('p','Nenhuma métrica chegou ainda. Só conta quem marca "Aceito enviar também dados de jogo" e joga alguns minutos com internet.',c,'nota')
 const s=V.soma,x=k=>s[k]||0,ini=x('comecou')
 let b=bloco('Partidas','Só de quem aceitou enviar os dados de jogo.'),g=el('div',null,b,'num');for(const[a,t]of[[n(ini),'começadas'],[n(x('terminou')),'terminadas'],[x('terminou')?relogio(x('t_final')/x('terminou')):'–','tempo médio']]){const d=el('div',null,g);el('b',a,d);el('span',t,d)}
 b=bloco('Até onde as pessoas chegam','Faturamento de cada ponto de skill. A queda entre uma linha e a seguinte é quem parou ali ou ainda está jogando. O tempo ao lado é a média até chegar ali.');b.className='funil';barra(b,'Começo',ini,ini,n(ini))
