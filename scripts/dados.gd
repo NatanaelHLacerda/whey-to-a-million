@@ -59,8 +59,8 @@ const SALVAR_A_CADA := 10.0        # segundos
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
 const SINAL_S := 60.0            # um sinal por minuto
 const SINAL_DE_NOVO_S := 20.0    # se o anterior não chegou
-const MAPA_S := 300.0            # o mapa da fazenda vai a cada 5 minutos de jogo
-const MAPA_PRIMEIRO_S := 60.0    # o primeiro, e a nova tentativa se não chegou
+const MAPA_S := 3600.0           # o mapa da fazenda vai no máximo uma vez por hora
+const MAPA_PRIMEIRO_S := 180.0   # espera depois de abrir o jogo, com a fábrica já rodando, e antes de tentar de novo
 
 # Visitas: falas prontas, para ninguém poder escrever ofensa. O servidor guarda só o número, então a ordem não muda.
 const FALAS := [

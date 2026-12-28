@@ -68,7 +68,7 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 
 ## Mapas para o mentor (ficha 08)
 
-- **Como funciona:** a cada 5 minutos de jogo, o mapa da fazenda vem para cá, por padrão. O servidor conta as peças, calcula o que cada etapa aguenta e mede os potes por minuto.
+- **Como funciona:** no máximo uma vez por hora, o mapa da fazenda vem para cá, por padrão, com os potes por minuto que o jogo mostra na tela. O servidor conta as peças e calcula o que cada etapa aguenta.
 - **Sem nome:** o mapa fica guardado com um número sorteado. Só o registro do próprio jogador sabe qual é o número, para atualizar e apagar.
 - **Comparar:** `/parecidas` devolve a fazenda de quem pergunta e até 3 parecidas que rendem mais. Nada no jogo usa isso ainda; é para o rádio.
 - **Quantos chegaram:** aparece na página de métricas.

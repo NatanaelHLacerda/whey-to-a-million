@@ -400,28 +400,20 @@ def mapas():
     limpar()
     def fabrica(n):
         return [x for i in range(n) for x in (0, i, 0, 0, 2, i, 5, 0, 4, i, 10, 0, 5, i, 15, 0)]
-    def manda(j, n=1, passou=300, vendeu=0, **k):
+    def manda(j, n=1, ppm=0, passou=3600, **k):
         T[0] += passou
-        j.t += passou
-        j.v = getattr(j, "v", 0) + vendeu * 130
-        d = {"chave": j.chave, "partida": j.partida, "versao": "0.14.0", "tempo": j.t * 1000, "fat": j.v, "missao": 2, "gargalo": "leite", "planta": fabrica(n), "vacas": [x for i in range(n) for x in (i * 4, 4)], "skills": ["pasto"]}
+        d = {"chave": j.chave, "versao": "0.14.1", "fat": 1_234_567, "ppm": ppm, "missao": 2, "gargalo": "leite", "planta": fabrica(n), "vacas": [x for i in range(n) for x in (i * 4, 4)], "skills": ["pasto"]}
         return pedir("/mapa", {**d, **k})
     acha = lambda j: pedir("/parecidas", {"chave": j.chave})
     ana, bia, caio, longe = Jogo(), Jogo(), Jogo(), Jogo()
     ana.nome("Ana do Leite")
-    ok(acha(ana)[0] == 404 and manda(ana, 4)[1] == {"guardado": True}, "o mapa chega sem precisar abrir a fazenda")
+    ok(acha(ana)[0] == 404 and manda(ana, 4, 10)[1] == {"guardado": True}, "o mapa chega sem precisar abrir a fazenda")
     r = acha(ana)[1]
-    ok(r["eu"]["cabe"] == {"leite": 28.8, "coleta": 40.0, "maquinas": 40.0, "embaladoras": 60.0} and r["eu"]["teto"] == 28.8 and r["eu"]["ppm"] is None and r["melhores"] == [], "ficha: o que cada etapa aguenta, e o ritmo ainda sem medida")
-    manda(ana, 4, vendeu=50)
-    ok(acha(ana)[1]["eu"]["ppm"] == 10.0, "50 potes em 5 minutos: 10 por minuto")
-    ok(manda(ana, 4, passou=10)[1] == {"guardado": False}, "mapa repetido em menos de 1 minuto não é gravado")
-    manda(ana, 4, passou=90, vendeu=15)
-    ok(acha(ana)[1]["eu"]["ppm"] == 10.0, "trecho curto não mede: vale a medida anterior")
-    for j, n, v in ((bia, 5, 125), (caio, 4, 9000), (longe, 40, 1500)):
-        manda(j, n)
-        manda(j, n, vendeu=v)
+    ok(r["eu"]["cabe"] == {"leite": 28.8, "coleta": 40.0, "maquinas": 40.0, "embaladoras": 60.0} and r["eu"]["teto"] == 28.8 and r["eu"]["ppm"] == 10 and r["melhores"] == [], "ficha: o que cada etapa aguenta e quanto ela rende")
+    ok(manda(ana, 4, 20, passou=600)[1] == {"guardado": False} and acha(ana)[1]["eu"]["ppm"] == 10, "antes de 1 hora, um mapa repetido não é gravado")
+    manda(bia, 5, 25), manda(caio, 4, 9000), manda(longe, 40, 300)
     r = acha(ana)[1]
-    ok([x["ppm"] for x in r["melhores"]] == [28.8, 25.0], "acha as parecidas que rendem mais, e o ritmo não passa do que a fábrica aguenta")
+    ok([x["ppm"] for x in r["melhores"]] == [28.8, 25] and r["comparadas"] == 2, "acha as parecidas que rendem mais, e o ritmo não passa do que a fábrica aguenta")
     ok(all(not set(x) & {"planta", "vacas", "nome", "jogador", "mapa"} for x in r["melhores"]) and r["melhores"][0]["fat"] == 1_000_000, "a resposta não tem nome nem planta, e o faturamento vem arredondado")
     ok(acha(caio)[1]["melhores"] == [], "quem já é o melhor não recebe comparação pior")
     ida = f.quem({"chave": ana.chave})
@@ -430,10 +422,8 @@ def mapas():
     ok(pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["mapas"] == 4, "o painel conta os mapas")
     manda(ana, 20)
     ok(len([i for i in f.tabela.scan()["Items"] if i["pk"].startswith("MAPAS#")]) == 4, "a fazenda que cresce muda de faixa sem ficar repetida")
-    manda(ana, 4, partida=secrets.token_hex(16), tempo=1000, fat=0)
-    ok(acha(ana)[1]["eu"]["ppm"] is None, "nova partida começa sem medida")
-    ok([manda(bia, **k)[0] for k in ({"planta": [99, 0, 0, 0]}, {"vacas": [1, 0]}, {"skills": ["x"]}, {"gargalo": "x"}, {"fat": -1})] == [400] * 5, "mapa inválido é recusado")
-    ok(manda(bia, 1, planta=[4, 0, 0, 0], vacas=[], vendeu=9)[0] == 200, "fazenda sem vacas também vale")
+    ok([manda(bia, **k)[0] for k in ({"planta": [99, 0, 0, 0]}, {"vacas": [1, 0]}, {"skills": ["x"]}, {"gargalo": "x"}, {"fat": -1}, {"ppm": "9"})] == [400] * 6, "mapa inválido é recusado")
+    ok(manda(bia, 1, planta=[4, 0, 0, 0], vacas=[])[0] == 200, "fazenda sem vacas também vale")
     ok(pedir("/mapa", {"chave": bia.chave, "tirar": True})[1] == {"tirado": True} and acha(bia)[0] == 404 and pedir("/mapa", {"chave": bia.chave, "tirar": True})[0] == 200, "desligar apaga o mapa")
     for j in (ana, caio, longe):
         pedir("/apagar", {"chave": j.chave})

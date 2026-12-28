@@ -1357,7 +1357,14 @@ func _mapas_do_mentor() -> void:
 	await _mapa_agora()
 	var r := await Rede._pedir("/parecidas", {"chave": Rede.chave})
 	ok(await quantos.call() == 1 and r.codigo == 200 and r.dados.eu.gargalo == m.gargalo() and int(r.dados.eu.pecas.maquina) == m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina").size(), "o mapa chega ao servidor com a fábrica certa")
-	perto(Rede._espera_mapa, Dados.MAPA_S, 5.0, "o próximo vai em 5 minutos")
+	perto(Rede._espera_mapa, 3600.0, 5.0, "o próximo vai em 1 hora")
+	Rede.carregar()
+	_pulo += 1200.0
+	Rede.abriu(m, true)
+	perto(Rede._espera_mapa, 2400.0, 5.0, "fechar e abrir o jogo não adianta o envio")
+	_pulo += 9000.0
+	Rede.abriu(m, true)
+	perto(Rede._espera_mapa, 180.0, 0.1, "depois de mais de 1 hora, vai 3 minutos após abrir")
 	m.hud.abrir_preferencias(true)
 	ok(m.hud._prefs._mapa.text == "LIGADO", "Preferências mostra o mapa ligado")
 	m.hud._prefs._mapa.pressed.emit()

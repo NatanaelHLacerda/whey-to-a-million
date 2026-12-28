@@ -21,6 +21,7 @@ var nome: String
 var metrica: bool                        # aceitou enviar dados de jogo
 var mapa := true                         # envia o mapa da fazenda, sem o nome, para o mentor aprender (ficha 08)
 var soube_mapa := false                  # já foi avisado disso
+var mapa_em := 0.0                       # quando o último chegou: a hora vale mesmo fechando o jogo
 var tirar_mapa := false                  # desligou, e o servidor ainda precisa apagar o mapa
 var respondeu: bool                      # já escolheu entre jogar com ou sem ranking
 var cara := 0                            # o personagem que os outros veem
@@ -78,6 +79,7 @@ func carregar() -> void:
 	mapa = c.get_value("jogador", "mapa", true)
 	soube_mapa = c.get_value("jogador", "soube_mapa", false)
 	tirar_mapa = c.get_value("jogador", "tirar_mapa", false)
+	mapa_em = c.get_value("jogador", "mapa_em", 0.0)
 	cara = clampi(c.get_value("jogador", "cara", 0), 0, Dados.PERSONAGENS - 1)
 	aberta = c.get_value("jogador", "aberta", false)
 	voz = c.get_value("jogador", "voz", false)
@@ -92,7 +94,7 @@ func carregar() -> void:
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "cara", "aberta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "aberta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos"]:
 		c.set_value("jogador", k, get(k))
 	c.save(arquivo)
 	mudou.emit()
@@ -102,6 +104,7 @@ func definir_mapa(liga: bool) -> void:
 	mapa = liga
 	soube_mapa = true
 	tirar_mapa = not liga
+	mapa_em = 0.0
 	_espera_mapa = Dados.MAPA_PRIMEIRO_S if liga else 0.0
 	gravar()
 
@@ -154,6 +157,7 @@ func apagar_dados() -> String:
 	metrica = false
 	mapa = false
 	tirar_mapa = false
+	mapa_em = 0.0
 	aberta = false
 	gravar()
 	return ""
@@ -167,7 +171,7 @@ func abriu(m: Node3D, salva: bool) -> void:
 	_pausado = 0.0
 	_espera = 0.0
 	_caiu = false
-	_espera_mapa = minf(_espera_mapa, Dados.MAPA_PRIMEIRO_S)
+	_espera_mapa = clampf(mapa_em + Dados.MAPA_S - relogio.call(), Dados.MAPA_PRIMEIRO_S, Dados.MAPA_S)
 	_metrica_em = 0.0
 	resultado = ""
 
@@ -223,12 +227,14 @@ func _mandar_mapa() -> void:
 		return
 	_mapa_indo = true
 	var c: Dictionary = mundo.sala._retrato()
-	c.merge({"chave": chave, "partida": Partida.numero, "versao": ProjectSettings.get_setting("application/config/version"), "tempo": roundi(Partida.tempo * 1000.0), "fat": roundi(Partida.faturamento), "gargalo": mundo.gargalo()})
+	c.merge({"chave": chave, "versao": ProjectSettings.get_setting("application/config/version"), "fat": roundi(Partida.faturamento), "ppm": Partida.potes_por_minuto(), "gargalo": mundo.gargalo()})
 	var r := await _pedir("/mapa", c)
 	_mapa_indo = false
 	_sem_mapas = r.codigo == 404
 	if r.codigo == 200 and not tirar_mapa:
 		_espera_mapa = Dados.MAPA_S
+		mapa_em = relogio.call()
+		gravar()
 
 
 func _tirar_mapa() -> void:

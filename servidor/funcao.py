@@ -69,8 +69,7 @@ VOZ_CM = 1200                # a voz vai a quem está a até 12 m. O jogo corta 
 VOZ_LETRAS = 4000            # 0,2 segundo de voz tem perto de 2.200
 VOZ_POR_DIA = 300_000        # mensagens por dia em todas as fazendas: perto de 50 centavos de dólar
 LEITE = [5, 7.5, 10, 12.5, 15]          # litros por segundo de cada raça, na ordem de RACAS em dados.gd
-MAPA_CADA = 60               # segundos entre dois mapas do mesmo jogador
-MAPA_JANELA = 240            # segundos de jogo para medir os potes por minuto
+MAPA_CADA = 3000             # segundos entre dois mapas do mesmo jogador. O jogo manda de hora em hora
 RACAS_VACA, FALAS, PERSONAGENS, MISSOES = 5, 9, 20, 16
 
 
@@ -675,28 +674,19 @@ def mapa(d):
             tirar_mapa(velho)
             tabela.delete_item(Key={"pk": "JOG#" + jog, "sk": "MAPA"})
         return {"tirado": True}
-    partida, versao, planta, sk = texto(d, "partida", PARTIDA), texto(d, "versao", VERSAO), d.get("planta"), d.get("skills")
-    tempo, fat, missao = inteiro(d, "tempo", 0, 10 ** 12) // 1000, inteiro(d, "fat", 0, 10 ** 12), inteiro(d, "missao", 0, MISSOES)
+    versao, planta, sk = texto(d, "versao", VERSAO), d.get("planta"), d.get("skills")
+    fat, ppm, missao = inteiro(d, "fat", 0, 10 ** 12), inteiro(d, "ppm", 0, 100_000), inteiro(d, "missao", 0, MISSOES)
     if not planta_certa(planta) or not skills_certas(sk) or d.get("gargalo") not in GARGALOS:
         raise Erro(400, "campo inválido: planta, skills ou gargalo")
     vacas, hora = vacas_certas(d, planta), int(agora())
     if velho and hora - int(velho["hora"]) < MAPA_CADA:
         return {"guardado": False}
-    f = {**ficha(planta, vacas, sk), "fat": fat, "missao": missao, "gargalo": d["gargalo"], "versao": versao, "ppm": None}
-    marco = {"partida": partida, "tempo": tempo, "fat": fat}
-    if velho and velho["partida"] == partida:
-        andou, ganhou = tempo - int(velho["tempo"]), fat - int(velho["fat"])
-        if andou >= MAPA_JANELA and ganhou >= 0:        # o ritmo de verdade, e nunca mais do que a fábrica aguenta
-            f["ppm"] = round(min(ganhou / POTE * 60 / andou, f["teto"]), 1)
-        elif 0 <= andou < MAPA_JANELA and ganhou >= 0:  # ainda é cedo para medir: vale a medida anterior
-            marco = {k: velho[k] for k in marco}
-            f["ppm"] = json.loads(velho["ficha"])["ppm"]
-            if f["ppm"] is not None:
-                f["ppm"] = min(f["ppm"], f["teto"])
+    f = {**ficha(planta, vacas, sk), "fat": fat, "missao": missao, "gargalo": d["gargalo"], "versao": versao}
+    f["ppm"] = min(ppm, f["teto"])      # nunca mais do que a fábrica aguenta
     num, onde, expira = velho["mapa"] if velho else secrets.token_hex(12), faixa(f), hora + 180 * DIA
     resumo = json.dumps(f, separators=(",", ":"), ensure_ascii=False)
     tudo = zlib.compress(json.dumps({"planta": planta, "vacas": vacas}, separators=(",", ":")).encode(), 9)
-    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "MAPA", "mapa": num, "faixa": onde, "hora": hora, "expira": expira, "ficha": resumo, **marco},
+    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "MAPA", "mapa": num, "faixa": onde, "hora": hora, "expira": expira, "ficha": resumo},
                       "ConditionExpression": Attr("hora").eq(velho["hora"]) if velho else Attr("pk").not_exists()}),
              ("Put", {"Item": {"pk": f"MAPAS#{onde}", "sk": num, "expira": expira, "ficha": resumo}}),
              ("Put", {"Item": {"pk": "MAPA#" + num, "sk": "A", "expira": expira, "tudo": tudo}})]
@@ -725,9 +715,9 @@ def parecidas(d):
                 tabela.query(KeyConditionExpression=Key("pk").eq(f"MAPAS#{n}"), Limit=100)["Items"]:
             if i["sk"] != eu["mapa"]:
                 achei.append((i["sk"], json.loads(i["ficha"])))
-    achei = [f for f in dict(achei).values() if f["ppm"] is not None]
+    achei = list(dict(achei).values())
     longe = lambda f: distancia(minha, f)
-    boas = sorted((f for f in achei if f["ppm"] > (minha["ppm"] or 0) * 1.1 and longe(f) < 3), key=longe)[:3]
+    boas = sorted((f for f in achei if f["ppm"] > minha["ppm"] * 1.1 and longe(f) < 3), key=longe)[:3]
     return {"eu": minha, "comparadas": len(achei), "melhores": [{**f, "fat": int(float(f"{f['fat']:.1g}"))} for f in boas]}
 
 
