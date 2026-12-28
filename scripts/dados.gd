@@ -43,6 +43,7 @@ const ALCANCE_MAO := 5.0
 
 # Skills (ficha 01). Um ponto a cada faturamento da lista.
 const PONTOS_EM := [5e3, 2e4, 5e4, 1e5, 1.75e5, 2.75e5, 4e5, 5.5e5]
+const LIGA_MAQUINA := 2          # cada máquina de whey atende até 2 receptores e até 2 embaladoras
 const EQUIPAMENTOS := ["posto", "receptor", "maquina", "embaladora"]
 const SK_LEITE := 1.2            # Pasto melhor e Rebanho forte, uma sobre a outra
 const SK_CAPACIDADE := 1.25      # Máquinas reguladas e Produção máxima, uma sobre a outra

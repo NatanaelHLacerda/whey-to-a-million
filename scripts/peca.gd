@@ -7,7 +7,9 @@ enum Luz { ESPERA, TRABALHA, PARADA, SOLTA }
 
 const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e"), Color("8b959a")]
 const SIMBOLO := ["II", "OK", "!", "SEM ENCAIXE"]       # símbolo junto da cor, para daltônicos
-const SEM_MAQUINA := "mais uma máquina ao cano de leite: cada uma puxa de um receptor só"      # o receptor está ligado, mas as máquinas do cano já são de outro
+# Ligados pelo cano, mas as máquinas dele já atendem outros dois:
+const SEM_MAQUINA := "mais uma máquina ao cano de leite: cada uma puxa de até 2 receptores"
+const SEM_WHEY := "mais uma máquina ao cano de whey: cada uma alimenta até 2 embaladoras"
 const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "esteira": 0.6, "rapida": 0.6, "tubo": 0.5, "cruzamento": 0.8, "alimentador": 2.1, "vaga": 2.5}
 const ALTURA_TUBO := 0.35      # o centro do tubo: passa por baixo da esteira e dá para pular por cima
 const RAIO_TUBO := 0.11
@@ -24,7 +26,7 @@ var ciclo := 0.0
 var racao := Dados.COCHO_S  # só cercado
 var vacas: Array[Vaca] = [] # só cercado
 var fontes: Array[Peca] = []   # de onde esta peça puxa
-var destinos: Array[Peca] = [] # receptores do posto, ou cercados do alimentador
+var destinos: Array[Peca] = [] # receptores do posto, cercados do alimentador ou embaladoras da máquina
 var falta := ""                # o que falta encaixar. Com algo aqui, a máquina não opera
 var caminhao: Caminhao = null  # só vaga
 var quebrada := false
@@ -221,18 +223,20 @@ func _passo_maquina(dt: float) -> bool:
 ## O leite de 1 pote, de uma vez. Assim o receptor enche e esvazia à vista do jogador.
 func _puxar_lote() -> float:
 	var l := Partida.litros_pote()
+	var cheio: Peca = null      # dos receptores dela, o que tem mais leite
 	for r in fontes:
-		if r.falta == "" and r.estoque >= l - 0.001:
-			r.estoque = maxf(0.0, r.estoque - l)
-			return l
-	return 0.0
+		if r.falta == "" and r.estoque >= l - 0.001 and (cheio == null or r.estoque > cheio.estoque):
+			cheio = r
+	if cheio == null:
+		return 0.0
+	cheio.estoque = maxf(0.0, cheio.estoque - l)
+	return l
 
 
 func _passo_embaladora(dt: float) -> bool:
 	for m in fontes:
-		if estoque < 3.0:
-			estoque += m.estoque
-			m.estoque = 0.0
+		if m.estoque > 0.0:
+			m._repartir_whey()
 	if ciclo <= 0.0 and estoque >= 0.9999:
 		estoque -= 1.0
 		ciclo = 60.0 / Partida.ppm(tipo)
@@ -243,6 +247,15 @@ func _passo_embaladora(dt: float) -> bool:
 		ciclo = 0.0001      # sem espaço: tenta de novo no próximo passo
 		return false
 	return true
+
+
+## O whey da máquina vai em partes iguais para as embaladoras dela. A que está quebrada ou cheia não tira a parte da outra.
+func _repartir_whey() -> void:
+	var abertas := destinos.filter(func(e: Peca) -> bool: return e.falta == "" and not e.parada() and e.estoque < 3.0)
+	for e in abertas:
+		e.estoque += estoque / abertas.size()
+	if abertas:
+		estoque = 0.0
 
 
 func parada() -> bool:
@@ -275,7 +288,7 @@ func travar_ponta(fechar: bool) -> void:
 # ------------------------------------------------------------------ aparência
 
 func _mudar_luz(nova: Luz) -> void:
-	var texto: String = "FALTA MÁQUINA" if nova == Luz.SOLTA and falta == "ligue " + SEM_MAQUINA else SIMBOLO[nova]
+	var texto: String = "FALTA MÁQUINA" if nova == Luz.SOLTA and falta in ["ligue " + SEM_MAQUINA, "ligue " + SEM_WHEY] else SIMBOLO[nova]
 	if nova == luz and _simbolo.text == texto:
 		return
 	luz = nova

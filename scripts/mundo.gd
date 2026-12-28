@@ -765,7 +765,24 @@ func recalcular() -> void:
 			for q: Peca in r.entra.get(passa, {}):
 				recebe[q].merge(r.sai[passa])
 				r.util = true
-	var maquinas_no := {}
+	var leites := {}      # máquina -> receptores no cano dela
+	var wheys := {}       # máquina -> embaladoras no cano dela
+	for p: Peca in recebe:
+		if p.tipo == "maquina":
+			leites[p] = recebe[p].keys()
+		elif p.tipo == "embaladora":
+			for q: Peca in recebe[p]:
+				wheys.get_or_add(q, []).append(p)
+	leites = _repartir(leites, 8)
+	wheys = _repartir(wheys, pecas.size())
+	var atendidos := {}      # receptores que ficaram com alguma máquina
+	for q: Peca in leites:
+		for r: Peca in leites[q]:
+			atendidos[r] = true
+	for q: Peca in wheys:
+		q.destinos.assign(wheys[q])
+		for e: Peca in wheys[q]:
+			e.fontes.append(q)
 	var com_saida := {}
 	for p: Peca in recebe:
 		match p.tipo:
@@ -776,15 +793,8 @@ func recalcular() -> void:
 				for q: Peca in recebe[p]:
 					q.destinos.append(p)
 			"maquina":
-				var menos: Peca = null      # ocupa vaga em um receptor só: o que tem menos máquinas
-				for r: Peca in recebe[p]:
-					if maquinas_no.get(r, 0) < 8 and (menos == null or maquinas_no.get(r, 0) < maquinas_no.get(menos, 0)):
-						menos = r
-				if menos:
-					maquinas_no[menos] = maquinas_no.get(menos, 0) + 1
-					p.fontes.append(menos)
+				p.fontes.assign(leites[p])
 			"embaladora":
-				p.fontes.assign(recebe[p].keys())
 				com_saida.merge(recebe[p])
 	for p: Peca in recebe:
 		var l: Array[String] = []
@@ -800,7 +810,7 @@ func recalcular() -> void:
 			"receptor":
 				if recebe[p].is_empty():
 					l.append("a ENTRADA a um posto")
-				if not maquinas_no.has(p):
+				if not atendidos.has(p):
 					l.append(Peca.SEM_MAQUINA if recebe.keys().any(func(q: Peca) -> bool: return q.tipo == "maquina" and recebe[q].has(p)) else "a SAÍDA a uma máquina")
 			"maquina":
 				if p.fontes.is_empty():
@@ -809,12 +819,31 @@ func recalcular() -> void:
 					l.append("a SAÍDA a uma embaladora")
 			"embaladora":
 				if p.fontes.is_empty():
-					l.append("a ENTRADA a uma máquina")
+					l.append("a ENTRADA a uma máquina" if recebe[p].is_empty() else Peca.SEM_WHEY)
 		if l:
 			p.falta = "ligue " + " e ".join(l)
 	for c: Vector2i in canos:
 		_desenhar_tubo(canos[c])
 	_ligar_alimentadores()
+
+
+## Cada máquina fica com até 2 das peças que alcança, sempre as menos atendidas. O segundo lugar só é dado
+## depois que todas têm o primeiro: assim ninguém fica parado por falta de vaga que outra não precisava.
+static func _repartir(alcanca: Dictionary, vagas: int) -> Dictionary:
+	var uso := {}
+	var fica := {}
+	for q: Peca in alcanca:
+		fica[q] = []
+	for volta in Dados.LIGA_MAQUINA:
+		for q: Peca in alcanca:
+			var menos: Peca = null
+			for r: Peca in alcanca[q]:
+				if uso.get(r, 0) < vagas and not r in fica[q] and (menos == null or uso.get(r, 0) < uso.get(menos, 0)):
+					menos = r
+			if menos:
+				uso[menos] = uso.get(menos, 0) + 1
+				fica[q].append(menos)
+	return fica
 
 
 ## Canos ligados um no outro formam uma rede só. Estar lado a lado não basta.

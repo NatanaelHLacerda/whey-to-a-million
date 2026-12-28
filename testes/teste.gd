@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, missoes, ranking, visitas, voz
+## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, voz
 ## Os grupos ranking, visitas e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -1753,28 +1753,91 @@ func _brechas() -> void:
 	var em2: int = ms.filter(func(q: Peca) -> bool: return q.fontes == ([r2] as Array[Peca])).size()
 	ok(em1 == 8 and em2 == 8, "2 receptores no mesmo tubo ligam 16 máquinas, 8 em cada (%d e %d)" % [em1, em2])
 	ok(ms[16].fontes.is_empty(), "a 17ª fica sem receptor: o limite de 8 por receptor continua")
-	# dois receptores e uma máquina só: o que sobra está ligado, e o aviso pede outra máquina em vez de falar em encaixe
+
+
+## Cada máquina de whey atende até 2 receptores e até 2 embaladoras.
+func _duplas() -> void:
+	print("Duas de cada por máquina")
 	await novo_mundo()
-	Partida.saldo = 100000.0
-	r1 = m.colocar("receptor", Vector2i(20, 20), 0)
-	r2 = m.colocar("receptor", Vector2i(22, 20), 0)
-	var posto: Peca = m.colocar("posto", Vector2i(22, 22), 0)
-	m.construir_vaca("gir", Vector2i(21, 24), 0)
-	m.colocar("embaladora", Vector2i(24, 14), 0)
-	m.colocar("maquina", Vector2i(24, 16), 0)
-	ok(r2.falta == "ligue a SAÍDA a uma máquina" and "sem encaixe" in posto.descricao(), "sem o cano, falta mesmo o encaixe (%s)" % posto.descricao())
+	Partida.saldo = 1000000.0
+	var rs: Array[Peca] = []
+	var es: Array[Peca] = []
+	for x: int in [20, 22, 24]:
+		rs.append(m.colocar("receptor", Vector2i(x, 20), 0))
+		es.append(m.colocar("embaladora", Vector2i(x, 12), 0))
+	var posto: Peca = m.colocar("posto", Vector2i(24, 22), 0)
+	m.construir_vaca("gir", Vector2i(23, 24), 0)
+	var q: Peca = m.colocar("maquina", Vector2i(24, 16), 0)
 	await passos(0.1)
-	ok(r2._simbolo.text == "SEM ENCAIXE", "e a luz diz isso")
+	ok(rs[2].falta == "ligue a SAÍDA a uma máquina" and rs[2]._simbolo.text == "SEM ENCAIXE" and "sem encaixe" in posto.descricao(), "sem o cano, falta mesmo o encaixe (%s)" % posto.descricao())
 	for x in range(20, 25):
 		m.colocar("tubo", Vector2i(x, 19), 0)
+		m.colocar("tubo", Vector2i(x, 14), 0)
+	m.colocar("tubo", Vector2i(24, 15), 0)
 	await passos(0.1)
-	ok(m.pecas.any(func(q: Peca) -> bool: return q.fontes == ([r1] as Array[Peca])) and r2.descricao() == "Receptor sem operar: ligue mais uma máquina ao cano de leite: cada uma puxa de um receptor só", "com uma máquina só, o segundo receptor pede outra (%s)" % r2.descricao())
-	ok(posto.descricao() == "Posto de coleta: o receptor precisa de mais uma máquina de whey" and r2._simbolo.text == "FALTA MÁQUINA", "o posto e a luz dizem o mesmo (%s)" % posto.descricao())
+	ok(q.fontes == ([rs[0], rs[1]] as Array[Peca]) and q.falta == "", "a máquina puxa de 2 receptores")
+	ok(q.destinos == ([es[0], es[1]] as Array[Peca]) and es[0].fontes == ([q] as Array[Peca]) and es[1].fontes == ([q] as Array[Peca]), "e alimenta 2 embaladoras")
+	ok(rs[2].descricao() == "Receptor sem operar: ligue mais uma máquina ao cano de leite: cada uma puxa de até 2 receptores", "o terceiro receptor pede outra máquina (%s)" % rs[2].descricao())
+	ok(posto.descricao() == "Posto de coleta: o receptor precisa de mais uma máquina de whey", "o posto dele também (%s)" % posto.descricao())
+	ok(es[2].falta == "ligue mais uma máquina ao cano de whey: cada uma alimenta até 2 embaladoras" and es[2]._simbolo.text == "FALTA MÁQUINA" and rs[2]._simbolo.text == "FALTA MÁQUINA", "e a terceira embaladora (%s)" % es[2].descricao())
+	# os dois receptores esvaziam juntos, e as duas embaladoras recebem partes iguais
+	for r in rs:
+		r.falta = ""      # sem posto: o leite é posto pelo teste
+	rs[0].estoque = 600.0
+	rs[1].estoque = 600.0
+	var potes := await _embalados(es, 30.0)
+	perto(rs[0].estoque, rs[1].estoque, 150.0, "os dois receptores esvaziam por igual")
+	ok(rs[0].estoque < 400.0 and rs[1].estoque < 400.0, "e os dois mandam leite (%d e %d L)" % [rs[0].estoque, rs[1].estoque])
+	ok(potes[0] >= 2 and absi(potes[0] - potes[1]) <= 1 and potes[2] == 0, "as duas embaladoras trabalham por igual " + str(potes))
+	rs[0].estoque = 600.0
+	rs[1].estoque = 600.0
+	es[0].quebrada = true
+	potes = await _embalados(es, 42.0)      # 7 potes no ritmo cheio da máquina
+	ok(potes[0] == 0 and potes[1] >= 6, "se uma quebra, a outra embala tudo " + str(potes))
+	es[0].quebrada = false
+	# a segunda máquina atende quem sobrou
 	m.colocar("tubo", Vector2i(25, 19), 0)
 	m.colocar("tubo", Vector2i(26, 19), 0)
+	for c: Vector2i in [Vector2i(26, 15), Vector2i(26, 14), Vector2i(25, 14)]:
+		m.colocar("tubo", c, 0)
 	m.colocar("maquina", Vector2i(26, 16), 0)
 	await passos(0.1)
-	ok(r2.falta == "" and not "receptor precisa" in posto.descricao(), "com a segunda máquina, o aviso some (%s)" % posto.descricao())
+	ok(rs[2].falta == "" and es[2].falta == "" and not "receptor precisa" in posto.descricao(), "com a segunda máquina, os avisos somem (%s)" % posto.descricao())
+	ok(m.pecas.all(func(p: Peca) -> bool: return p.tipo != "maquina" or (p.fontes.size() <= 2 and p.destinos.size() <= 2)), "e nenhuma passa de 2 de cada")
+	# muitas em um cano só: 8 máquinas e 6 embaladoras embalam os 80 potes por minuto
+	await novo_mundo()
+	Partida.saldo = 1000000.0
+	es.clear()
+	var ms: Array[Peca] = []
+	for i in 6:
+		es.append(m.por_peca("embaladora", Vector2i(20 + 2 * i, 12), 0))
+	for i in 8:
+		ms.append(m.por_peca("maquina", Vector2i(20 + 2 * i, 15), 0))
+	for x in range(20, 36):
+		m.por_peca("tubo", Vector2i(x, 14), 0)
+	m.recalcular()
+	ok(es.all(func(e: Peca) -> bool: return e.fontes.size() in [2, 3]), "8 máquinas se espalham pelas 6 embaladoras " + str(es.map(func(e: Peca) -> int: return e.fontes.size())))
+	potes = await _embalados(es, 90.0, ms)
+	var soma: int = potes.reduce(func(a: int, b: int) -> int: return a + b, 0)
+	perto(soma / 1.5, 80.0, 4.0, "e embalam tudo o que elas fazem")
+
+
+## Quantos potes cada embaladora começa a embalar nesse tempo. ms: máquinas que fazem whey no ritmo cheio, sem leite de verdade.
+func _embalados(es: Array[Peca], seg: float, ms: Array[Peca] = []) -> Array[int]:
+	var n: Array[int] = []
+	var antes: Array[float] = []
+	for e in es:
+		n.append(0)
+		antes.append(e.ciclo)
+	for i in roundi(seg * 60.0):
+		for q in ms:
+			q.estoque = minf(3.0, q.estoque + 10.0 / 3600.0)
+		await get_tree().physics_frame
+		for k in es.size():
+			if es[k].ciclo > antes[k]:
+				n[k] += 1
+			antes[k] = es[k].ciclo
+	return n
 
 
 # ------------------------------------------------------------------ ranking mundial (ficha 05)
