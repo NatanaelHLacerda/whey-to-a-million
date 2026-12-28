@@ -91,7 +91,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 | `site/` | Site, venda do jogo e o comando que põe tudo na AWS |
 | `lancador/` | O lançador, um projeto Godot à parte |
 | `ferramentas/instalador/` | Os instaladores do lançador: Windows (.exe) e Ubuntu (.deb) |
-| `docs/` | Documento do jogo (GDD v0.21) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar; o fim de cada uma diz o que mudou depois. Em `imagens/`, a foto deste texto e registros de versões antigas |
+| `docs/` | Documento do jogo (GDD v0.22) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar; o fim de cada uma diz o que mudou depois. Em `imagens/`, a foto deste texto e registros de versões antigas |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python, com as regras da versão 0.7 |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
