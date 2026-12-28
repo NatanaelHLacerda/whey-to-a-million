@@ -227,6 +227,9 @@ func atualizar() -> void:
 		_estado.text = d.erro
 		return
 	_dados = d.lista
+	for f: Dictionary in _dados:      # o servidor leva alguns segundos para contar quem chegou
+		if f.jogador == Rede.visita.get("jogador", Rede.jogador()):
+			f.gente = maxi(int(f.gente), 1)
 	_pintar()
 
 

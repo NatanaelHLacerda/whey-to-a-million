@@ -1553,6 +1553,7 @@ func _subir_servidor() -> int:
 	var porta := livre.get_local_port()
 	livre.stop()
 	var py := OS.get_environment("PYTHON") if OS.has_environment("PYTHON") else "python3"
+	OS.set_environment("EXIGE", Rede.versao())      # como no ar: pedido sem a versão é recusado
 	var pid := OS.create_process(py, [ProjectSettings.globalize_path("res://servidor/local.py"), str(porta)])
 	Rede.limite = 0.0
 	Rede.servidor = "http://127.0.0.1:%d" % porta
@@ -1958,6 +1959,10 @@ func _visitas_com_servidor() -> void:
 	m.hud._jogador.fechar()
 	ok(await Rede.escolher("Beto", false) == "" and Rede.porta == 0, "com nome, a fazenda já nasce aberta para todos")
 	ok(await _ate(func() -> bool: return m.sala.dentro, 14.0) and (await Rede.fazendas()).lista.size() == 2 and Rede.soube_porta and "aberta para visitas" in m.hud._aviso.text, "aparece na lista sozinha, e o jogo avisa uma vez")
+	var da_lista: Array = (await Rede.fazendas("Beto")).lista
+	ok(da_lista.size() == 1 and da_lista[0].gente == 1 and da_lista[0].dono, "o servidor conta o dono dentro da própria fazenda")
+	await tf.atualizar()
+	ok("1/12" in _textos(tf._lista), "e a lista mostra 1/12 nela")
 	tf._procura.text = "ninguém"
 	tf.atualizar()
 	ok(await _ate(func() -> bool: return "com este nome" in tf._estado.text), "procurar um nome que não existe")
@@ -2169,10 +2174,8 @@ func _porta_com_servidor() -> void:
 func _atualizar() -> void:
 	print("Atualização obrigatória")
 	var minha := Rede.versao()
-	OS.set_environment("EXIGE", minha)
 	await novo_mundo()
 	var pid := await _subir_servidor()
-	OS.unset_environment("EXIGE")
 	if pid > 0:
 		await _atualizar_com_servidor(minha)
 	ProjectSettings.set_setting("application/config/version", minha)

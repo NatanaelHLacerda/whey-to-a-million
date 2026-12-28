@@ -13,10 +13,13 @@ func _init() -> void:
 
 ## Código 0 = não chegou ao servidor.
 func pedir(rota: String, corpo: Dictionary) -> Dictionary:
+	if Rede.velha():
+		return _nada()
 	var ja_aberta := _c.get_status() == HTTPClient.STATUS_CONNECTED
 	var r := await _tentar(rota, corpo)
 	if r.codigo == 0 and ja_aberta:      # o servidor fecha a ligação parada: abre outra
 		r = await _tentar(rota, corpo)
+	Rede.conferir(r)
 	return r
 
 
@@ -30,7 +33,7 @@ func _tentar(rota: String, corpo: Dictionary) -> Dictionary:
 			return _nada()
 	if not await _enquanto([HTTPClient.STATUS_RESOLVING, HTTPClient.STATUS_CONNECTING], ate) or _c.get_status() != HTTPClient.STATUS_CONNECTED:
 		return _nada()
-	if _c.request(HTTPClient.METHOD_POST, rota, ["Content-Type: application/json"], JSON.stringify(corpo)) != OK:
+	if _c.request(HTTPClient.METHOD_POST, rota, Rede.cabecalhos(), JSON.stringify(corpo)) != OK:
 		return _nada()
 	if not await _enquanto([HTTPClient.STATUS_REQUESTING], ate) or not _c.has_response():
 		return _nada()

@@ -511,7 +511,7 @@ func _pedir(rota: String, corpo = null) -> Dictionary:
 	h.max_redirects = 0
 	h.body_size_limit = 4_000_000
 	add_child(h)
-	var cab := PackedStringArray(["Content-Type: application/json", "X-Jogo: " + versao()])
+	var cab := cabecalhos()
 	if relogio.get_object() != Time:
 		cab.append("X-Agora: %.3f" % relogio.call())
 	var r := nada
@@ -523,8 +523,18 @@ func _pedir(rota: String, corpo = null) -> Dictionary:
 			if j.parse((v[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary:
 				r = {"codigo": v[1], "dados": j.data}
 	h.queue_free()
+	conferir(r)
+	return r
+
+
+## Vão em todo pedido: sem a versão, o servidor recusa.
+func cabecalhos() -> PackedStringArray:
+	return ["Content-Type: application/json", "X-Jogo: " + versao()]
+
+
+## O servidor não aceita mais esta versão do jogo.
+func conferir(r: Dictionary) -> void:
 	if r.codigo == 426:
 		if site == "":
 			_espera_versao = 0.0
 		_exigir(str(r.dados.get("atualizar", "")))
-	return r
