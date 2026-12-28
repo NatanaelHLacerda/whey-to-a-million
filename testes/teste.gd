@@ -2,8 +2,8 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, missoes, ranking
-## O grupo ranking sobe o servidor local: precisa de Python com boto3 e moto (variável PYTHON, se não for python3).
+## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, missoes, ranking, visitas
+## Os grupos ranking e visitas sobem o servidor local: precisam de Python com boto3 e moto (variável PYTHON, se não for python3).
 
 var _falhas := 0
 var _total := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -1386,13 +1386,21 @@ func _ranking() -> void:
 	_tecla(KEY_TAB)
 	ok(not m.hud._ranking.visible, "TAB de novo fecha")
 
+	Rede.relogio = _relogio
+	var pid := await _subir_servidor()
+	if pid > 0:
+		await _ranking_com_servidor(int(Rede.servidor.split(":")[-1]))
+	_baixar_servidor(pid)
+
+
+## Servidor local numa porta livre. Devolve o processo, ou -1 se ele não respondeu.
+func _subir_servidor() -> int:
 	var livre := TCPServer.new()
 	livre.listen(0, "127.0.0.1")
 	var porta := livre.get_local_port()
 	livre.stop()
 	var py := OS.get_environment("PYTHON") if OS.has_environment("PYTHON") else "python3"
 	var pid := OS.create_process(py, [ProjectSettings.globalize_path("res://servidor/local.py"), str(porta)])
-	Rede.relogio = _relogio
 	Rede.limite = 0.0
 	Rede.servidor = "http://127.0.0.1:%d" % porta
 	var de_pe := false
@@ -1402,9 +1410,14 @@ func _ranking() -> void:
 			break
 		OS.delay_msec(100)
 	ok(de_pe, "servidor local de pé" + ("" if de_pe else ": falta Python com boto3 e moto? (variável PYTHON)"))
-	if de_pe:
-		await _ranking_com_servidor(porta)
-	OS.kill(pid)
+	if not de_pe:
+		OS.kill(pid)
+	return pid if de_pe else -1
+
+
+func _baixar_servidor(pid: int) -> void:
+	if pid > 0:
+		OS.kill(pid)
 	Rede.servidor = ""
 	for f in DirAccess.get_files_at(Rede.pasta) if DirAccess.dir_exists_absolute(Rede.pasta) else PackedStringArray():
 		DirAccess.remove_absolute(Rede.pasta.path_join(f))
@@ -1730,3 +1743,184 @@ func _missoes() -> void:
 	ok(Partida.missao == 9 and m.paisagem.enfeites.size() == 9 and "9 missões" in m.hud._aviso.text, "partida antiga: as que já estavam feitas contam, até a do conserto")
 	await novo_mundo()
 	ok(Partida.missao == 0 and Partida.consertos == 0 and m.paisagem.enfeites.is_empty(), "partida nova recomeça as missões")
+
+
+# ------------------------------------------------------------------ visitas
+
+## Espera de verdade: a conversa com o servidor usa o relógio do computador, e o teste anda mais rápido que ele.
+func _ate(cond: Callable, seg := 12.0) -> bool:
+	var fim := Time.get_ticks_msec() + seg * 1000.0
+	while Time.get_ticks_msec() < fim:
+		if cond.call():
+			return true
+		await get_tree().process_frame
+		OS.delay_msec(2)
+	return false
+
+
+## O outro jogador: fala direto com o servidor, como faria o jogo dele.
+func _outro(chave: String, dono: String, x: float, mais := {}) -> Dictionary:
+	return (await Rede._pedir("/sala", {"chave": chave, "dono": dono, "passos": [200, roundi(x * 100.0) - 100, 0, 3000, 0, 0, roundi(x * 100.0), 0, 3000, 0], "cara": 13, "fala": 0, "vez": 0, "v": 0}.merged(mais, true))).dados
+
+
+func _visitas() -> void:
+	print("Visitas")
+	await novo_mundo()
+	_tecla(KEY_V)
+	ok(m.hud._fazendas.fundo.visible and "não está ligado" in m.hud._fazendas._estado.text, "V abre o navegador e avisa que o modo online está desligado")
+	_tecla(KEY_V)
+	ok(not m.hud._fazendas.fundo.visible and not m.sala.dentro and not m.hud._gente.visible, "sem servidor, ninguém entra e nada aparece")
+	var pid := await _subir_servidor()
+	if pid > 0:
+		await _visitas_com_servidor()
+	Rede.visita = {}
+	Rede.voltou = false
+	Rede.recarregar = func() -> void: get_tree().reload_current_scene()
+	if is_instance_valid(m):
+		m.free()
+	_baixar_servidor(pid)
+
+
+func _visitas_com_servidor() -> void:
+	Rede.recarregar = func() -> void: _recarregou = true
+	var ana := "a".repeat(64)
+	var ana_id := ana.sha256_text().left(24)
+	var planta := [0, -1, 10, 0, 3, 0, 4, 0, 4, 0, 1, 0, 5, 0, -1, 0, 2, 0, 6, 0, 9, 0, 8, 0, 9, 0, 9, 0, 0, 5, 20, 0, 0, 9, 20, 0]
+	var dela := {"chave": ana, "aberta": true, "planta": planta, "vacas": [0, 4, 7, 2, 7, 2], "skills": ["pasto"], "fat": 3_200_000, "missao": 6}
+	await Rede._pedir("/nome", {"chave": ana, "nome": "Ana"})
+	await Rede._pedir("/fazenda", dela)
+
+	# sem nome
+	var tf: TelaFazendas = m.hud._fazendas
+	_tecla(KEY_V)
+	ok(await _ate(func() -> bool: return tf._dados.size() == 1) and "Fazenda de Ana" in _textos(tf._lista) and "Ouro" in _textos(tf._lista), "a lista mostra a fazenda da Ana, com a patente")
+	await tf.entrar(tf._dados[0])
+	ok(m.hud._jogador.visible and Rede.visita.is_empty(), "sem nome, o jogo pede um antes da visita")
+	m.hud._jogador.fechar()
+	ok(await Rede.escolher("Beto", false) == "" and not Rede.aberta, "com nome, a fazenda continua fechada até o jogador abrir")
+	ok((await Rede.fazendas()).lista.size() == 1, "e não aparece na lista")
+	tf._procura.text = "ninguém"
+	tf.atualizar()
+	ok(await _ate(func() -> bool: return "com este nome" in tf._estado.text), "procurar um nome que não existe")
+	tf._procura.text = "ana"
+	tf.atualizar()
+	ok(await _ate(func() -> bool: return tf._dados.size() == 1), "procurar pelo nome")
+	tf._procura.text = ""
+	tf._procura.grab_focus()
+	_tecla(KEY_K)
+	ok(tf.fundo.visible and not m.hud._skills.visible, "escrever o nome não abre outras janelas")
+	tf._procura.release_focus()
+
+	var certo := Rede.servidor
+	Rede.servidor = "http://127.0.0.1:9"
+	ok(await Rede.abrir_fazenda(true) != "" and not Rede.aberta, "sem internet, a fazenda não abre e o jogo diz por quê")
+	ok("ainda não tem as visitas" in Rede.ou_erro({"codigo": 404, "dados": {"erro": "não existe"}}, "").erro, "com o servidor antigo, o aviso explica")
+	Rede.servidor = certo
+
+	# visitar
+	await passos(5)
+	Partida.saldo = 1234.0
+	var numero := Partida.numero
+	var eram: int = m.pecas.size()
+	await tf.entrar(tf._dados[0])
+	ok(_recarregou and Rede.visita.nome == "Ana", "Entrar guarda a partida e troca de fazenda")
+	var arquivo := FileAccess.get_file_as_bytes(Salvo.arquivo)
+	m.free()
+	_abrir_jogo()
+	ok(m.visitando and Partida.jogando and not m.hud._tela.visible, "a visita começa direto, sem tela de início")
+	ok(m.planta() == planta and m.vacas.size() == 3 and m.vacas[0].raca == "holandesa" and m.pecas[7].vacas.size() == 2, "a fazenda é igual à da Ana: peças e vacas")
+	ok(Partida.patente() == 2 and m.paisagem.patente == 2 and m.paisagem.enfeites.size() == 6 and Partida.tem("pasto"), "com a patente, os enfeites e as skills dela")
+	await passos(40)
+	ok(m.produtos.size() + m.caminhao.potes > 0, "a fábrica dela funciona diante da visita (%d potes)" % m.produtos.size())
+	Partida.vender(50_000)
+	perto(Partida.faturamento, 3_200_000, 0, "mas nada é vendido, nem conta para ninguém")
+	for k in [KEY_B, KEY_K, KEY_P, KEY_M]:
+		_tecla(k)
+	ok(not m.hud._janela_aberta(), "loja, skills, patentes e missões ficam na fazenda de cada um")
+	m.jogador.position = Vector3(-2.5, 0.1, 1.5)
+	m.jogador.rotation.y = -PI / 2.0
+	m.jogador.camera.rotation.x = -0.4
+	await passos(0.2)
+	ok(m.jogador.mirar() is Peca and m.jogador.alvo == null and m.jogador.dica() == "", "a visita olha para as máquinas, mas não pega nada")
+	ok(not m.salvar() and not Rede._envia(), "a visita não salva e não conta para o ranking")
+
+	# ver e ser visto
+	ok(await _ate(func() -> bool: return m.sala.dentro), "o servidor põe o Beto na sala")
+	var r := await _outro(ana, ana_id, 5.0)
+	ok(r.gente.size() == 1 and r.gente[0].nome == "Beto", "a Ana vê o Beto")
+	ok(await _ate(func() -> bool: return m.sala.gente.has(ana_id)), "o Beto vê a Ana")
+	var v: Visitante = m.sala.gente[ana_id]
+	ok(v.nome == "Ana" and v.cara == 13 and "Ana" in m.hud._gente_n.text and v._placa.text == "Ana", "com o nome em cima e o personagem que ela escolheu")
+	m.jogador.position = Vector3(20, 0.1, 30)
+	var chegou := false
+	for i in 8:
+		r = await _outro(ana, ana_id, 5.0 + i + 1.0, {"fala": 1, "vez": 1})
+		await _ate(func() -> bool: return false, 0.9)
+		chegou = chegou or v._anima.current_animation in ["walk", "sprint"]
+	var passo_dele: Array = r.gente[0].passos
+	perto(passo_dele[-4] / 100.0, 20.0, 0.1, "a Ana recebe por onde o Beto anda")
+	ok(v.position.x > 9.0 and v.position.x <= 13.1 and chegou, "e o personagem dela caminha até onde ela está (x = %.1f)" % v.position.x)
+	ok("Ana:  Oi!" in m.hud._ouvi.text and v._balao.text == "Oi!", "a fala dela aparece")
+	_tecla(KEY_C)
+	ok(m.hud._falas.visible, "C abre as falas prontas")
+	_tecla(KEY_2)
+	ok(not m.hud._falas.visible and m.jogador.ferramenta == 1, "o número escolhe a fala")
+	await _ate(func() -> bool: return false, 0.5)
+	r = await _outro(ana, ana_id, 13.0)
+	ok(r.gente[0].fala == 2, "e ela chega à Ana")
+
+	# a dona mexe na fábrica
+	var velha: Peca = m.pecas[0]
+	var v2: int = (await Rede._pedir("/fazenda", dela.merged({"planta": planta.slice(0, 28) + [7, 0, -2, 1], "vacas": [0, 4]}, true))).dados.v
+	await _outro(ana, ana_id, 13.0, {"v": v2})
+	ok(await _ate(func() -> bool: return m.pecas.size() == 8) and m.pecas[0] == velha and m.vacas.size() == 1 and m.pecas[7].tipo == "esteira", "o que a dona muda aparece para a visita, sem remontar o resto")
+	await _outro(ana, ana_id, 0, {"sair": true})
+	ok(await _ate(func() -> bool: return m.sala.gente.is_empty()) and "foi embora" in m.hud._aviso.text, "quem sai some")
+
+	# fim da visita
+	_tecla(KEY_ESCAPE)
+	ok(m.hud._t_titulo.text == "VISITA" and "Voltar" in m.hud._t_nova.text, "ESC oferece a volta")
+	m.hud.continuar()
+	await Rede._pedir("/fazenda", {"chave": ana, "aberta": false})
+	ok(await _ate(func() -> bool: return m.hud._t_titulo.text == "FIM DA VISITA") and "fechada" in m.hud._t_texto.text, "se a dona fecha a fazenda, a visita acaba com um aviso")
+	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	_recarregou = false
+	Rede.voltar()
+	ok(_recarregou and FileAccess.get_file_as_bytes(Salvo.arquivo) == arquivo, "a partida salva não mudou durante a visita")
+	m.free()
+	_abrir_jogo()
+	ok(not m.visitando and Partida.jogando and Partida.numero == numero and m.pecas.size() == eram, "e continua de onde parou")
+	perto(Partida.saldo, 1234, 1, "com o mesmo saldo")
+
+	# a minha fazenda aberta
+	tf = m.hud._fazendas
+	_tecla(KEY_V)
+	tf.trocar(2)
+	ok(tf._situacao.text == "FECHADA" and "mesmo quando você não está jogando" in tf.AVISO, "MINHA FAZENDA explica o que os outros veem")
+	tf._caras[7].pressed.emit()
+	await tf._abrir_ou_fechar()
+	_tecla(KEY_V)
+	ok(Rede.aberta and tf._situacao.text == "ABERTA PARA VISITAS", "um clique abre")
+	ok(await _ate(func() -> bool: return m.sala.dentro), "a fazenda vai para o servidor")
+	var minha := Rede.jogador()
+	var d := await Rede.ver_fazenda(minha)
+	ok(d.nome == "Beto" and d.planta == m.planta(), "igual à do jogo")
+	await _outro(ana, minha, 3.0)
+	ok(await _ate(func() -> bool: return m.sala.gente.size() == 1) and m.hud._gente.visible, "o dono vê a visita chegar em até 6 segundos")
+	r = await _outro(ana, minha, 3.0)
+	ok(r.gente[0].cara == 7, "e a visita vê o personagem que ele escolheu")
+	Partida.saldo = 90_000.0
+	m.construir("alimentador", Vector2i(20, 20), 0)
+	ok(await _ate(func() -> bool: return m.sala._v > d.v, 14.0) and (await Rede.ver_fazenda(minha)).planta == m.planta(), "o que o dono constrói chega às visitas em segundos")
+	Rede.carregar()
+	ok(Rede.aberta and Rede.cara == 7, "a escolha fica guardada no computador")
+	await tf._abrir_ou_fechar()
+	ok(not Rede.aberta and await _ate(func() -> bool: return m.sala.gente.is_empty()), "fechar manda a visita embora")
+	ok((await Rede.fazendas()).lista.is_empty(), "e tira a fazenda da lista")
+
+
+var _recarregou := false
+
+
+func _textos(n: Node) -> String:
+	return "\n".join(n.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))

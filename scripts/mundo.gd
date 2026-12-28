@@ -30,10 +30,15 @@ var _racao_vista := {}       # plataforma -> 1 se já avisou que a ração está
 var _racao_espera := 0.0
 var _missao_espera := 1.0
 var _apagada := false       # partida descartada: não salva mais
+var visitando := false       # estou na fazenda de outro jogador
+var sala: Sala
 
 
 func _ready() -> void:
 	Partida.reiniciar()
+	visitando = not Rede.visita.is_empty()
+	Partida.visitando = visitando
+	_apagada = visitando       # a fazenda do outro nunca passa por cima da minha partida
 	Partida.quebrou.connect(_quebrar)
 	ceu = Ceu.new()
 	add_child(ceu)
@@ -45,9 +50,11 @@ func _ready() -> void:
 	caminhao.mundo = self
 	add_child(caminhao)
 	caminhoes.append(caminhao)
-	var salvo := Salvo.ler()
+	var salvo := {} if visitando else Salvo.ler()
 	var prontas := 0
-	if salvo.is_empty():
+	if visitando:
+		aplicar_fazenda(Rede.visita)
+	elif salvo.is_empty():
 		_montar_inicio()
 	jogador = Jogador.new()
 	jogador.mundo = self
@@ -61,10 +68,12 @@ func _ready() -> void:
 			prontas += 1
 		paisagem.enfeitar(Partida.missao)
 	Partida.mudou.connect(_pedir_salvar)
+	sala = Sala.new(self)
+	add_child(sala)
 	hud = Hud.new()
 	hud.mundo = self
 	add_child(hud)
-	if salvo.is_empty() and Salvo.existe():
+	if not visitando and salvo.is_empty() and Salvo.existe():
 		Salvo.separar_defeituoso()
 		hud.nota_inicial("O arquivo da partida salva está com defeito e não abriu. Ele foi guardado à parte.")
 	if prontas > 0:
@@ -85,6 +94,47 @@ func _montar_terreno() -> void:
 		var d := Vector3(0, 20, -51).rotated(Vector3.UP, g * PI / 2.0)
 		Malhas.colisao(parede, Vector3(104, 44, 2) if g % 2 == 0 else Vector3(2, 44, 104), d)
 	add_child(parede)
+
+
+## Monta a fazenda visitada, ou troca nela só o que o dono mudou.
+func aplicar_fazenda(d: Dictionary) -> void:
+	Partida.skills.assign(d.skills)
+	Partida.faturamento = d.fat
+	Partida.missao = d.missao
+	paisagem.promover(Partida.patente())
+	paisagem.enfeitar(Partida.missao)
+	for v in vacas:
+		v.queue_free()
+	vacas.clear()
+	var tem := {}
+	for p in pecas:
+		p.vacas.clear()
+		tem[[p.tipo, p.celula, posmod(p.giro, 4)]] = p
+	var na_ordem: Array[Peca] = []
+	var novas := []
+	for i in range(0, d.planta.size(), 4):
+		var k := [Dados.PLANTA[d.planta[i]], Vector2i(d.planta[i + 1], d.planta[i + 2]), d.planta[i + 3]]
+		na_ordem.append(tem.get(k))
+		if tem.has(k):
+			tem.erase(k)
+		elif Dados.PECAS.has(k[0]):
+			novas.append([i / 4, k])
+	for p: Peca in tem.values():
+		_tirar_do_mapa(p)
+		if p.caminhao:
+			p.caminhao.queue_free()
+		p.queue_free()
+	for n: Array in novas:
+		var p := por_peca(n[1][0], n[1][1], n[1][2])
+		na_ordem[n[0]] = p
+		if p.tipo == "receptor":      # para a visita não achar a fábrica parada
+			p.estoque = Partida.litros_pote() * 4.0
+	for i in range(0, d.vacas.size(), 2):
+		var c := na_ordem[d.vacas[i]]
+		var raca: String = Dados.RACAS.keys()[d.vacas[i + 1]]
+		if c and c.vagas_para(raca) > 0:
+			prender_vaca(chegar_vaca(raca), c)
+	recalcular()
 
 
 ## Começo manual: tudo igual para todos os jogadores.
@@ -111,6 +161,8 @@ func _physics_process(dt: float) -> void:
 			for v in p.vacas_ligadas():
 				v.postos += 1
 	for p in _com_passo:
+		if visitando:
+			p.racao = Dados.COCHO_S      # na visita, ninguém precisa cuidar do cocho
 		p.passo(dt)
 	_centralizar_na_esteira()
 	for c in caminhoes:
@@ -118,8 +170,9 @@ func _physics_process(dt: float) -> void:
 	for e: Peca in docas:
 		e.travar_ponta(docas[e].fora)
 	_recolher_perdidos()
-	_avisar_racao(dt)
-	_ver_missao(dt)
+	if not visitando:
+		_avisar_racao(dt)
+		_ver_missao(dt)
 	ceu.atualizar(Partida.hora())
 	_sem_salvar += dt
 	if _sem_salvar >= Dados.SALVAR_A_CADA:
@@ -512,6 +565,11 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 
 ## Tira a peça do mapa enquanto o jogador a carrega. Ela para de produzir.
 func retirar(p: Peca) -> void:
+	_tirar_do_mapa(p)
+	recalcular()
+
+
+func _tirar_do_mapa(p: Peca) -> void:
 	_marcar(p, false)
 	pecas.erase(p)
 	_com_passo.erase(p)
@@ -521,7 +579,6 @@ func retirar(p: Peca) -> void:
 		p.caminhao.visible = false
 		p.caminhao.collision_layer = 0
 		caminhoes.erase(p.caminhao)
-	recalcular()
 
 
 func _marcar(p: Peca, por: bool) -> void:

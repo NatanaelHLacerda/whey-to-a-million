@@ -11,6 +11,10 @@ O que fica na tabela (pk / sk):
   REG#<registro>/ A              skills e planta da fábrica
   MET#<versão>  / A e B          somas das métricas, sem ligação com o jogador
   SENHA         / A              a senha da página de métricas, embaralhada
+  JOG#<jogador> / FAZ e PLA      a fazenda aberta para visitas: o cartão da lista e a planta
+  FAZENDAS      / <hora...>      as fazendas abertas, das mais recentes para as mais antigas
+  SALA#<dono>   / <jogador>      quem está na fazenda agora e por onde anda. Vale por segundos
+  GENTE         / <dono>         quantas pessoas há em cada fazenda agora
 """
 import base64
 import hashlib
@@ -44,13 +48,19 @@ TRECHO_MS = 150_000          # até aqui é só um sinal que atrasou
 ADIANTE_MS = 30_000
 DIA = 86400
 
+NA_SALA_MS = 15_000          # sem notícia por este tempo, a pessoa já saiu
+CONTAR_MS = 20_000           # de quanto em quanto tempo a sala confere a porta e conta as pessoas
+LOTACAO = 12                 # pessoas em uma fazenda, com o dono
+RACAS_VACA, FALAS, PERSONAGENS, MISSOES = 5, 9, 20, 16
+
 
 class Erro(Exception):
     def __init__(self, codigo, texto):
         self.codigo, self.texto = codigo, texto
 
 
-tabela = boto3.resource("dynamodb").Table(os.environ["TABELA"])
+banco = boto3.resource("dynamodb")
+tabela = banco.Table(os.environ["TABELA"])
 agora = time.time
 
 
@@ -343,6 +353,134 @@ def registro(q):
     return {"skills": i["skills"], "planta": json.loads(zlib.decompress(i["planta"].value))}
 
 
+# ------------------------------------------------------------------ fazendas abertas
+
+JOGADOR = r"[0-9a-f]{24}"
+
+
+def lista_de_numeros(d, campo, cada, limite, lim):
+    v = d.get(campo)
+    if not isinstance(v, list) or len(v) > limite or len(v) % cada or not all(type(n) is int and abs(n) <= lim for n in v):
+        raise Erro(400, f"campo inválido: {campo}")
+    return v
+
+
+def vacas_certas(d, planta):
+    """Lista corrida: número da plataforma na planta, raça..."""
+    v, conta = lista_de_numeros(d, "vacas", 2, 40_000, 20_000), {}
+    for p, r in zip(v[::2], v[1::2]):
+        conta[p] = conta.get(p, 0) + 1
+        if not 0 <= r < RACAS_VACA or not 0 <= p < len(planta) // 4 or planta[p * 4] != 0 or conta[p] > 2:
+            raise Erro(400, "campo inválido: vacas")
+    return v
+
+
+def fazenda(d):
+    """O dono abre a fazenda, atualiza o que os outros veem ou fecha."""
+    jog, ms = quem(d), int(agora() * 1000)
+    if d.get("aberta") is not True:
+        return fechar(jog)
+    eu, velha = pegar("JOG#" + jog), pegar("JOG#" + jog, "FAZ")
+    if not eu:
+        raise Erro(409, "Escolha um nome primeiro")
+    planta, sk = d.get("planta"), d.get("skills")
+    if not planta_certa(planta) or not skills_certas(sk):
+        raise Erro(400, "campo inválido: planta ou skills")
+    tudo = {"planta": planta, "vacas": vacas_certas(d, planta), "skills": sk}
+    expira = int(agora()) + 180 * DIA
+    ordem = velha["ordem"] if velha and ms - int(velha["ordem"][:13]) < 600_000 else f"{ms:013d}#{jog}"
+    cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira}
+    tabela.put_item(Item={"pk": "JOG#" + jog, "sk": "PLA", "expira": expira, "tudo": zlib.compress(json.dumps(tudo, separators=(",", ":")).encode(), 9)})
+    acoes = [("Put", {"Item": cartao, "ConditionExpression": Attr("ordem").eq(velha["ordem"]) if velha else Attr("pk").not_exists()})]
+    if not velha or ordem != velha["ordem"]:
+        acoes.append(("Put", {"Item": {"pk": "FAZENDAS", "sk": ordem, "expira": expira}}))
+        if velha:
+            acoes.append(("Delete", {"Key": {"pk": "FAZENDAS", "sk": velha["ordem"]}}))
+    if not juntas(*acoes):
+        raise Erro(503, "tente de novo")
+    return {"v": ms}
+
+
+def fechar(jog):
+    velha = pegar("JOG#" + jog, "FAZ")
+    with tabela.batch_writer() as lote:
+        for sk in ("FAZ", "PLA"):
+            lote.delete_item(Key={"pk": "JOG#" + jog, "sk": sk})
+        if velha:
+            lote.delete_item(Key={"pk": "FAZENDAS", "sk": velha["ordem"]})
+        lote.delete_item(Key={"pk": "GENTE", "sk": jog})
+        for i in tudo_de("SALA#" + jog):
+            lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
+    return {"fechada": True}
+
+
+def fazendas(q):
+    """As que têm gente primeiro, depois as mais recentes. Com nome, só a daquele jogador."""
+    ms = int(agora() * 1000)
+    gente = {i["sk"]: i for i in tabela.query(KeyConditionExpression=Key("pk").eq("GENTE"), Limit=100)["Items"] if int(i["t"]) > ms - CONTAR_MS - NA_SALA_MS and i["n"]}
+    if q.get("nome"):
+        dono = pegar("NOME#" + (miolo(q["nome"][:40]) or "-"), certo=False)
+        jogs = [dono["dono"]] if dono else []
+    else:
+        novas = tabela.query(KeyConditionExpression=Key("pk").eq("FAZENDAS"), Limit=60, ScanIndexForward=False)["Items"]
+        jogs = list(dict.fromkeys(sorted(gente, key=lambda j: -gente[j]["n"])[:40] + [i["sk"][14:] for i in novas]))
+    if not jogs:
+        return {"lista": []}
+    r = banco.batch_get_item(RequestItems={tabela.name: {"Keys": [{"pk": "JOG#" + j, "sk": "FAZ"} for j in jogs]}})
+    achei = {i["pk"][4:]: i for i in r["Responses"].get(tabela.name, [])}
+    return {"lista": [cartao(achei[j], gente.get(j)) for j in jogs if j in achei]}
+
+
+def cartao(i, g=None):
+    return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"])}
+
+
+def ver_fazenda(q):
+    jog = texto(q, "jogador", JOGADOR)
+    i, p = pegar("JOG#" + jog, "FAZ"), pegar("JOG#" + jog, "PLA")
+    if not i or not p:
+        raise Erro(404, "Esta fazenda está fechada")
+    return {**cartao(i), **json.loads(zlib.decompress(p["tudo"].value))}
+
+
+def sala(d):
+    """Uma vez por segundo: deixo por onde andei e levo por onde os outros andaram."""
+    jog, dono, ms = quem(d), texto(d, "dono", JOGADOR), int(agora() * 1000)
+    todos = tudo_de("SALA#" + dono, ConsistentRead=True)
+    outros = [i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] != jog]
+    eu = next((i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] == jog), None)
+    if d.get("sair"):
+        tabela.delete_item(Key={"pk": "SALA#" + dono, "sk": jog})
+        contar(dono, outros, ms)
+        return {"saiu": True}
+    nome = eu["nome"] if eu else ""
+    if not eu or int(eu["t"]) // CONTAR_MS != ms // CONTAR_MS:
+        conta = pegar("JOG#" + jog)
+        if not conta:
+            raise Erro(409, "Escolha um nome primeiro")
+        if not pegar("JOG#" + dono, "FAZ"):
+            raise Erro(404, "Esta fazenda está fechada")
+        if not eu and jog != dono and len(outros) >= LOTACAO:
+            raise Erro(409, "Esta fazenda está cheia")
+        nome = conta["nome"]
+        contar(dono, outros + [{"sk": jog}], ms)
+        for i in todos:
+            if int(i["t"]) < ms - 4 * NA_SALA_MS and i["sk"] != jog:
+                tabela.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
+    passos = lista_de_numeros(d, "passos", 5, 100, 100_000)      # há quantos ms, x, y, z em cm, giro em graus
+    tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
+                          "cara": inteiro(d, "cara", 0, PERSONAGENS - 1), "fala": inteiro(d, "fala", 0, FALAS), "vez": inteiro(d, "vez", 0, 10 ** 9), "v": inteiro(d, "v", 0, 10 ** 15)})
+    return {"agora": ms, "espera": 1 if outros else 6, "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
+            "gente": [{"jogador": i["sk"], "nome": i["nome"], "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
+
+
+def contar(dono, pessoas, ms):
+    if pessoas:
+        tabela.put_item(Item={"pk": "GENTE", "sk": dono, "n": len(pessoas), "dono": any(i["sk"] == dono for i in pessoas), "t": ms, "expira": ms // 1000 + 3600})
+    else:
+        tabela.delete_item(Key={"pk": "GENTE", "sk": dono})
+
+
 # ------------------------------------------------------------------ nome e dados do jogador
 
 def miolo(nome):
@@ -371,9 +509,10 @@ def trocar_nome(jog, nome, m, bloquear=False):
             acoes.append(("Delete", {"Key": {"pk": "NOME#" + antigo, "sk": "A"}}))
     if not juntas(*acoes):
         raise Erro(409, "Este nome já tem dono")
-    for mel in tudo_de("JOG#" + jog, KeyConditionExpression=Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("MEL#")):
+    melhores = tudo_de("JOG#" + jog, KeyConditionExpression=Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("MEL#"))
+    for onde in [{"pk": "JOG#" + jog, "sk": "FAZ"}] + [{"pk": "RANK#" + m["sk"][4:], "sk": m["ordem"]} for m in melhores]:
         try:
-            tabela.update_item(Key={"pk": "RANK#" + mel["sk"][4:], "sk": mel["ordem"]}, UpdateExpression="SET nome = :n", ConditionExpression=Attr("pk").exists(), ExpressionAttributeValues={":n": nome})
+            tabela.update_item(Key=onde, UpdateExpression="SET nome = :n", ConditionExpression=Attr("pk").exists(), ExpressionAttributeValues={":n": nome})
         except ClientError as e:
             if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
                 raise
@@ -382,6 +521,7 @@ def trocar_nome(jog, nome, m, bloquear=False):
 
 def apagar(d):
     jog = quem(d)
+    fechar(jog)
     itens = tudo_de("JOG#" + jog)
     with tabela.batch_writer() as lote:
         for i in itens:
@@ -435,7 +575,7 @@ def entrar(d, ip, campo):
 
 
 def painel_dados(d):
-    r = {"pontos": [int(x) for x in PONTOS_EM], "versoes": []}
+    r = {"pontos": [int(x) for x in PONTOS_EM], "versoes": [], "fazendas": fazendas({})["lista"]}
     versoes = (pegar("VERSOES") or {}).get("v", set())
     for v in sorted(versoes, key=lambda x: [int(n) for n in x.split(".")], reverse=True)[:10]:
         soma = {}
@@ -446,9 +586,8 @@ def painel_dados(d):
 
 
 def painel_remover(d):
-    versao, reg = texto(d, "versao", VERSAO), texto(d, "reg", r"[0-9a-f]{24}\.[0-9a-f]{32}")
-    jog, partida = reg.split(".")
     if d.get("so_nome"):
+        jog = texto(d, "jogador", JOGADOR)
         for n in range(20):
             novo = f"Fazendeiro {int.from_bytes(os.urandom(2), 'big') % 9000 + 1000}"
             try:
@@ -456,6 +595,8 @@ def painel_remover(d):
             except Erro:
                 pass
         raise Erro(503, "tente de novo")
+    versao, reg = texto(d, "versao", VERSAO), texto(d, "reg", r"[0-9a-f]{24}\.[0-9a-f]{32}")
+    jog, partida = reg.split(".")
     mel = pegar("JOG#" + jog, "MEL#" + versao)
     if not mel or mel["reg"] != reg:
         raise Erro(404, "este tempo já não está no ranking")
@@ -480,8 +621,12 @@ def atender(metodo, caminho, q, corpo, ip):
             return ranking(q)
         if caminho == "/registro":
             return registro(q)
+        if caminho == "/fazendas":
+            return fazendas(q)
+        if caminho == "/fazenda":
+            return ver_fazenda(q)
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
     if metodo != "POST" or not acao:
         raise Erro(404, "não existe")
     if len(corpo) > 700_000:

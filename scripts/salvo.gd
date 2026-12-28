@@ -15,7 +15,7 @@ const CAMINHAO := ["potes", "fora", "relogio", "position", "rotation"]
 const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position", "rotation", "velocity"]
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
-	"partida": ["jogando", "_gastos", "_gasto_t"],
+	"partida": ["jogando", "visitando", "_gastos", "_gasto_t"],
 	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "_nivel", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
 	"vaca": ["cercado", "segurado", "postos", "_anima"],
 	"produto": ["segurado", "espera"],

@@ -1,4 +1,4 @@
-# Servidor do ranking mundial
+# Servidor do ranking e das visitas
 
 Um arquivo só, `modelo.yaml`, monta tudo na AWS: o servidor, o banco de dados, o limite de pedidos e o aviso de gasto.
 
@@ -51,6 +51,14 @@ Tudo na região **South America (São Paulo)**. Os nomes dos botões podem mudar
 
 Outro jeito, num computador: em **Create stack**, **Upload a template file** e enviar `modelo.yaml`. Com o campo **Email** preenchido, o aviso de gasto é criado junto.
 
+## Visitas
+
+- **Como funciona:** com gente na mesma fazenda, cada jogo manda por onde o jogador andou e recebe o caminho dos outros, uma vez por segundo. Sozinho, uma vez a cada 6 segundos.
+- **Quanto custa:** perto de 1 centavo de dólar por jogador a cada hora com companhia, pelos preços da AWS em São Paulo de dezembro de 2026.
+- **Limite:** 40 notícias por segundo, ou seja, umas 40 pessoas em visita ao mesmo tempo. Passando disso, alguns movimentos falham. Para aumentar, mude `POST /sala` em `modelo_base.yaml`.
+- **Nome ofensivo:** a página de métricas mostra as fazendas abertas e troca o nome por um neutro.
+- **O que fica guardado:** a última versão da fazenda de quem abriu, até ele fechar, apagar os dados ou passar 180 dias sem jogar com ela aberta.
+
 ## Bom saber
 
 - O aviso de gasto olha a conta inteira da AWS, não só o jogo. Ele avisa, mas não desliga nada, e pode levar algumas horas.
@@ -65,6 +73,7 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 | Arquivo | O que é |
 |---|---|
 | `funcao.py` | O servidor |
+| `../scripts/sala.gd` | O lado do jogo nas visitas ao vivo |
 | `painel.html` | A página de métricas |
 | `modelo_base.yaml` | O que é criado na AWS |
 | `montar.py` | Junta os três em `modelo.yaml`. Rode depois de mudar qualquer um |

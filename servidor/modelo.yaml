@@ -47,7 +47,7 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
-                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchWriteItem']
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchWriteItem', 'dynamodb:BatchGetItem']
                 Resource: !GetAtt Tabela.Arn
               - Effect: Allow
                 Action: ['logs:CreateLogStream', 'logs:PutLogEvents']
@@ -84,6 +84,10 @@ Resources:
             REG#<registro>/ A              skills e planta da fábrica
             MET#<versão>  / A e B          somas das métricas, sem ligação com o jogador
             SENHA         / A              a senha da página de métricas, embaralhada
+            JOG#<jogador> / FAZ e PLA      a fazenda aberta para visitas: o cartão da lista e a planta
+            FAZENDAS      / <hora...>      as fazendas abertas, das mais recentes para as mais antigas
+            SALA#<dono>   / <jogador>      quem está na fazenda agora e por onde anda. Vale por segundos
+            GENTE         / <dono>         quantas pessoas há em cada fazenda agora
           """
           import base64
           import hashlib
@@ -99,7 +103,7 @@ Resources:
           from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder, Key
           from botocore.exceptions import ClientError
 
-          PAINEL = '<!doctype html>\n<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">\n<title>Whey to a Million: m\xe9tricas</title>\n<style>\n:root{--fundo:#f2f6f6;--cartao:#fff;--texto:#142b38;--fraco:#536b76;--linha:#d5e0e2;--barra:#0b7e86;--trilho:#e3ecec;--perigo:#b3362b}\n@media(prefers-color-scheme:dark){:root{--fundo:#0f1e27;--cartao:#182d39;--texto:#eef5f5;--fraco:#a3bac2;--linha:#2a4350;--barra:#35b3b3;--trilho:#26404d;--perigo:#ff9c8f}}\n*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}\nmain{max-width:720px;margin:0 auto;padding:18px 16px 60px}h1{font-size:20px;margin:4px 0 16px}h2{font-size:16px;margin:0 0 4px}\nsection{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:16px;margin:0 0 14px}\n.nota{color:var(--fraco);font-size:14px;margin:0 0 12px}.num{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.num b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.num span{color:var(--fraco);font-size:13px}\n.l{display:grid;grid-template-columns:minmax(96px,34%) 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:14px}.l i{display:block;height:12px;border-radius:4px;background:var(--trilho);overflow:hidden}.l i u{display:block;height:100%;background:var(--barra)}.l em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;min-width:52px}.funil .l{grid-template-columns:84px 1fr 122px}\ninput,select,button{font:inherit;min-height:44px;border-radius:9px;border:1px solid var(--linha);padding:8px 12px;background:var(--cartao);color:var(--texto);width:100%}\nbutton{background:var(--barra);color:#fff;border:0;font-weight:600}label{display:block;font-size:14px;margin:0 0 6px;color:var(--fraco)}form button{margin-top:12px}\n@media(prefers-color-scheme:dark){button{color:#0f1e27}}\n.t{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;border-top:1px solid var(--linha);padding:8px 0}.t:first-of-type{border:0}.t div{overflow-wrap:anywhere}.t small{color:var(--fraco)}\ndetails{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}\n#erro,#erro2{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}\n</style>\n<main><h1>Whey to a Million: m\xe9tricas</h1>\n<form id="entrar"><section><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><button>Entrar</button><p id="erro" role="alert"></p></section></form>\n<form id="criar" hidden><section><h2>Crie a sua senha</h2><p class="nota">\xc9 ela que abre esta p\xe1gina. Guarde bem. Se esquecer, volte por este mesmo endere\xe7o.</p><label for="nova">Senha nova, com 10 letras ou mais</label><input id="nova" type="password" autocomplete="new-password" minlength="10" maxlength="60" required><label for="nova2" style="margin-top:12px">Repita a senha</label><input id="nova2" type="password" autocomplete="new-password" required><button>Guardar e entrar</button><p id="erro2" role="alert"></p></section></form>\n<div id="tudo" hidden><section><label for="versao">Vers\xe3o do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>\n<script>\nconst $=i=>document.getElementById(i);let D,senha=\'\'\nconst NOMES={pasto:\'Pasto melhor\',negociador:\'Bom negociador\',obra:\'Obra barata\',rebanho:\'Rebanho forte\',reguladas:\'M\xe1quinas reguladas\',lote:\'Compra em lote\',transporte:\'Transporte barato\',maxima:\'Produ\xe7\xe3o m\xe1xima\',coleta:\'Coleta autom\xe1tica\',firme:\'Esteira firme\',manutencao:\'Manuten\xe7\xe3o\',concentrado:\'Whey concentrado\'}\nconst n=v=>v.toLocaleString(\'pt-BR\'),relogio=s=>Math.floor(s/3600)+\':\'+String(Math.floor(s/60)%60).padStart(2,\'0\')+\':\'+String(Math.floor(s)%60).padStart(2,\'0\'),pc=(a,b)=>b?Math.round(100*a/b)+\'%\':\'0%\'\nfunction el(tag,txt,pai,classe){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(classe)e.className=classe;if(pai)pai.append(e);return e}\nasync function pedir(rota,extra){const r=await fetch(rota,{method:\'POST\',body:JSON.stringify({senha,...extra})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||\'O servidor n\xe3o respondeu\');return j}\nfunction bloco(t,nota){const s=el(\'section\',null,$(\'corpo\'));el(\'h2\',t,s);el(\'p\',nota,s,\'nota\');return s}\nfunction barra(pai,nome,v,max,rotulo){const l=el(\'div\',null,pai,\'l\');el(\'span\',nome,l);const u=el(\'u\',null,el(\'i\',null,l));u.style.width=(max?100*v/max:0)+\'%\';el(\'em\',rotulo,l)}\nfunction lista(pai,pares,total){pares=pares.filter(p=>p[1]).sort((a,b)=>b[1]-a[1]);if(!pares.length)return el(\'p\',\'Ainda sem dados.\',pai,\'nota\');for(const[k,v]of pares)barra(pai,k,v,pares[0][1],pc(v,total))}\nfunction mostrar(){const V=D.versoes[$(\'versao\').value],c=$(\'corpo\');c.textContent=\'\';if(!V)return el(\'p\',\'Nenhuma m\xe9trica chegou ainda. S\xf3 conta quem marca "Aceito enviar tamb\xe9m dados de jogo" e joga alguns minutos com internet.\',c,\'nota\')\nconst s=V.soma,x=k=>s[k]||0,ini=x(\'comecou\')\nlet b=bloco(\'Partidas\',\'S\xf3 de quem aceitou enviar os dados de jogo.\'),g=el(\'div\',null,b,\'num\');for(const[a,t]of[[n(ini),\'come\xe7adas\'],[n(x(\'terminou\')),\'terminadas\'],[x(\'terminou\')?relogio(x(\'t_final\')/x(\'terminou\')):\'\u2013\',\'tempo m\xe9dio\']]){const d=el(\'div\',null,g);el(\'b\',a,d);el(\'span\',t,d)}\nb=bloco(\'At\xe9 onde as pessoas chegam\',\'Faturamento de cada ponto de skill. A queda entre uma linha e a seguinte \xe9 quem parou ali ou ainda est\xe1 jogando. O tempo ao lado \xe9 a m\xe9dia at\xe9 chegar ali.\');b.className=\'funil\';barra(b,\'Come\xe7o\',ini,ini,n(ini))\nD.pontos.forEach((p,i)=>barra(b,\'$ \'+n(p),x(`p${i}_n`),ini,pc(x(`p${i}_n`),ini)+(x(`p${i}_n`)?\' \u2022 \'+relogio(x(`p${i}_t`)/x(`p${i}_n`)):\'\')));barra(b,\'$ 1.000.000\',x(\'terminou\'),ini,pc(x(\'terminou\'),ini))\nconst g2=Object.entries(s).filter(([k])=>k.startsWith(\'g_\')).map(([k,v])=>[k.slice(2),v]);b=bloco(\'Gargalo\',\'Parte do tempo de jogo em que cada um segurou a produ\xe7\xe3o.\');lista(b,g2,g2.reduce((a,p)=>a+p[1],0))\nb=bloco(\'Skills\',\'De cada 100 partidas come\xe7adas, quantas escolheram.\');lista(b,Object.entries(NOMES).map(([k,v])=>[v,x(\'s_\'+k)]),ini)\nb=bloco(\'Velocidade no computador dos jogadores\',\'Imagens por segundo. O jogo fica bom a partir de 50.\');for(const[k,t]of[[\'f\',\'F\xe1brica com menos de 300 produtos soltos\'],[\'c\',\'F\xe1brica com 300 ou mais\']]){const tot=x(k+0)+x(k+1)+x(k+2);el(\'p\',t,b,\'nota\').style.margin=\'10px 0 2px\';if(!tot){el(\'p\',\'Ainda sem dados.\',b,\'nota\');continue}[\'Menos de 30\',\'De 30 a 50\',\'50 ou mais\'].forEach((q,i)=>barra(b,q,x(k+i),tot,pc(x(k+i),tot)))}\nb=bloco(\'Ranking\',\'Os 100 melhores desta vers\xe3o.\');if(!V.ranking.length)el(\'p\',\'Ainda ningu\xe9m bateu a meta.\',b,\'nota\')\nV.ranking.forEach((r,i)=>{const t=el(\'div\',null,b,\'t\');el(\'small\',i+1+\'\xba\',t);const d=el(\'div\',r.nome,t);el(\'br\',null,d);el(\'small\',new Date(r.quando).toLocaleString(\'pt-BR\'),d);el(\'b\',relogio(r.tempo/1000),t);const m=el(\'details\',null,t);el(\'summary\',\'Remover\',m)\nfor(const[txt,so]of[[\'Tirar este tempo do ranking\',false],[\'Trocar o nome por um neutro\',true]])el(\'button\',txt,m).onclick=async()=>{if(!confirm(txt+\': \'+r.nome+\'?\'))return;try{await pedir(\'/painel/remover\',{versao:V.versao,reg:r.reg,so_nome:so});await carregar()}catch(e){alert(e.message)}}})}\nasync function carregar(){const antes=$(\'versao\').value;D=await pedir(\'/painel/dados\');$(\'versao\').textContent=\'\';D.versoes.forEach((v,i)=>{el(\'option\',v.versao,$(\'versao\')).value=i});if(antes&&D.versoes[antes])$(\'versao\').value=antes;$(\'entrar\').hidden=true;$(\'tudo\').hidden=false;mostrar()}\nconst codigo=location.hash.slice(1);if(codigo){$(\'entrar\').hidden=true;$(\'criar\').hidden=false}\n$(\'criar\').onsubmit=async e=>{e.preventDefault();const s=$(\'nova\').value;if(s!==$(\'nova2\').value){$(\'erro2\').textContent=\'As duas senhas n\xe3o s\xe3o iguais.\';return}$(\'erro2\').textContent=\'\';try{await pedir(\'/painel/senha\',{codigo,nova:s});senha=s;history.replaceState(null,\'\',\'/painel\');$(\'criar\').hidden=true;$(\'entrar\').hidden=false;await carregar()}catch(x){$(\'erro2\').textContent=x.message;$(\'erro\').textContent=x.message}}\n$(\'versao\').onchange=mostrar;$(\'entrar\').onsubmit=async e=>{e.preventDefault();senha=$(\'senha\').value;$(\'erro\').textContent=\'\';try{await carregar()}catch(x){$(\'erro\').textContent=x.message}}\n</script></html>\n'
+          PAINEL = '<!doctype html>\n<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">\n<title>Whey to a Million: m\xe9tricas</title>\n<style>\n:root{--fundo:#f2f6f6;--cartao:#fff;--texto:#142b38;--fraco:#536b76;--linha:#d5e0e2;--barra:#0b7e86;--trilho:#e3ecec;--perigo:#b3362b}\n@media(prefers-color-scheme:dark){:root{--fundo:#0f1e27;--cartao:#182d39;--texto:#eef5f5;--fraco:#a3bac2;--linha:#2a4350;--barra:#35b3b3;--trilho:#26404d;--perigo:#ff9c8f}}\n*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}\nmain{max-width:720px;margin:0 auto;padding:18px 16px 60px}h1{font-size:20px;margin:4px 0 16px}h2{font-size:16px;margin:0 0 4px}\nsection{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:16px;margin:0 0 14px}\n.nota{color:var(--fraco);font-size:14px;margin:0 0 12px}.num{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.num b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.num span{color:var(--fraco);font-size:13px}\n.l{display:grid;grid-template-columns:minmax(96px,34%) 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:14px}.l i{display:block;height:12px;border-radius:4px;background:var(--trilho);overflow:hidden}.l i u{display:block;height:100%;background:var(--barra)}.l em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;min-width:52px}.funil .l{grid-template-columns:84px 1fr 122px}\ninput,select,button{font:inherit;min-height:44px;border-radius:9px;border:1px solid var(--linha);padding:8px 12px;background:var(--cartao);color:var(--texto);width:100%}\nbutton{background:var(--barra);color:#fff;border:0;font-weight:600}label{display:block;font-size:14px;margin:0 0 6px;color:var(--fraco)}form button{margin-top:12px}\n@media(prefers-color-scheme:dark){button{color:#0f1e27}}\n.t{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;border-top:1px solid var(--linha);padding:8px 0}.t:first-of-type{border:0}.t div{overflow-wrap:anywhere}.t small{color:var(--fraco)}\ndetails{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}\n#erro,#erro2{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}\n</style>\n<main><h1>Whey to a Million: m\xe9tricas</h1>\n<form id="entrar"><section><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><button>Entrar</button><p id="erro" role="alert"></p></section></form>\n<form id="criar" hidden><section><h2>Crie a sua senha</h2><p class="nota">\xc9 ela que abre esta p\xe1gina. Guarde bem. Se esquecer, volte por este mesmo endere\xe7o.</p><label for="nova">Senha nova, com 10 letras ou mais</label><input id="nova" type="password" autocomplete="new-password" minlength="10" maxlength="60" required><label for="nova2" style="margin-top:12px">Repita a senha</label><input id="nova2" type="password" autocomplete="new-password" required><button>Guardar e entrar</button><p id="erro2" role="alert"></p></section></form>\n<div id="tudo" hidden><section><label for="versao">Vers\xe3o do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>\n<script>\nconst $=i=>document.getElementById(i);let D,senha=\'\'\nconst NOMES={pasto:\'Pasto melhor\',negociador:\'Bom negociador\',obra:\'Obra barata\',rebanho:\'Rebanho forte\',reguladas:\'M\xe1quinas reguladas\',lote:\'Compra em lote\',transporte:\'Transporte barato\',maxima:\'Produ\xe7\xe3o m\xe1xima\',coleta:\'Coleta autom\xe1tica\',firme:\'Esteira firme\',manutencao:\'Manuten\xe7\xe3o\',concentrado:\'Whey concentrado\'}\nconst n=v=>v.toLocaleString(\'pt-BR\'),relogio=s=>Math.floor(s/3600)+\':\'+String(Math.floor(s/60)%60).padStart(2,\'0\')+\':\'+String(Math.floor(s)%60).padStart(2,\'0\'),pc=(a,b)=>b?Math.round(100*a/b)+\'%\':\'0%\'\nfunction el(tag,txt,pai,classe){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(classe)e.className=classe;if(pai)pai.append(e);return e}\nasync function pedir(rota,extra){const r=await fetch(rota,{method:\'POST\',body:JSON.stringify({senha,...extra})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||\'O servidor n\xe3o respondeu\');return j}\nfunction bloco(t,nota){const s=el(\'section\',null,$(\'corpo\'));el(\'h2\',t,s);el(\'p\',nota,s,\'nota\');return s}\nfunction barra(pai,nome,v,max,rotulo){const l=el(\'div\',null,pai,\'l\');el(\'span\',nome,l);const u=el(\'u\',null,el(\'i\',null,l));u.style.width=(max?100*v/max:0)+\'%\';el(\'em\',rotulo,l)}\nfunction lista(pai,pares,total){pares=pares.filter(p=>p[1]).sort((a,b)=>b[1]-a[1]);if(!pares.length)return el(\'p\',\'Ainda sem dados.\',pai,\'nota\');for(const[k,v]of pares)barra(pai,k,v,pares[0][1],pc(v,total))}\nfunction mudar(m,txt,nome,corpo){el(\'button\',txt,m).onclick=async()=>{if(!confirm(txt+\': \'+nome+\'?\'))return;try{await pedir(\'/painel/remover\',corpo);await carregar()}catch(e){alert(e.message)}}}\nfunction visitas(){const b=bloco(\'Fazendas abertas\',\'As que qualquer jogador pode visitar.\');if(!D.fazendas.length)el(\'p\',\'Nenhuma ainda.\',b,\'nota\');for(const f of D.fazendas){const t=el(\'div\',null,b,\'t\');el(\'small\',f.gente||\'\',t);el(\'div\',f.nome,t);el(\'b\',\'$ \'+n(f.fat),t);const m=el(\'details\',null,t);el(\'summary\',\'Nome ofensivo?\',m);mudar(m,\'Trocar o nome por um neutro\',f.nome,{jogador:f.jogador,so_nome:true})}}\nfunction mostrar(){const V=D.versoes[$(\'versao\').value],c=$(\'corpo\');c.textContent=\'\';visitas();if(!V)return el(\'p\',\'Nenhuma m\xe9trica chegou ainda. S\xf3 conta quem marca "Aceito enviar tamb\xe9m dados de jogo" e joga alguns minutos com internet.\',c,\'nota\')\nconst s=V.soma,x=k=>s[k]||0,ini=x(\'comecou\')\nlet b=bloco(\'Partidas\',\'S\xf3 de quem aceitou enviar os dados de jogo.\'),g=el(\'div\',null,b,\'num\');for(const[a,t]of[[n(ini),\'come\xe7adas\'],[n(x(\'terminou\')),\'terminadas\'],[x(\'terminou\')?relogio(x(\'t_final\')/x(\'terminou\')):\'\u2013\',\'tempo m\xe9dio\']]){const d=el(\'div\',null,g);el(\'b\',a,d);el(\'span\',t,d)}\nb=bloco(\'At\xe9 onde as pessoas chegam\',\'Faturamento de cada ponto de skill. A queda entre uma linha e a seguinte \xe9 quem parou ali ou ainda est\xe1 jogando. O tempo ao lado \xe9 a m\xe9dia at\xe9 chegar ali.\');b.className=\'funil\';barra(b,\'Come\xe7o\',ini,ini,n(ini))\nD.pontos.forEach((p,i)=>barra(b,\'$ \'+n(p),x(`p${i}_n`),ini,pc(x(`p${i}_n`),ini)+(x(`p${i}_n`)?\' \u2022 \'+relogio(x(`p${i}_t`)/x(`p${i}_n`)):\'\')));barra(b,\'$ 1.000.000\',x(\'terminou\'),ini,pc(x(\'terminou\'),ini))\nconst g2=Object.entries(s).filter(([k])=>k.startsWith(\'g_\')).map(([k,v])=>[k.slice(2),v]);b=bloco(\'Gargalo\',\'Parte do tempo de jogo em que cada um segurou a produ\xe7\xe3o.\');lista(b,g2,g2.reduce((a,p)=>a+p[1],0))\nb=bloco(\'Skills\',\'De cada 100 partidas come\xe7adas, quantas escolheram.\');lista(b,Object.entries(NOMES).map(([k,v])=>[v,x(\'s_\'+k)]),ini)\nb=bloco(\'Velocidade no computador dos jogadores\',\'Imagens por segundo. O jogo fica bom a partir de 50.\');for(const[k,t]of[[\'f\',\'F\xe1brica com menos de 300 produtos soltos\'],[\'c\',\'F\xe1brica com 300 ou mais\']]){const tot=x(k+0)+x(k+1)+x(k+2);el(\'p\',t,b,\'nota\').style.margin=\'10px 0 2px\';if(!tot){el(\'p\',\'Ainda sem dados.\',b,\'nota\');continue}[\'Menos de 30\',\'De 30 a 50\',\'50 ou mais\'].forEach((q,i)=>barra(b,q,x(k+i),tot,pc(x(k+i),tot)))}\nb=bloco(\'Ranking\',\'Os 100 melhores desta vers\xe3o.\');if(!V.ranking.length)el(\'p\',\'Ainda ningu\xe9m bateu a meta.\',b,\'nota\')\nV.ranking.forEach((r,i)=>{const t=el(\'div\',null,b,\'t\');el(\'small\',i+1+\'\xba\',t);const d=el(\'div\',r.nome,t);el(\'br\',null,d);el(\'small\',new Date(r.quando).toLocaleString(\'pt-BR\'),d);el(\'b\',relogio(r.tempo/1000),t);const m=el(\'details\',null,t);el(\'summary\',\'Remover\',m)\nmudar(m,\'Tirar este tempo do ranking\',r.nome,{versao:V.versao,reg:r.reg});mudar(m,\'Trocar o nome por um neutro\',r.nome,{jogador:r.reg.slice(0,24),so_nome:true})})}\nasync function carregar(){const antes=$(\'versao\').value;D=await pedir(\'/painel/dados\');$(\'versao\').textContent=\'\';D.versoes.forEach((v,i)=>{el(\'option\',v.versao,$(\'versao\')).value=i});if(antes&&D.versoes[antes])$(\'versao\').value=antes;$(\'entrar\').hidden=true;$(\'tudo\').hidden=false;mostrar()}\nconst codigo=location.hash.slice(1);if(codigo){$(\'entrar\').hidden=true;$(\'criar\').hidden=false}\n$(\'criar\').onsubmit=async e=>{e.preventDefault();const s=$(\'nova\').value;if(s!==$(\'nova2\').value){$(\'erro2\').textContent=\'As duas senhas n\xe3o s\xe3o iguais.\';return}$(\'erro2\').textContent=\'\';try{await pedir(\'/painel/senha\',{codigo,nova:s});senha=s;history.replaceState(null,\'\',\'/painel\');$(\'criar\').hidden=true;$(\'entrar\').hidden=false;await carregar()}catch(x){$(\'erro2\').textContent=x.message;$(\'erro\').textContent=x.message}}\n$(\'versao\').onchange=mostrar;$(\'entrar\').onsubmit=async e=>{e.preventDefault();senha=$(\'senha\').value;$(\'erro\').textContent=\'\';try{await carregar()}catch(x){$(\'erro\').textContent=x.message}}\n</script></html>\n'
 
           META = 1_000_000
           POTE = 130
@@ -117,13 +121,19 @@ Resources:
           ADIANTE_MS = 30_000
           DIA = 86400
 
+          NA_SALA_MS = 15_000          # sem notícia por este tempo, a pessoa já saiu
+          CONTAR_MS = 20_000           # de quanto em quanto tempo a sala confere a porta e conta as pessoas
+          LOTACAO = 12                 # pessoas em uma fazenda, com o dono
+          RACAS_VACA, FALAS, PERSONAGENS, MISSOES = 5, 9, 20, 16
+
 
           class Erro(Exception):
               def __init__(self, codigo, texto):
                   self.codigo, self.texto = codigo, texto
 
 
-          tabela = boto3.resource("dynamodb").Table(os.environ["TABELA"])
+          banco = boto3.resource("dynamodb")
+          tabela = banco.Table(os.environ["TABELA"])
           agora = time.time
 
 
@@ -416,6 +426,134 @@ Resources:
               return {"skills": i["skills"], "planta": json.loads(zlib.decompress(i["planta"].value))}
 
 
+          # ------------------------------------------------------------------ fazendas abertas
+
+          JOGADOR = r"[0-9a-f]{24}"
+
+
+          def lista_de_numeros(d, campo, cada, limite, lim):
+              v = d.get(campo)
+              if not isinstance(v, list) or len(v) > limite or len(v) % cada or not all(type(n) is int and abs(n) <= lim for n in v):
+                  raise Erro(400, f"campo inválido: {campo}")
+              return v
+
+
+          def vacas_certas(d, planta):
+              """Lista corrida: número da plataforma na planta, raça..."""
+              v, conta = lista_de_numeros(d, "vacas", 2, 40_000, 20_000), {}
+              for p, r in zip(v[::2], v[1::2]):
+                  conta[p] = conta.get(p, 0) + 1
+                  if not 0 <= r < RACAS_VACA or not 0 <= p < len(planta) // 4 or planta[p * 4] != 0 or conta[p] > 2:
+                      raise Erro(400, "campo inválido: vacas")
+              return v
+
+
+          def fazenda(d):
+              """O dono abre a fazenda, atualiza o que os outros veem ou fecha."""
+              jog, ms = quem(d), int(agora() * 1000)
+              if d.get("aberta") is not True:
+                  return fechar(jog)
+              eu, velha = pegar("JOG#" + jog), pegar("JOG#" + jog, "FAZ")
+              if not eu:
+                  raise Erro(409, "Escolha um nome primeiro")
+              planta, sk = d.get("planta"), d.get("skills")
+              if not planta_certa(planta) or not skills_certas(sk):
+                  raise Erro(400, "campo inválido: planta ou skills")
+              tudo = {"planta": planta, "vacas": vacas_certas(d, planta), "skills": sk}
+              expira = int(agora()) + 180 * DIA
+              ordem = velha["ordem"] if velha and ms - int(velha["ordem"][:13]) < 600_000 else f"{ms:013d}#{jog}"
+              cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira}
+              tabela.put_item(Item={"pk": "JOG#" + jog, "sk": "PLA", "expira": expira, "tudo": zlib.compress(json.dumps(tudo, separators=(",", ":")).encode(), 9)})
+              acoes = [("Put", {"Item": cartao, "ConditionExpression": Attr("ordem").eq(velha["ordem"]) if velha else Attr("pk").not_exists()})]
+              if not velha or ordem != velha["ordem"]:
+                  acoes.append(("Put", {"Item": {"pk": "FAZENDAS", "sk": ordem, "expira": expira}}))
+                  if velha:
+                      acoes.append(("Delete", {"Key": {"pk": "FAZENDAS", "sk": velha["ordem"]}}))
+              if not juntas(*acoes):
+                  raise Erro(503, "tente de novo")
+              return {"v": ms}
+
+
+          def fechar(jog):
+              velha = pegar("JOG#" + jog, "FAZ")
+              with tabela.batch_writer() as lote:
+                  for sk in ("FAZ", "PLA"):
+                      lote.delete_item(Key={"pk": "JOG#" + jog, "sk": sk})
+                  if velha:
+                      lote.delete_item(Key={"pk": "FAZENDAS", "sk": velha["ordem"]})
+                  lote.delete_item(Key={"pk": "GENTE", "sk": jog})
+                  for i in tudo_de("SALA#" + jog):
+                      lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
+              return {"fechada": True}
+
+
+          def fazendas(q):
+              """As que têm gente primeiro, depois as mais recentes. Com nome, só a daquele jogador."""
+              ms = int(agora() * 1000)
+              gente = {i["sk"]: i for i in tabela.query(KeyConditionExpression=Key("pk").eq("GENTE"), Limit=100)["Items"] if int(i["t"]) > ms - CONTAR_MS - NA_SALA_MS and i["n"]}
+              if q.get("nome"):
+                  dono = pegar("NOME#" + (miolo(q["nome"][:40]) or "-"), certo=False)
+                  jogs = [dono["dono"]] if dono else []
+              else:
+                  novas = tabela.query(KeyConditionExpression=Key("pk").eq("FAZENDAS"), Limit=60, ScanIndexForward=False)["Items"]
+                  jogs = list(dict.fromkeys(sorted(gente, key=lambda j: -gente[j]["n"])[:40] + [i["sk"][14:] for i in novas]))
+              if not jogs:
+                  return {"lista": []}
+              r = banco.batch_get_item(RequestItems={tabela.name: {"Keys": [{"pk": "JOG#" + j, "sk": "FAZ"} for j in jogs]}})
+              achei = {i["pk"][4:]: i for i in r["Responses"].get(tabela.name, [])}
+              return {"lista": [cartao(achei[j], gente.get(j)) for j in jogs if j in achei]}
+
+
+          def cartao(i, g=None):
+              return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"])}
+
+
+          def ver_fazenda(q):
+              jog = texto(q, "jogador", JOGADOR)
+              i, p = pegar("JOG#" + jog, "FAZ"), pegar("JOG#" + jog, "PLA")
+              if not i or not p:
+                  raise Erro(404, "Esta fazenda está fechada")
+              return {**cartao(i), **json.loads(zlib.decompress(p["tudo"].value))}
+
+
+          def sala(d):
+              """Uma vez por segundo: deixo por onde andei e levo por onde os outros andaram."""
+              jog, dono, ms = quem(d), texto(d, "dono", JOGADOR), int(agora() * 1000)
+              todos = tudo_de("SALA#" + dono, ConsistentRead=True)
+              outros = [i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] != jog]
+              eu = next((i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] == jog), None)
+              if d.get("sair"):
+                  tabela.delete_item(Key={"pk": "SALA#" + dono, "sk": jog})
+                  contar(dono, outros, ms)
+                  return {"saiu": True}
+              nome = eu["nome"] if eu else ""
+              if not eu or int(eu["t"]) // CONTAR_MS != ms // CONTAR_MS:
+                  conta = pegar("JOG#" + jog)
+                  if not conta:
+                      raise Erro(409, "Escolha um nome primeiro")
+                  if not pegar("JOG#" + dono, "FAZ"):
+                      raise Erro(404, "Esta fazenda está fechada")
+                  if not eu and jog != dono and len(outros) >= LOTACAO:
+                      raise Erro(409, "Esta fazenda está cheia")
+                  nome = conta["nome"]
+                  contar(dono, outros + [{"sk": jog}], ms)
+                  for i in todos:
+                      if int(i["t"]) < ms - 4 * NA_SALA_MS and i["sk"] != jog:
+                          tabela.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
+              passos = lista_de_numeros(d, "passos", 5, 100, 100_000)      # há quantos ms, x, y, z em cm, giro em graus
+              tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
+                                    "cara": inteiro(d, "cara", 0, PERSONAGENS - 1), "fala": inteiro(d, "fala", 0, FALAS), "vez": inteiro(d, "vez", 0, 10 ** 9), "v": inteiro(d, "v", 0, 10 ** 15)})
+              return {"agora": ms, "espera": 1 if outros else 6, "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
+                      "gente": [{"jogador": i["sk"], "nome": i["nome"], "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
+
+
+          def contar(dono, pessoas, ms):
+              if pessoas:
+                  tabela.put_item(Item={"pk": "GENTE", "sk": dono, "n": len(pessoas), "dono": any(i["sk"] == dono for i in pessoas), "t": ms, "expira": ms // 1000 + 3600})
+              else:
+                  tabela.delete_item(Key={"pk": "GENTE", "sk": dono})
+
+
           # ------------------------------------------------------------------ nome e dados do jogador
 
           def miolo(nome):
@@ -444,9 +582,10 @@ Resources:
                       acoes.append(("Delete", {"Key": {"pk": "NOME#" + antigo, "sk": "A"}}))
               if not juntas(*acoes):
                   raise Erro(409, "Este nome já tem dono")
-              for mel in tudo_de("JOG#" + jog, KeyConditionExpression=Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("MEL#")):
+              melhores = tudo_de("JOG#" + jog, KeyConditionExpression=Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("MEL#"))
+              for onde in [{"pk": "JOG#" + jog, "sk": "FAZ"}] + [{"pk": "RANK#" + m["sk"][4:], "sk": m["ordem"]} for m in melhores]:
                   try:
-                      tabela.update_item(Key={"pk": "RANK#" + mel["sk"][4:], "sk": mel["ordem"]}, UpdateExpression="SET nome = :n", ConditionExpression=Attr("pk").exists(), ExpressionAttributeValues={":n": nome})
+                      tabela.update_item(Key=onde, UpdateExpression="SET nome = :n", ConditionExpression=Attr("pk").exists(), ExpressionAttributeValues={":n": nome})
                   except ClientError as e:
                       if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
                           raise
@@ -455,6 +594,7 @@ Resources:
 
           def apagar(d):
               jog = quem(d)
+              fechar(jog)
               itens = tudo_de("JOG#" + jog)
               with tabela.batch_writer() as lote:
                   for i in itens:
@@ -508,7 +648,7 @@ Resources:
 
 
           def painel_dados(d):
-              r = {"pontos": [int(x) for x in PONTOS_EM], "versoes": []}
+              r = {"pontos": [int(x) for x in PONTOS_EM], "versoes": [], "fazendas": fazendas({})["lista"]}
               versoes = (pegar("VERSOES") or {}).get("v", set())
               for v in sorted(versoes, key=lambda x: [int(n) for n in x.split(".")], reverse=True)[:10]:
                   soma = {}
@@ -519,9 +659,8 @@ Resources:
 
 
           def painel_remover(d):
-              versao, reg = texto(d, "versao", VERSAO), texto(d, "reg", r"[0-9a-f]{24}\.[0-9a-f]{32}")
-              jog, partida = reg.split(".")
               if d.get("so_nome"):
+                  jog = texto(d, "jogador", JOGADOR)
                   for n in range(20):
                       novo = f"Fazendeiro {int.from_bytes(os.urandom(2), 'big') % 9000 + 1000}"
                       try:
@@ -529,6 +668,8 @@ Resources:
                       except Erro:
                           pass
                   raise Erro(503, "tente de novo")
+              versao, reg = texto(d, "versao", VERSAO), texto(d, "reg", r"[0-9a-f]{24}\.[0-9a-f]{32}")
+              jog, partida = reg.split(".")
               mel = pegar("JOG#" + jog, "MEL#" + versao)
               if not mel or mel["reg"] != reg:
                   raise Erro(404, "este tempo já não está no ranking")
@@ -553,8 +694,12 @@ Resources:
                       return ranking(q)
                   if caminho == "/registro":
                       return registro(q)
+                  if caminho == "/fazendas":
+                      return fazendas(q)
+                  if caminho == "/fazenda":
+                      return ver_fazenda(q)
                   raise Erro(404, "não existe")
-              acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+              acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
               if metodo != "POST" or not acao:
                   raise Erro(404, "não existe")
               if len(corpo) > 700_000:
@@ -598,13 +743,18 @@ Resources:
   Rota:
     Type: AWS::ApiGatewayV2::Route
     Properties: {ApiId: !Ref Porta, RouteKey: $default, Target: !Sub 'integrations/${Ligacao}'}
+  RotaSala:      # as visitas ao vivo tem limite proprio, para nao tomar o lugar do ranking
+    Type: AWS::ApiGatewayV2::Route
+    Properties: {ApiId: !Ref Porta, RouteKey: 'POST /sala', Target: !Sub 'integrations/${Ligacao}'}
   Palco:
     Type: AWS::ApiGatewayV2::Stage
+    DependsOn: RotaSala
     Properties:
       ApiId: !Ref Porta
       StageName: $default
       AutoDeploy: true
       DefaultRouteSettings: {ThrottlingRateLimit: 20, ThrottlingBurstLimit: 60}
+      RouteSettings: {'POST /sala': {ThrottlingRateLimit: 40, ThrottlingBurstLimit: 80}}
   PodeChamar:
     Type: AWS::Lambda::Permission
     Properties:

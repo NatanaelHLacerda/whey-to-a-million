@@ -47,7 +47,7 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
-                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchWriteItem']
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:BatchWriteItem', 'dynamodb:BatchGetItem']
                 Resource: !GetAtt Tabela.Arn
               - Effect: Allow
                 Action: ['logs:CreateLogStream', 'logs:PutLogEvents']
@@ -85,13 +85,18 @@ Resources:
   Rota:
     Type: AWS::ApiGatewayV2::Route
     Properties: {ApiId: !Ref Porta, RouteKey: $default, Target: !Sub 'integrations/${Ligacao}'}
+  RotaSala:      # as visitas ao vivo tem limite proprio, para nao tomar o lugar do ranking
+    Type: AWS::ApiGatewayV2::Route
+    Properties: {ApiId: !Ref Porta, RouteKey: 'POST /sala', Target: !Sub 'integrations/${Ligacao}'}
   Palco:
     Type: AWS::ApiGatewayV2::Stage
+    DependsOn: RotaSala
     Properties:
       ApiId: !Ref Porta
       StageName: $default
       AutoDeploy: true
       DefaultRouteSettings: {ThrottlingRateLimit: 20, ThrottlingBurstLimit: 60}
+      RouteSettings: {'POST /sala': {ThrottlingRateLimit: 40, ThrottlingBurstLimit: 80}}
   PodeChamar:
     Type: AWS::Lambda::Permission
     Properties:

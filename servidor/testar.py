@@ -208,7 +208,7 @@ def metricas():
     ok(pedir("/painel", metodo="GET")[1].startswith("<!doctype html>"), "a página abre")
     reg = v["ranking"][0]["reg"]
     ok(pedir("/painel/remover", {"senha": "errada", "versao": "0.2.0", "reg": reg})[0] == 403, "sem a senha, ninguém remove")
-    pedir("/painel/remover", {"senha": "senha-de-teste", "versao": "0.2.0", "reg": reg, "so_nome": True})
+    pedir("/painel/remover", {"senha": "senha-de-teste", "versao": "0.2.0", "jogador": reg[:24], "so_nome": True})
     n = pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"][0]["nome"]
     ok(n.startswith("Fazendeiro ") and Jogo().nome("Ana")[0] == 409, "trocar nome ofensivo por um neutro, e ninguém mais o usa")
     ok(pedir("/painel/remover", {"senha": "senha-de-teste", "versao": "0.2.0", "reg": reg})[1] == {"removido": True} and pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"] == [], "remover um tempo")
@@ -225,6 +225,67 @@ def metricas():
     ok(pedir("/painel/dados", {"senha": "senha-de-teste"}, ip="6.6.6.6")[0] == 429 and pedir("/painel/dados", {"senha": "senha-de-teste"})[0] == 200, "10 senhas erradas bloqueiam só aquele endereço")
     T[0] += 601
     ok(pedir("/painel/dados", {"senha": "senha-de-teste"}, ip="6.6.6.6")[0] == 200, "depois de 10 minutos, libera")
+
+
+def visitas():
+    print("Fazendas e visitas")
+    limpar()
+    ana, bia, caio = Jogo(), Jogo(), Jogo()
+    ida, idb = (f.quem({"chave": x.chave}) for x in (ana, bia))
+    boa = {"aberta": True, "planta": PLANTA, "vacas": [0, 2, 0, 1], "skills": ["pasto"], "fat": 1_200_000, "missao": 4}
+    abrir = lambda x, **k: pedir("/fazenda", {"chave": x.chave, **boa, **k})
+    ver = lambda j: pedir("/fazenda", metodo="GET", jogador=j)
+    lista = lambda **q: pedir("/fazendas", metodo="GET", **q)[1]["lista"]
+    ir = lambda x, dono, **k: pedir("/sala", {"chave": x.chave, "dono": dono, "passos": [0, 100, 0, -250, 90], "cara": 3, "fala": 0, "vez": 0, "v": 0, **k})
+    ok(lista() == [] and abrir(ana)[0] == 409, "sem nome, ninguém abre a fazenda")
+    ana.nome("Ana"), bia.nome("Bia do Whey"), caio.nome("Caio")
+    ok(ver(ida)[0] == 404 and ir(bia, ida)[0] == 404, "fazenda que não foi aberta não aparece nem recebe visita")
+    v = abrir(ana)[1]["v"]
+    r = ver(ida)[1]
+    ok([r[k] for k in ("nome", "fat", "missao", "v", "planta", "vacas", "skills")] == ["Ana", 1_200_000, 4, v, PLANTA, [0, 2, 0, 1], ["pasto"]], "quem visita recebe a planta, as vacas e as skills")
+    T[0] += 5
+    abrir(bia, fat=0)
+    ok([i["nome"] for i in lista()] == ["Bia do Whey", "Ana"], "a mais recente vem primeiro")
+    ok(ir(ana, idb)[1]["espera"] == 6, "sozinho na fazenda, o jogo pergunta menos vezes")
+    r = ir(bia, idb, v=77)[1]
+    ok(r["espera"] == 1 and r["gente"] == [{"jogador": ida, "nome": "Ana", "t": int(T[0] * 1000), "cara": 3, "fala": 0, "vez": 0, "passos": [0, 100, 0, -250, 90]}], "o dono vê quem chegou e por onde anda")
+    r = ir(ana, idb, fala=2, vez=1)[1]
+    ok(r["gente"][0]["nome"] == "Bia do Whey" and r["v"] == 77, "a visita vê o dono e sabe se a fazenda mudou")
+    ok(ir(bia, idb)[1]["gente"][0]["fala"] == 2, "a fala chega")
+    ok([(i["nome"], i["gente"], i["dono"]) for i in lista()] == [("Bia do Whey", 2, True), ("Ana", 0, False)], "a lista mostra quanta gente há em cada uma")
+    ir(ana, idb, sair=True)
+    ok(ir(bia, idb)[1]["gente"] == [] and lista()[0]["gente"] == 1, "quem sai some na hora")
+    ir(ana, idb)
+    T[0] += 16
+    ok(ir(bia, idb)[1]["gente"] == [], "quem cai some em 15 segundos")
+    T[0] += 60
+    ir(bia, idb)
+    ok(len(f.tudo_de("SALA#" + idb)) == 1, "e não deixa rastro no banco")
+    T[0] += 60
+    ok(all(i["gente"] == 0 for i in lista()), "fazenda vazia deixa de contar gente")
+    cheia = [Jogo() for _ in range(12)]
+    for i, x in enumerate(cheia):
+        x.nome(f"Visita {i}")
+    ok([ir(x, ida)[0] for x in cheia] == [200] * 12 and ir(caio, ida)[0] == 409 and ir(ana, ida)[0] == 200, "cabem 12; o dono entra sempre")
+    ok(lista(nome="bia-do whey")[0]["jogador"] == idb and lista(nome="ninguém") == [] and lista(nome="!") == [], "procurar pelo nome")
+    T[0] += 700
+    abrir(ana)
+    ok([i["nome"] for i in lista()] == ["Ana", "Bia do Whey"] and len(f.tudo_de("FAZENDAS")) == 2, "quem atualiza sobe na lista sem repetir")
+    ana.nome("Ana Maria")
+    ok(lista()[0]["nome"] == ver(ida)[1]["nome"] == "Ana Maria", "trocar o nome muda a fazenda")
+    ruins = [{"vacas": [1, 0]}, {"vacas": [0, 5]}, {"vacas": [0, 0] * 3}, {"vacas": [0]}, {"vacas": [99, 0]}, {"planta": []}, {"skills": ["obra"]}, {"fat": -1}, {"missao": 17}]
+    ok(all(abrir(ana, **r)[0] == 400 for r in ruins), "vaca fora da plataforma e planta impossível são recusadas")
+    ruins = [{"passos": [1, 2]}, {"passos": [0, 1e9, 0, 0, 0]}, {"passos": [0] * 105}, {"passos": "x"}, {"cara": 20}, {"fala": 10}, {"fala": "oi"}, {"vez": -1}]
+    ok(all(ir(bia, ida, **r)[0] == 400 for r in ruins) and ir(bia, "../")[0] == 400, "só passam posições e falas prontas, nunca texto")
+    ir(bia, ida), ir(ana, ida)
+    ok(pedir("/fazenda", {"chave": ana.chave, "aberta": False})[1] == {"fechada": True} and ir(bia, ida)[0] == 404 and ver(ida)[0] == 404 and [i["nome"] for i in lista()] == ["Bia do Whey"], "fechar tira todo mundo e some da lista")
+    d = pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["fazendas"]
+    pedir("/painel/remover", {"senha": "senha-de-teste", "jogador": d[0]["jogador"], "so_nome": True})
+    ok(lista()[0]["nome"].startswith("Fazendeiro "), "o dono do jogo troca um nome ofensivo")
+    ir(bia, idb)
+    pedir("/apagar", {"chave": bia.chave})
+    ok(not [i for i in f.tabela.scan()["Items"] if idb in json.dumps(i, default=str)] and lista() == [], "apagar os dados apaga a fazenda também")
+    ok(all(int(i.get("expira", 0)) > 0 for i in f.tabela.scan()["Items"] if i["pk"].split("#")[0] in ("SALA", "GENTE", "FAZENDAS")), "tudo das visitas tem prazo para sumir")
 
 
 def juntos():
@@ -250,10 +311,14 @@ def iguais_ao_jogo():
     m = re.search(r"^func gargalo.*?(?=^func|\Z)", open("../scripts/mundo.gd", encoding="utf-8").read(), re.S | re.M)[0]
     ditos = re.findall(r'return "([^"]+)"', m) + re.findall(r'"([^"]+)": ', m) + re.findall(r'caps\["([^"]+)"\]', m)
     ok(set(ditos) == set(f.GARGALOS), "gargalos")
+    ok(len(open("modelo.yaml", "rb").read()) <= 51_200, "modelo.yaml cabe no limite de tamanho da AWS")
+    d = lambda n: int(re.search(rf"^const {n} := (\d+)", g, re.M)[1])
+    conta = lambda n: len(re.findall(r'^\t"', re.search(rf"^const {n} := \[\n(.*?)^\]", g, re.S | re.M)[1], re.M))
+    ok((len(re.findall(r'^\t"\w+": \{"nome"', re.search(r"^const RACAS := \{\n(.*?)^\}", g, re.S | re.M)[1], re.M)), conta("FALAS"), d("PERSONAGENS"), open("../scripts/missoes.gd", encoding="utf-8").read().count('"premio":')) == (f.RACAS_VACA, f.FALAS, f.PERSONAGENS, f.MISSOES), "raças, falas, personagens e missões")
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

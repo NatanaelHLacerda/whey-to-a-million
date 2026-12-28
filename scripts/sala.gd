@@ -1,0 +1,212 @@
+class_name Sala
+extends Node
+## Quem está nesta fazenda agora. Uma vez por segundo, conta ao servidor por onde este jogador andou
+## e recebe o caminho dos outros. Também publica a fazenda do dono, para as visitas verem como ela está.
+
+const GUARDA_MS := 2400        # quanto do caminho vai em cada notícia: sobra, para o caso de uma se perder
+const PAUSA_MAX_MS := 600_000
+
+signal mudou                   # alguém chegou ou saiu
+
+var mundo: Node3D
+var gente := {}                # jogador -> Visitante
+var dentro := false            # o servidor já me pôs na sala
+var caiu := false
+var _linha := Linha.new()
+var _visita: bool
+var _dono: String
+var _passos: Array = []        # [ms, lugar, giro]
+var _anota := 0
+var _proxima := 0
+var _publica := 0
+var _publicando := false
+var _ocupada := false
+var _comecou := false
+var _visto := 0                # última vez em que o jogo não estava em pausa
+var _ouviu := 0                # última resposta do servidor
+var _desvio := 0.0             # hora do servidor menos a deste computador
+var _ida := INF
+var _v := 0                    # versão da fazenda que os outros veem, ou que eu estou vendo
+var _marca := 0
+var _atualizando := false
+var _fala := 0
+var _vez := 0
+
+
+func _init(m: Node3D) -> void:
+	mundo = m
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _ready() -> void:
+	add_child(_linha)
+	_visita = mundo.visitando
+	_dono = Rede.visita.jogador if _visita else Rede.jogador()
+	if _visita:
+		_v = Rede.visita.v
+	_vez = randi() % 1_000_000
+
+
+## A fazenda do dono só entra no ar depois que ele aperta Continuar.
+func _aberta() -> bool:
+	return Rede.ligada() and Rede.nome != "" and _comecou and (_visita or Rede.aberta) and Time.get_ticks_msec() - _visto < PAUSA_MAX_MS
+
+
+func _process(_dt: float) -> void:
+	var t := Time.get_ticks_msec()
+	if Partida.jogando:
+		_comecou = true
+		_visto = t
+	if t >= _anota:
+		_anota = t + int(Dados.PASSO_S * 1000.0)
+		_passos.append([t, mundo.jogador.global_position, mundo.jogador.rotation.y])
+		while _passos[0][0] < t - GUARDA_MS:
+			_passos.pop_front()
+	if not _aberta():
+		if dentro:
+			sair()
+		return
+	if not _visita and t >= _publica and not _publicando:
+		_publicar()
+	if t >= _proxima and not _ocupada and _v > 0:
+		_trocar()
+	if dentro and t - _ouviu > 12_000 and not caiu:
+		caiu = true
+		_esvaziar()
+		mundo.hud.avisar("Sem internet: os outros não veem você agora")
+	for v: Visitante in gente.values():
+		v.andar(t + _desvio)
+
+
+# ------------------------------------------------------------------ a minha fazenda no ar
+
+func _retrato() -> Dictionary:
+	var vacas := []
+	for i in mundo.pecas.size():
+		for v: Vaca in mundo.pecas[i].vacas:
+			vacas.append_array([i, Dados.RACAS.keys().find(v.raca)])
+	return {"planta": mundo.planta(), "vacas": vacas, "skills": Partida.skills.duplicate(), "missao": Partida.missao}
+
+
+func _publicar() -> void:
+	var t := Time.get_ticks_msec()
+	_publica = t + int((Dados.PUBLICAR_VISITA_S if gente else Dados.PUBLICAR_S) * 1000.0)
+	var d := _retrato()
+	var marca := hash([d, Partida.patente(), t / 900_000])      # sem mudança, só a cada 15 minutos
+	if marca == _marca or d.planta.is_empty():
+		return
+	_publicando = true
+	if await _enviar(d) == "":
+		_marca = marca
+	else:
+		_publica = Time.get_ticks_msec() + 20_000
+	_publicando = false
+
+
+func _enviar(d: Dictionary) -> String:
+	var r := await Rede._pedir("/fazenda", d.merged({"chave": Rede.chave, "aberta": true, "fat": roundi(Partida.faturamento)}))
+	if r.codigo == 200:
+		_v = int(r.dados.v)
+		return ""
+	return Rede.ou_erro(r, "Sem internet: não consegui abrir a fazenda").erro
+
+
+## Para o botão Abrir: diz na hora se deu certo.
+func publicar_agora() -> String:
+	var d := _retrato()
+	return "A fazenda está vazia. Construa algo primeiro" if d.planta.is_empty() else await _enviar(d)
+
+
+# ------------------------------------------------------------------ ao vivo
+
+func _trocar() -> void:
+	_ocupada = true
+	var t := Time.get_ticks_msec()
+	var passos := []
+	for p: Array in _passos:
+		passos.append_array([t - p[0], roundi(p[1].x * 100.0), roundi(p[1].y * 100.0), roundi(p[1].z * 100.0), posmod(roundi(rad_to_deg(p[2])), 360)])
+	var r := await _linha.pedir("/sala", {"chave": Rede.chave, "dono": _dono, "passos": passos, "cara": Rede.cara, "fala": _fala, "vez": _vez, "v": 0 if _visita else _v})
+	_ocupada = false
+	var fim := Time.get_ticks_msec()
+	if not _aberta():
+		return
+	if r.codigo == 200:
+		var ida := fim - t
+		if ida <= _ida * 1.3:      # as respostas rápidas acertam melhor o relógio
+			_ida = minf(ida, _ida) if dentro else float(ida)
+			var novo: float = r.dados.agora - (t + fim) / 2.0
+			_desvio = novo if not dentro else lerpf(_desvio, novo, 0.2)
+		dentro = true
+		caiu = false
+		_ouviu = fim
+		_proxima = maxi(t + int(float(r.dados.espera) * 1000.0), fim + 50)
+		_receber(r.dados.gente, fim + _desvio)
+		if _visita and int(r.dados.v) > _v:
+			_atualizar()
+	elif r.codigo in [403, 404, 409] and _visita:
+		mundo.hud.fim_da_visita(r.dados.get("erro", "A visita acabou"))
+		_proxima = fim + 3_600_000
+	else:
+		if r.codigo == 404:      # o servidor não tem a minha fazenda: publica de novo
+			_marca = 0
+			_publica = 0
+		_proxima = fim + 4000
+
+
+func _receber(lista: Array, agora: float) -> void:
+	var antes := gente.keys()
+	for p: Dictionary in lista:
+		var v: Visitante = gente.get(p.jogador)
+		if not v:
+			v = Visitante.criar(mundo, p.nome, int(p.cara), p.jogador == _dono)
+			v.vez = int(p.vez)
+			gente[p.jogador] = v
+			if p.jogador != _dono:
+				mundo.hud.avisar(p.nome + (" chegou" if _visita else " veio visitar a sua fazenda!"))
+			if not _visita:
+				_publica = 0      # que a visita veja a fazenda como está agora
+		antes.erase(p.jogador)
+		v.cara = int(p.cara)
+		v.chegar(p.t, p.passos, agora)
+		if int(p.vez) != v.vez:
+			v.vez = int(p.vez)
+			v.falar(int(p.fala))
+			mundo.hud.ouvir(p.nome, int(p.fala))
+	for j: String in antes:
+		mundo.hud.avisar(gente[j].nome + " foi embora")
+		gente[j].queue_free()
+		gente.erase(j)
+	mudou.emit()
+
+
+## O dono mexeu na fábrica: busca a fazenda de novo e troca só o que mudou.
+func _atualizar() -> void:
+	if _atualizando:
+		return
+	_atualizando = true
+	var d := await Rede.ver_fazenda(_dono)
+	_atualizando = false
+	if d.has("planta"):
+		_v = d.v
+		mundo.aplicar_fazenda(d)
+
+
+func falar(n: int) -> void:
+	_fala = n
+	_vez += 1
+	_proxima = mini(_proxima, Time.get_ticks_msec())
+	mundo.hud.ouvir("Você", n)
+
+
+func sair() -> void:
+	if dentro:
+		Rede._pedir("/sala", {"chave": Rede.chave, "dono": _dono, "sair": true})
+	dentro = false
+	_esvaziar()
+
+
+func _esvaziar() -> void:
+	for v: Visitante in gente.values():
+		v.queue_free()
+	gente.clear()
+	mudou.emit()

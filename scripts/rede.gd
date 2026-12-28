@@ -20,9 +20,14 @@ var chave: String                        # só quem tem esta chave usa o nome
 var nome: String
 var metrica: bool                        # aceitou enviar dados de jogo
 var respondeu: bool                      # já escolheu entre jogar com ou sem ranking
+var cara := 0                            # o personagem que os outros veem
+var aberta := false                      # a minha fazenda recebe visitas
+var visita := {}                         # a fazenda que estou visitando, ou vazio na minha
+var voltou := false                      # acabou de voltar de uma visita
 var resultado := ""                      # o que aconteceu com o último tempo enviado
 var relogio := Time.get_unix_time_from_system      # os testes trocam
 var limite := 10.0                       # segundos à espera de uma resposta
+var recarregar := func() -> void: get_tree().reload_current_scene()      # os testes trocam
 var mundo: Node3D
 
 var _antes := 0.0
@@ -57,13 +62,15 @@ func carregar() -> void:
 	nome = c.get_value("jogador", "nome", "")
 	metrica = c.get_value("jogador", "metrica", false)
 	respondeu = c.get_value("jogador", "respondeu", false)
+	cara = clampi(c.get_value("jogador", "cara", 0), 0, Dados.PERSONAGENS - 1)
+	aberta = c.get_value("jogador", "aberta", false)
 	if chave.length() != 64:
 		chave = Crypto.new().generate_random_bytes(32).hex_encode()
 
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "cara", "aberta"]:
 		c.set_value("jogador", k, get(k))
 	c.save(arquivo)
 	mudou.emit()
@@ -103,6 +110,7 @@ func apagar_dados() -> String:
 	chave = Crypto.new().generate_random_bytes(32).hex_encode()
 	nome = ""
 	metrica = false
+	aberta = false
 	gravar()
 	return ""
 
@@ -121,7 +129,7 @@ func abriu(m: Node3D, salva: bool) -> void:
 
 ## Com nome, vale para o ranking. Sem nome, ou em partida de outra versão, só envia algo quem aceitou as métricas.
 func _envia() -> bool:
-	return ligada() and respondeu and (metrica or (nome != "" and Partida.fora == "" and not Partida.mudou_versao))
+	return ligada() and respondeu and visita.is_empty() and (metrica or (nome != "" and Partida.fora == "" and not Partida.mudou_versao))
 
 
 ## Para a tela de pausa.
@@ -260,6 +268,68 @@ func ranking() -> Dictionary:
 func registro(reg: String) -> Dictionary:
 	var r := await _pedir("/registro?reg=" + reg)
 	return r.dados if r.codigo == 200 else {}
+
+
+# ------------------------------------------------------------------ fazendas dos outros
+
+## As fazendas abertas, com as que têm gente primeiro. Com nome, só a daquele jogador. {"erro": ...} se não deu.
+func fazendas(procura := "") -> Dictionary:
+	var r := await _pedir("/fazendas" + ("?nome=" + procura.uri_encode() if procura != "" else ""))
+	return ou_erro(r, "Sem internet: não consegui abrir a lista")
+
+
+func ver_fazenda(quem: String) -> Dictionary:
+	var d := ou_erro(await _pedir("/fazenda?jogador=" + quem), "Sem internet: não consegui entrar")
+	if d.has("planta"):      # os números chegam como decimais
+		for k: String in ["planta", "vacas"]:
+			d[k] = d[k].map(func(n: float) -> int: return int(n))
+		for k: String in ["fat", "missao", "v"]:
+			d[k] = int(d[k])
+	return d
+
+
+func ou_erro(r: Dictionary, sem_internet: String) -> Dictionary:
+	if r.codigo == 200:
+		return r.dados
+	# um servidor antigo ainda não conhece as visitas
+	return {"erro": "O servidor ainda não tem as visitas. Tente mais tarde" if r.codigo == 404 and r.dados.get("erro", "") == "não existe" else r.dados.get("erro", sem_internet)}
+
+
+## Guarda a minha partida e entra na fazenda de outro. Texto do erro, ou vazio se deu certo.
+func visitar(quem: String) -> String:
+	if nome == "":
+		return "Escolha um nome primeiro"
+	var d := await ver_fazenda(quem)
+	if d.has("erro"):
+		return d.erro
+	if visita.is_empty() and Partida.tempo > 0.0 and not mundo.salvar():
+		return "Não consegui salvar a sua partida. Veja se há espaço no disco"
+	mundo.sala.sair()
+	visita = d
+	recarregar.call()
+	return ""
+
+
+func voltar() -> void:
+	mundo.sala.sair()
+	visita = {}
+	voltou = true
+	recarregar.call()
+
+
+## Fechar tira do servidor a cópia da fazenda e manda as visitas embora.
+func abrir_fazenda(abrir: bool) -> String:
+	if not abrir:
+		var r := await _pedir("/fazenda", {"chave": chave, "aberta": false})
+		if r.codigo != 200:
+			return r.dados.get("erro", "Sem internet: não consegui fechar")
+	elif visita.is_empty():      # numa visita, ela abre quando o dono voltar
+		var e: String = await mundo.sala.publicar_agora()
+		if e != "":
+			return e
+	aberta = abrir
+	gravar()
+	return ""
 
 
 ## Codigo 0 = não chegou ao servidor.

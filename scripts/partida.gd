@@ -15,6 +15,7 @@ var faturamento: float
 var tempo: float
 var tempo_final: float
 var jogando: bool
+var visitando := false             # fazenda de outro jogador: as máquinas andam, mas nada conta
 var compradas: Dictionary          # quantas unidades de cada tipo já foram compradas
 var metros_gratis: int
 var potes_vendidos: int
@@ -140,6 +141,8 @@ func potes_por_minuto() -> int:
 
 
 func vender(potes: int) -> void:
+	if visitando:
+		return
 	var antes := faturamento
 	faturamento += potes * Dados.PRECO_POTE
 	saldo += potes * Dados.PRECO_POTE - Dados.FRETE

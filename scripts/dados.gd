@@ -60,6 +60,23 @@ const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
 const SINAL_S := 60.0            # um sinal por minuto
 const SINAL_DE_NOVO_S := 20.0    # se o anterior não chegou
 
+# Visitas: falas prontas, para ninguém poder escrever ofensa. O servidor guarda só o número, então a ordem não muda.
+const FALAS := [
+	"Oi!",
+	"Que fazenda bonita!",
+	"Como você montou isto?",
+	"Vem ver a minha fazenda!",
+	"Olha isto aqui!",
+	"Obrigado!",
+	"Sim",
+	"Não",
+	"Tchau!",
+]
+const PERSONAGENS := 20
+const PASSO_S := 0.2              # de quanto em quanto tempo o jogo anota onde o jogador está
+const PUBLICAR_S := 120.0         # a fazenda aberta se atualiza para os outros neste ritmo
+const PUBLICAR_VISITA_S := 8.0    # e neste, se tem visita
+
 # Terreno e relógio: 1 minuto real = 1 hora no jogo
 const LADO := 100
 const HORA_INICIAL := 6.0

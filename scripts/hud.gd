@@ -65,6 +65,15 @@ var _feita: Control           # aviso de missão cumprida
 var _feita_nome: Label
 var _feita_premio: Label
 var _feita_t := 0.0
+var _fazendas: TelaFazendas
+var _t_visitar: Button
+var _so_minha: Array[Control] = []      # quadros que não valem na fazenda dos outros
+var _gente: Control            # quem está na fazenda agora
+var _gente_t: Label
+var _gente_n: Label
+var _falas: Control
+var _ouvi: Label               # última fala ouvida
+var _ouvi_t := 0.0
 var _antes := []               # tela para onde o "Voltar" leva
 
 
@@ -78,12 +87,20 @@ func _ready() -> void:
 	_montar_skills()
 	_montar_patentes()
 	_montar_missoes()
+	_fazendas = TelaFazendas.new(self)
 	_ranking = TelaRanking.new(self)
 	add_child(_ranking)
 	_montar_tela()
 	_jogador = TelaJogador.new(self)
 	add_child(_jogador)
 	Rede.mudou.connect(_pintar_vitoria)
+	Rede.mudou.connect(_fazendas._pintar_minha)
+	mundo.sala.mudou.connect(_pintar_gente)
+	_pintar_gente()
+	if mundo.visitando:
+		continuar()
+		avisar("Você chegou à fazenda de " + Rede.visita.nome)
+		return
 	Partida.aviso.connect(avisar)
 	Partida.vendeu.connect(func(n: int) -> void: avisar("Venda: %d %s por %s" % [n, "pote" if n == 1 else "potes", Dados.dinheiro(n * Dados.PRECO_POTE)]))
 	Partida.ganhou_ponto.connect(func() -> void:
@@ -95,6 +112,10 @@ func _ready() -> void:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
 		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey, fature $ 1.000.000 e suba de patente. A cada patente, a fazenda muda de cara.", "Começar")
+	if Rede.voltou and Partida.tempo > 0.0:
+		continuar()
+		avisar("De volta à sua fazenda")
+	Rede.voltou = false
 	if Rede.ligada() and not Rede.respondeu:
 		_jogador.abrir()
 
@@ -108,7 +129,7 @@ func _resumo() -> String:
 	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
-const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
+const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["C", "Falar com a visita"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
 const PASSOS := [
 	"Segure a vaca e solte na plataforma de ordenha.",
 	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo.",
@@ -203,13 +224,15 @@ func _montar_jogo() -> void:
 	f.add_child(_prox_b)
 	_montar_missao()
 	_montar_chamada()
+	_so_minha.assign([a.get_parent(), b.get_parent(), d.get_parent(), _mi_num.get_parent().get_parent()])
+	_montar_gente()
 	# ferramentas
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
 	_jogo.add_child(h)
 	h.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
 	h.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	for t: String in ["1  Manuseio", "2  Chave", "B  Loja", "K  Skills", "M  Missões", "P  Patentes"]:
+	for t: String in ["V  Fazendas", "C  Falar", "ESC  Sair"] if mundo.visitando else ["1  Manuseio", "2  Chave", "B  Loja", "K  Skills", "M  Missões", "P  Patentes", "V  Fazendas"]:
 		var p := PanelContainer.new()
 		p.custom_minimum_size = Vector2(112, 46)
 		h.add_child(p)
@@ -224,6 +247,71 @@ func _montar_jogo() -> void:
 	m.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	_dica = _faixa(0.63, 16, Color(NAVY, 0.8))
 	_aviso = _faixa(0.34, 18, Color(TEAL, 0.92))
+
+
+## Quem está na fazenda, a última fala e as falas prontas da tecla C.
+func _montar_gente() -> void:
+	for q in _so_minha:
+		q.visible = not mundo.visitando
+	var g := _painel(_jogo, Control.PRESET_TOP_LEFT, Vector2(18, 18 if mundo.visitando else 322), Vector2(300, 0))
+	_gente = g.get_parent()
+	if mundo.visitando:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		g.add_child(h)
+		Medalha.criar(h, 44, Partida.patente())
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_theme_constant_override("separation", -2)
+		h.add_child(v)
+		_rotulo(v, "VISITA À FAZENDA DE", 13, CLARO)
+		_rotulo(v, Rede.visita.nome, 24)
+		_rotulo(v, "Patente %s   •   %s" % [Dados.PATENTES[Partida.patente()].nome, Dados.dinheiro(Partida.faturamento)], 14, Color("ffe3b0"))
+	_gente_t = _rotulo(g, "", 14, Color("a8e39a"))
+	_gente_n = _rotulo(g, "", 16)
+	_gente_n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gente_n.custom_minimum_size.x = 276
+	_ouvi = _faixa(0.78, 18, Color(Color("5a3a22"), 0.92))
+	var c := CenterContainer.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_jogo.add_child(c)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _fundo(Color(NAVY, 0.94), 12, 18))
+	c.add_child(p)
+	var l := VBoxContainer.new()
+	p.add_child(l)
+	_rotulo(l, "FALAR   (aperte o número)", 16, CLARO)
+	for i in Dados.FALAS.size():
+		_rotulo(l, "%d   %s" % [i + 1, Dados.FALAS[i]], 19)
+	_falas = c
+	_falas.visible = false
+
+
+func _pintar_gente() -> void:
+	var nomes: Array = mundo.sala.gente.values().map(func(v: Visitante) -> String: return v.nome)
+	_gente.visible = mundo.visitando or not nomes.is_empty()
+	_gente_t.text = "Só você está aqui agora" if nomes.is_empty() else ("COM VOCÊ AQUI" if mundo.visitando else "VISITAS NA SUA FAZENDA") + "   [C] falar"
+	_gente_n.text = ", ".join(nomes)
+	_gente_n.visible = not nomes.is_empty()
+
+
+func ouvir(quem: String, n: int) -> void:
+	if n >= 1 and n <= Dados.FALAS.size():
+		_ouvi.text = "%s:  %s" % [quem, Dados.FALAS[n - 1]]
+		_ouvi_t = 5.0
+
+
+## Só há com quem falar quando a sala está ligada.
+func abrir_falas(abrir: bool) -> void:
+	_falas.visible = abrir and mundo.sala.dentro
+
+
+## A fazenda fechou, encheu ou deixou de existir.
+func fim_da_visita(motivo: String) -> void:
+	abrir_falas(false)
+	mostrar_tela("FIM DA VISITA", motivo + ".", "Voltar para a minha fazenda")
+	_t_dados.visible = false
 
 
 ## A missão atual, sempre na tela, e o aviso de quando ela é cumprida.
@@ -636,7 +724,9 @@ func _montar_tela() -> void:
 	v.add_child(vao)
 	_t_botao = _botao_grande(v, Estilo.VERDE)
 	_t_botao.pressed.connect(func() -> void:
-		if _premio > 0 and _antes.is_empty():
+		if _t_titulo.text == "FIM DA VISITA":
+			Rede.voltar()
+		elif _premio > 0 and _antes.is_empty():
 			_passear()
 		elif _antes.is_empty():
 			continuar()
@@ -644,10 +734,17 @@ func _montar_tela() -> void:
 			_voltar())
 	_t_nova = _botao_grande(v, Color("2f4c5a"))
 	_t_nova.pressed.connect(func() -> void:
-		if _antes.is_empty():
+		if mundo.visitando:
+			Rede.voltar()
+		elif _antes.is_empty():
 			_confirmar_nova()
 		else:
 			mundo.nova_partida())
+	_t_visitar = _botao_grande(v, Estilo.AZUL)
+	_t_visitar.text = "Visitar fazendas"
+	_t_visitar.pressed.connect(func() -> void:
+		continuar()
+		abrir_fazendas(true))
 	_t_dados = _botao_grande(v, Color("2f4c5a"))
 	_t_dados.text = "Ranking e dados"
 	_t_dados.pressed.connect(func() -> void: _jogador.abrir())
@@ -699,6 +796,7 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_t_nova.text = "Nova partida"
 	_t_nova.visible = com_nova
 	_t_dados.visible = Rede.ligada()
+	_t_visitar.visible = Rede.ligada() and titulo in ["PAUSA", "VISITA", "WHEY TO A MILLION"]
 	_na_vitoria = false
 	_t_medalha.visible = titulo.begins_with("PATENTE")
 	_parar_passeio()
@@ -708,6 +806,8 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_skills.visible = false
 	_patentes.visible = false
 	_missoes.visible = false
+	_fazendas.fundo.visible = false
+	_falas.visible = false
 	_ranking.visible = false
 	_ajuda.visible = titulo in ["PAUSA", "WHEY TO A MILLION"]
 	_t_titulo.text = titulo
@@ -733,6 +833,12 @@ func _voltar() -> void:
 
 func pausar(extra := "") -> void:
 	_premio = 0
+	if mundo.visitando:
+		mostrar_tela("VISITA", "Você está na fazenda de %s.\nA sua partida está salva e espera por você." % Rede.visita.nome, "Continuar a visita", true)
+		_t_nova.text = "Voltar para a minha fazenda"
+		_t_visitar.text = "Visitar outra fazenda"
+		_t_dados.visible = false
+		return
 	var salvou: bool = mundo.salvar()
 	mostrar_tela("PAUSA", "Tempo de jogo: %s\n%s%s" % [Dados.relogio(Partida.tempo), "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
 
@@ -801,6 +907,12 @@ func abrir_skills(abrir: bool) -> void:
 	_abrir(_skills, abrir)
 
 
+func abrir_fazendas(abrir: bool) -> void:
+	_abrir(_fazendas.fundo, abrir)
+	if abrir:
+		_fazendas.abrir()
+
+
 func abrir_ranking(abrir: bool) -> void:
 	_abrir(_ranking, abrir)
 	if abrir:
@@ -816,6 +928,8 @@ func _abrir(painel: Control, abrir: bool) -> void:
 	_skills.visible = abrir and painel == _skills
 	_patentes.visible = abrir and painel == _patentes
 	_missoes.visible = abrir and painel == _missoes
+	_fazendas.fundo.visible = abrir and painel == _fazendas.fundo
+	_falas.visible = false
 	_ranking.visible = abrir and painel == _ranking
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if abrir else Input.MOUSE_MODE_CAPTURED
 
@@ -828,6 +942,19 @@ func _input(e: InputEvent) -> void:
 		return
 	if not (e is InputEventKey and e.pressed and not e.echo):
 		return
+	if _fazendas.escrevendo():
+		if e.physical_keycode == KEY_ESCAPE:
+			abrir_fazendas(false)
+			get_viewport().set_input_as_handled()
+		return
+	if _falas.visible:
+		var n: int = e.physical_keycode - KEY_0
+		if n >= 1 and n <= Dados.FALAS.size():
+			mundo.sala.falar(n)
+		if n >= 1 and n <= 9 or e.physical_keycode in [KEY_C, KEY_ESCAPE]:
+			abrir_falas(false)
+			get_viewport().set_input_as_handled()
+			return
 	if _jogador.visible:
 		if e.physical_keycode == KEY_ESCAPE and Rede.respondeu:
 			_jogador.fechar()
@@ -835,6 +962,12 @@ func _input(e: InputEvent) -> void:
 	if e.physical_keycode == KEY_TAB and not _tela.visible:
 		abrir_ranking(not _ranking.visible)
 		get_viewport().set_input_as_handled()
+	elif e.physical_keycode == KEY_V and not _tela.visible:
+		abrir_fazendas(not _fazendas.fundo.visible)
+	elif e.physical_keycode == KEY_C and not _tela.visible and not _janela_aberta():
+		abrir_falas(true)
+	elif mundo.visitando and e.physical_keycode in [KEY_B, KEY_K, KEY_P, KEY_M]:
+		return      # só na minha fazenda
 	elif e.physical_keycode == KEY_B and not _tela.visible:
 		abrir_loja(not _loja.visible)
 	elif e.physical_keycode == KEY_K and not _tela.visible:
@@ -855,7 +988,7 @@ func _input(e: InputEvent) -> void:
 
 
 func _janela_aberta() -> bool:
-	return _loja.visible or _skills.visible or _patentes.visible or _missoes.visible or _ranking.visible
+	return _loja.visible or _skills.visible or _patentes.visible or _missoes.visible or _ranking.visible or _fazendas.fundo.visible
 
 
 func _notification(o: int) -> void:
@@ -870,6 +1003,18 @@ func avisar(t: String) -> void:
 
 func _process(dt: float) -> void:
 	if not _jogo.visible:
+		return
+	_ouvi_t -= dt
+	_ouvi.visible = _ouvi_t > 0.0
+	_fazendas.passar(dt)
+	if mundo.visitando:
+		_pintar_dia()
+		_aviso_t -= dt
+		_aviso.visible = _aviso_t > 0.0
+		_dica.visible = false
+		_prox.visible = false
+		_chama.visible = false
+		_feita.visible = false
 		return
 	_fat.text = Dados.dinheiro(Partida.faturamento)
 	var n := Partida.patente()
@@ -886,8 +1031,7 @@ func _process(dt: float) -> void:
 		_custos[c].text = "−%s por min" % Dados.dinheiro(Partida.custo_min(c))
 	var carga: int = mundo.caminhoes.reduce(func(n: int, c: Caminhao) -> int: return n + c.potes, 0)
 	_custos["No caminhão"].text = "+%s" % Dados.dinheiro(carga * Dados.PRECO_POTE)
-	var h := Partida.hora()
-	_dia.text = "Dia %d   •   %02d:%02d" % [Partida.dia(), int(h), int(fmod(h, 1.0) * 60.0)]
+	_pintar_dia()
 	_prod.text = "%d %s/min" % [Partida.potes_por_minuto(), "pote" if Partida.potes_por_minuto() == 1 else "potes"]
 	_garg.text = mundo.gargalo()
 	var livres := Partida.pontos_livres()
@@ -915,6 +1059,12 @@ func _process(dt: float) -> void:
 	_aviso.visible = _aviso_t > 0.0
 	if _loja.visible:
 		_pintar_loja()
+
+
+func _pintar_dia() -> void:
+	var h := Partida.hora()
+	_dia.text = "Dia %d   •   %02d:%02d" % [Partida.dia(), int(h), int(fmod(h, 1.0) * 60.0)]
+
 
 var _estilos := {}
 func _estilo_slot(ativo: bool, ouro := false) -> StyleBoxFlat:

@@ -4,7 +4,7 @@ Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao cami
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.10**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius; veja `modelos/LEIA-ME.md`.
+Este é o **protótipo 0.11**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
 
 ## Como jogar
 
@@ -31,6 +31,8 @@ Este é o **protótipo 0.10**: as formas são simples de propósito, para testar
 | E | Despachar o caminhão, encher o cocho |
 | B, Shift | Loja; repetir a última compra |
 | K | Skills |
+| V | Visitar fazendas |
+| C | Falar com quem está na mesma fazenda |
 | Esc | Pausar e salvar |
 
 ## O que já funciona
@@ -50,11 +52,12 @@ Este é o **protótipo 0.10**: as formas são simples de propósito, para testar
 - 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
 - Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, na pausa e ao fechar
+- Visitas (tecla V): lista das fazendas abertas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. A fazenda só recebe visitas se o dono abrir, e a visita só anda e olha
 - Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. O servidor fica na AWS
 
 ## O que ainda falta
 
-- Ranking por patente e faturamento, e as etapas 2 a 6 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
+- Ranking por patente e faturamento, e as etapas 2 a 5 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto na plataforma
 - Peças em alturas diferentes
@@ -68,13 +71,13 @@ Este é o **protótipo 0.10**: as formas são simples de propósito, para testar
 | `scripts/` | Código do jogo. **Todos os preços e números ficam em `scripts/dados.gd`** |
 | `modelos/` | Modelos gratuitos, com autor e licença |
 | `testes/` | Testes automáticos das regras |
-| `servidor/` | Servidor do ranking e das métricas, e o passo a passo da AWS |
+| `servidor/` | Servidor do ranking, das visitas e das métricas, e o passo a passo da AWS |
 | `aws/` | O que está no ar: a AWS lê esta pasta. Só mude para atualizar o servidor |
 | `docs/` | Documento do jogo (GDD v0.21) e inventário visual. Em `fichas/`, o que foi aprovado antes de programar; o fim de cada uma diz o que mudou depois. Em `imagens/`, a foto deste texto e registros de versões antigas |
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python, com as regras da versão 0.7 |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
-Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. O grupo do ranking sobe um servidor local e precisa de Python com `boto3` e `moto` (variável `PYTHON`)
+Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking e das visitas sobem um servidor local e precisam de Python com `boto3` e `moto` (variável `PYTHON`)
 
 Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que deixa as partidas antigas fora do ranking.
 

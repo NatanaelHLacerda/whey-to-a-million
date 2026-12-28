@@ -100,7 +100,7 @@ func trocar(n: int) -> void:
 	cancelar()
 	ferramenta = n
 	for i: int in _modelos:
-		_modelos[i].visible = i == n
+		_modelos[i].visible = i == n and not mundo.visitando
 
 
 # ------------------------------------------------------------------ entrada
@@ -111,6 +111,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		rotate_y(-e.relative.x * SENSIBILIDADE)
 		camera.rotation.x = clampf(camera.rotation.x - e.relative.y * SENSIBILIDADE, -1.5, 1.5)
+	elif mundo.visitando:      # visita só anda e olha
+		return
 	elif e is InputEventMouseButton:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: _botao_esquerdo(e.pressed)
@@ -354,6 +356,8 @@ func _physics_process(dt: float) -> void:
 				segurando.rotation = Vector3(0, rotation.y + PI / 2.0, 0)
 		else:
 			segurando = null
+	if mundo.visitando:
+		return
 	alvo = segurando if segurando else mirar()
 	if livre() and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		usar(dt)
