@@ -72,7 +72,6 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 
 - Rádio do Hermes, etapas 2 e 3 da ficha 08, já aprovada: `docs/fichas/08_radio_do_hermes.html`
 - As etapas 2 a 5 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
-- Cupons de graça para testadores. O site já aceita; falta a tela para criar
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto na plataforma
 - Peças em alturas diferentes

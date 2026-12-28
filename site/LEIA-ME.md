@@ -29,7 +29,7 @@ A chave fica no cofre da AWS (Parameter Store). Nunca a coloque no GitHub, no jo
 - **Compra:** vira uma chave de 16 letras. Ela abre o download em qualquer navegador e no lançador, e baixa até 30 arquivos grandes por mês.
 - **Vale-presente:** vira um cupom que serve uma vez. Quem usa ganha uma chave própria.
 - **Alguém perdeu a chave:** procure a cobrança no Asaas pelo nome ou CPF. O código está na descrição.
-- **Cupom de graça (testadores):** ainda sem tela. No banco, é um item `VALE#<16 letras>` / `A` com `usos` 0, `limite` (quantas pessoas) e, se quiser, `ate` (quando vence, em segundos). Sem `pedido`, ele não depende de pagamento.
+- **Cupom de graça (testadores):** no CloudShell, `curl -fsSLO https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main/site/cupom.sh && bash cupom.sh`. Ele pergunta quantas pessoas podem usar e mostra o código. Para cancelar um, apague o item `VALE#<código>` na tabela do DynamoDB; quem já usou continua com a chave.
 - **O código do jogo está público no GitHub.** Quem sabe usar o Godot consegue montar o jogo por lá sem pagar.
 
 ## Versões novas
