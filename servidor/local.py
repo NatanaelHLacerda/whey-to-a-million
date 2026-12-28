@@ -1,8 +1,9 @@
 """O mesmo servidor rodando neste computador, para testar o jogo sem a AWS. Nada fica guardado.
-Uso: pip install "moto>=5" boto3; python3 local.py [porta]       senha da página de métricas: senha-de-teste
+Uso: pip install "moto>=5" boto3 websockets; python3 local.py [porta]       senha da página de métricas: senha-de-teste
 Para trocar a senha: /painel#codigo-de-teste
 Com AWS_ENDPOINT_URL_DYNAMODB, usa um DynamoDB local em vez do simulado."""
 import os
+import secrets
 import sys
 import threading
 import time
@@ -20,6 +21,33 @@ tabela.criar()
 funcao.criar_senha({"nova": "senha-de-teste"})
 hora = threading.local()
 funcao.agora = lambda: getattr(hora, "v", None) or time.time()      # os testes do jogo andam mais rápido que o relógio
+
+
+ligacoes = {}      # a voz: na AWS, quem guarda as ligações é o API Gateway
+
+
+def mandar(con, dados):
+    try:
+        ligacoes[con].send(dados)
+        return True
+    except Exception:
+        return False
+
+
+funcao.mandar = mandar
+
+
+def ouvir(ws):
+    con = secrets.token_hex(8)
+    ligacoes[con] = ws
+    try:
+        for m in ws:
+            funcao.handler({"requestContext": {"connectionId": con}, "body": m})
+    except Exception as e:
+        if type(e).__name__ != "ConnectionClosedError":
+            raise
+    finally:
+        del ligacoes[con]
 
 
 class Porta(BaseHTTPRequestHandler):
@@ -56,5 +84,9 @@ class Servidor(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     s = Servidor(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8787), Porta)
+    from websockets.sync.server import serve
+    v = serve(ouvir, "127.0.0.1", 0)
+    os.environ["VOZ"] = "ws://127.0.0.1:%d" % v.socket.getsockname()[1]
+    threading.Thread(target=v.serve_forever, daemon=True).start()
     print("servidor em http://127.0.0.1:%d" % s.server_address[1], flush=True)
     s.serve_forever()

@@ -7,6 +7,7 @@ const GESTO := {1: "interact-right", 2: "emote-yes", 4: "interact-right", 5: "in
 
 var nome: String
 var cara := -1: set = _vestir
+var boca := Boca.new()         # a voz dele
 var vez := 0                   # número da última fala, para não repetir a mesma
 var _trilha: Array = []        # [hora do servidor em ms, lugar, giro]
 var _atraso := 1500.0
@@ -33,6 +34,8 @@ static func criar(pai: Node, quem: String, aparencia: int, dono: bool) -> Visita
 	for l in [v._placa, v._balao]:
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		l.pixel_size = 0.005
+	v.boca.position.y = ALTURA - 0.2
+	v.add_child(v.boca)
 	pai.add_child(v)
 	return v
 

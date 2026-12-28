@@ -52,6 +52,9 @@ Resources:
               - Effect: Allow
                 Action: ['logs:CreateLogStream', 'logs:PutLogEvents']
                 Resource: !GetAtt Registros.Arn
+              - Effect: Allow
+                Action: 'execute-api:ManageConnections'
+                Resource: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${PortaVoz}/*'
   Registros:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
@@ -63,673 +66,149 @@ Resources:
       Runtime: python3.13
       Architectures: [arm64]
       Handler: index.handler
-      MemorySize: 256
+      MemorySize: 512
       Timeout: 10
       Role: !GetAtt Permissao.Arn
       LoggingConfig: {LogGroup: !Ref Registros, LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: WARN}
       Environment:
-        Variables: {TABELA: !Ref Tabela, CODIGO: !If [TemCodigo, !Ref Codigo, !Select [2, !Split ['/', !Ref 'AWS::StackId']]]}
+        Variables:
+          TABELA: !Ref Tabela
+          VOZ: !Sub '${PortaVoz.ApiEndpoint}/voz'
+          CODIGO: !If [TemCodigo, !Ref Codigo, !Select [2, !Split ['/', !Ref 'AWS::StackId']]]
       Code:
         ZipFile: |
-          """Servidor do ranking mundial e das métricas (ficha 05). Roda na AWS Lambda, com uma tabela DynamoDB.
-
-          Um arquivo só: servidor/montar.py coloca este código dentro de servidor/modelo.yaml.
-
-          O que fica na tabela (pk / sk):
-            JOG#<jogador> / A              nome do jogador
-            JOG#<jogador> / PAR#<partida>  até onde a partida chegou e se ainda vale para o ranking
-            JOG#<jogador> / MEL#<versão>   melhor tempo do jogador naquela versão
-            NOME#<nome>   / A              de quem é o nome
-            RANK#<versão> / <tempo...>     a lista em ordem de tempo
-            REG#<registro>/ A              skills e planta da fábrica
-            MET#<versão>  / A e B          somas das métricas, sem ligação com o jogador
-            SENHA         / A              a senha da página de métricas, embaralhada
-            JOG#<jogador> / FAZ e PLA      a fazenda aberta para visitas: o cartão da lista e a planta
-            FAZENDAS      / <hora...>      as fazendas abertas, das mais recentes para as mais antigas
-            SALA#<dono>   / <jogador>      quem está na fazenda agora e por onde anda. Vale por segundos
-            GENTE         / <dono>         quantas pessoas há em cada fazenda agora
-          """
-          import base64
-          import hashlib
-          import hmac
-          import json
-          import os
-          import re
-          import time
-          import unicodedata
-          import zlib
-
-          import boto3
-          from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder, Key
-          from botocore.exceptions import ClientError
-
-          PAINEL = '<!doctype html>\n<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">\n<title>Whey to a Million: m\xe9tricas</title>\n<style>\n:root{--fundo:#f2f6f6;--cartao:#fff;--texto:#142b38;--fraco:#536b76;--linha:#d5e0e2;--barra:#0b7e86;--trilho:#e3ecec;--perigo:#b3362b}\n@media(prefers-color-scheme:dark){:root{--fundo:#0f1e27;--cartao:#182d39;--texto:#eef5f5;--fraco:#a3bac2;--linha:#2a4350;--barra:#35b3b3;--trilho:#26404d;--perigo:#ff9c8f}}\n*{box-sizing:border-box}body{margin:0;background:var(--fundo);color:var(--texto);font:16px/1.45 system-ui,sans-serif}\nmain{max-width:720px;margin:0 auto;padding:18px 16px 60px}h1{font-size:20px;margin:4px 0 16px}h2{font-size:16px;margin:0 0 4px}\nsection{background:var(--cartao);border:1px solid var(--linha);border-radius:12px;padding:16px;margin:0 0 14px}\n.nota{color:var(--fraco);font-size:14px;margin:0 0 12px}.num{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.num b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.num span{color:var(--fraco);font-size:13px}\n.l{display:grid;grid-template-columns:minmax(96px,34%) 1fr auto;gap:10px;align-items:center;padding:5px 0;font-size:14px}.l i{display:block;height:12px;border-radius:4px;background:var(--trilho);overflow:hidden}.l i u{display:block;height:100%;background:var(--barra)}.l em{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;min-width:52px}.funil .l{grid-template-columns:84px 1fr 122px}\ninput,select,button{font:inherit;min-height:44px;border-radius:9px;border:1px solid var(--linha);padding:8px 12px;background:var(--cartao);color:var(--texto);width:100%}\nbutton{background:var(--barra);color:#fff;border:0;font-weight:600}label{display:block;font-size:14px;margin:0 0 6px;color:var(--fraco)}form button{margin-top:12px}\n@media(prefers-color-scheme:dark){button{color:#0f1e27}}\n.t{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;border-top:1px solid var(--linha);padding:8px 0}.t:first-of-type{border:0}.t div{overflow-wrap:anywhere}.t small{color:var(--fraco)}\ndetails{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}\n#erro,#erro2{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}\n</style>\n<main><h1>Whey to a Million: m\xe9tricas</h1>\n<form id="entrar"><section><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><button>Entrar</button><p id="erro" role="alert"></p></section></form>\n<form id="criar" hidden><section><h2>Crie a sua senha</h2><p class="nota">\xc9 ela que abre esta p\xe1gina. Guarde bem. Se esquecer, volte por este mesmo endere\xe7o.</p><label for="nova">Senha nova, com 10 letras ou mais</label><input id="nova" type="password" autocomplete="new-password" minlength="10" maxlength="60" required><label for="nova2" style="margin-top:12px">Repita a senha</label><input id="nova2" type="password" autocomplete="new-password" required><button>Guardar e entrar</button><p id="erro2" role="alert"></p></section></form>\n<div id="tudo" hidden><section><label for="versao">Vers\xe3o do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>\n<script>\nconst $=i=>document.getElementById(i);let D,senha=\'\'\nconst NOMES={pasto:\'Pasto melhor\',negociador:\'Bom negociador\',obra:\'Obra barata\',rebanho:\'Rebanho forte\',reguladas:\'M\xe1quinas reguladas\',lote:\'Compra em lote\',transporte:\'Transporte barato\',maxima:\'Produ\xe7\xe3o m\xe1xima\',coleta:\'Coleta autom\xe1tica\',firme:\'Esteira firme\',manutencao:\'Manuten\xe7\xe3o\',concentrado:\'Whey concentrado\'}\nconst n=v=>v.toLocaleString(\'pt-BR\'),relogio=s=>Math.floor(s/3600)+\':\'+String(Math.floor(s/60)%60).padStart(2,\'0\')+\':\'+String(Math.floor(s)%60).padStart(2,\'0\'),pc=(a,b)=>b?Math.round(100*a/b)+\'%\':\'0%\'\nfunction el(tag,txt,pai,classe){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(classe)e.className=classe;if(pai)pai.append(e);return e}\nasync function pedir(rota,extra){const r=await fetch(rota,{method:\'POST\',body:JSON.stringify({senha,...extra})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||\'O servidor n\xe3o respondeu\');return j}\nfunction bloco(t,nota){const s=el(\'section\',null,$(\'corpo\'));el(\'h2\',t,s);el(\'p\',nota,s,\'nota\');return s}\nfunction barra(pai,nome,v,max,rotulo){const l=el(\'div\',null,pai,\'l\');el(\'span\',nome,l);const u=el(\'u\',null,el(\'i\',null,l));u.style.width=(max?100*v/max:0)+\'%\';el(\'em\',rotulo,l)}\nfunction lista(pai,pares,total){pares=pares.filter(p=>p[1]).sort((a,b)=>b[1]-a[1]);if(!pares.length)return el(\'p\',\'Ainda sem dados.\',pai,\'nota\');for(const[k,v]of pares)barra(pai,k,v,pares[0][1],pc(v,total))}\nfunction mudar(m,txt,nome,corpo){el(\'button\',txt,m).onclick=async()=>{if(!confirm(txt+\': \'+nome+\'?\'))return;try{await pedir(\'/painel/remover\',corpo);await carregar()}catch(e){alert(e.message)}}}\nfunction visitas(){const b=bloco(\'Fazendas abertas\',\'As que qualquer jogador pode visitar.\');if(!D.fazendas.length)el(\'p\',\'Nenhuma ainda.\',b,\'nota\');for(const f of D.fazendas){const t=el(\'div\',null,b,\'t\');el(\'small\',f.gente||\'\',t);el(\'div\',f.nome,t);el(\'b\',\'$ \'+n(f.fat),t);const m=el(\'details\',null,t);el(\'summary\',\'Nome ofensivo?\',m);mudar(m,\'Trocar o nome por um neutro\',f.nome,{jogador:f.jogador,so_nome:true})}}\nfunction mostrar(){const V=D.versoes[$(\'versao\').value],c=$(\'corpo\');c.textContent=\'\';visitas();if(!V)return el(\'p\',\'Nenhuma m\xe9trica chegou ainda. S\xf3 conta quem marca "Aceito enviar tamb\xe9m dados de jogo" e joga alguns minutos com internet.\',c,\'nota\')\nconst s=V.soma,x=k=>s[k]||0,ini=x(\'comecou\')\nlet b=bloco(\'Partidas\',\'S\xf3 de quem aceitou enviar os dados de jogo.\'),g=el(\'div\',null,b,\'num\');for(const[a,t]of[[n(ini),\'come\xe7adas\'],[n(x(\'terminou\')),\'terminadas\'],[x(\'terminou\')?relogio(x(\'t_final\')/x(\'terminou\')):\'\u2013\',\'tempo m\xe9dio\']]){const d=el(\'div\',null,g);el(\'b\',a,d);el(\'span\',t,d)}\nb=bloco(\'At\xe9 onde as pessoas chegam\',\'Faturamento de cada ponto de skill. A queda entre uma linha e a seguinte \xe9 quem parou ali ou ainda est\xe1 jogando. O tempo ao lado \xe9 a m\xe9dia at\xe9 chegar ali.\');b.className=\'funil\';barra(b,\'Come\xe7o\',ini,ini,n(ini))\nD.pontos.forEach((p,i)=>barra(b,\'$ \'+n(p),x(`p${i}_n`),ini,pc(x(`p${i}_n`),ini)+(x(`p${i}_n`)?\' \u2022 \'+relogio(x(`p${i}_t`)/x(`p${i}_n`)):\'\')));barra(b,\'$ 1.000.000\',x(\'terminou\'),ini,pc(x(\'terminou\'),ini))\nconst g2=Object.entries(s).filter(([k])=>k.startsWith(\'g_\')).map(([k,v])=>[k.slice(2),v]);b=bloco(\'Gargalo\',\'Parte do tempo de jogo em que cada um segurou a produ\xe7\xe3o.\');lista(b,g2,g2.reduce((a,p)=>a+p[1],0))\nb=bloco(\'Skills\',\'De cada 100 partidas come\xe7adas, quantas escolheram.\');lista(b,Object.entries(NOMES).map(([k,v])=>[v,x(\'s_\'+k)]),ini)\nb=bloco(\'Velocidade no computador dos jogadores\',\'Imagens por segundo. O jogo fica bom a partir de 50.\');for(const[k,t]of[[\'f\',\'F\xe1brica com menos de 300 produtos soltos\'],[\'c\',\'F\xe1brica com 300 ou mais\']]){const tot=x(k+0)+x(k+1)+x(k+2);el(\'p\',t,b,\'nota\').style.margin=\'10px 0 2px\';if(!tot){el(\'p\',\'Ainda sem dados.\',b,\'nota\');continue}[\'Menos de 30\',\'De 30 a 50\',\'50 ou mais\'].forEach((q,i)=>barra(b,q,x(k+i),tot,pc(x(k+i),tot)))}\nb=bloco(\'Ranking\',\'Os 100 melhores desta vers\xe3o.\');if(!V.ranking.length)el(\'p\',\'Ainda ningu\xe9m bateu a meta.\',b,\'nota\')\nV.ranking.forEach((r,i)=>{const t=el(\'div\',null,b,\'t\');el(\'small\',i+1+\'\xba\',t);const d=el(\'div\',r.nome,t);el(\'br\',null,d);el(\'small\',new Date(r.quando).toLocaleString(\'pt-BR\'),d);el(\'b\',relogio(r.tempo/1000),t);const m=el(\'details\',null,t);el(\'summary\',\'Remover\',m)\nmudar(m,\'Tirar este tempo do ranking\',r.nome,{versao:V.versao,reg:r.reg});mudar(m,\'Trocar o nome por um neutro\',r.nome,{jogador:r.reg.slice(0,24),so_nome:true})})}\nasync function carregar(){const antes=$(\'versao\').value;D=await pedir(\'/painel/dados\');$(\'versao\').textContent=\'\';D.versoes.forEach((v,i)=>{el(\'option\',v.versao,$(\'versao\')).value=i});if(antes&&D.versoes[antes])$(\'versao\').value=antes;$(\'entrar\').hidden=true;$(\'tudo\').hidden=false;mostrar()}\nconst codigo=location.hash.slice(1);if(codigo){$(\'entrar\').hidden=true;$(\'criar\').hidden=false}\n$(\'criar\').onsubmit=async e=>{e.preventDefault();const s=$(\'nova\').value;if(s!==$(\'nova2\').value){$(\'erro2\').textContent=\'As duas senhas n\xe3o s\xe3o iguais.\';return}$(\'erro2\').textContent=\'\';try{await pedir(\'/painel/senha\',{codigo,nova:s});senha=s;history.replaceState(null,\'\',\'/painel\');$(\'criar\').hidden=true;$(\'entrar\').hidden=false;await carregar()}catch(x){$(\'erro2\').textContent=x.message;$(\'erro\').textContent=x.message}}\n$(\'versao\').onchange=mostrar;$(\'entrar\').onsubmit=async e=>{e.preventDefault();senha=$(\'senha\').value;$(\'erro\').textContent=\'\';try{await carregar()}catch(x){$(\'erro\').textContent=x.message}}\n</script></html>\n'
-
-          META = 1_000_000
-          POTE = 130
-          CAPITAL = 4000
-          PONTOS_EM = [5e3, 2e4, 5e4, 1e5, 1.75e5, 2.75e5, 4e5, 5.5e5]
-          RAMOS = [["pasto", "negociador", "obra", "rebanho"], ["reguladas", "lote", "transporte", "maxima"], ["coleta", "firme", "manutencao", "concentrado"]]
-          SKILLS = [s for r in RAMOS for s in r]
-          GARGALOS = ["vacas", "encaixe", "ração", "chão cheio", "leite", "coleta", "máquinas", "embaladoras", "caminhões"]
-          # Igual a PLANTA em dados.gd. A encaixotadora saiu do jogo, mas o lugar dela na lista fica.
-          PECAS = ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga"]
-
-          VOLTA_MS = 30_000            # voltar mais que isto é arquivo antigo copiado de volta
-          SEM_INTERNET_MS = 600_000    # soma dos trechos sem sinal que ainda vale
-          TRECHO_MS = 150_000          # até aqui é só um sinal que atrasou
-          ADIANTE_MS = 30_000
-          DIA = 86400
-
-          NA_SALA_MS = 15_000          # sem notícia por este tempo, a pessoa já saiu
-          CONTAR_MS = 20_000           # de quanto em quanto tempo a sala confere a porta e conta as pessoas
-          LOTACAO = 12                 # pessoas em uma fazenda, com o dono
-          RACAS_VACA, FALAS, PERSONAGENS, MISSOES = 5, 9, 20, 16
-
-
-          class Erro(Exception):
-              def __init__(self, codigo, texto):
-                  self.codigo, self.texto = codigo, texto
-
-
-          banco = boto3.resource("dynamodb")
-          tabela = banco.Table(os.environ["TABELA"])
-          agora = time.time
-
-
-          # ------------------------------------------------------------------ o máximo que uma fábrica pode vender
-
-          def _custos():
-              """Dinheiro mínimo para produzir n potes por minuto, como se todas as skills viessem de graça desde o
-              começo. É folgado de propósito: só acusa o que é impossível."""
-              vacas = {"gir": (5, 800, 1), "girolando": (7.5, 1900, 1), "jersey": (10, 4600, 2), "pardo": (12.5, 4800, 1), "holandesa": (15, 6200, 1)}
-              tem = {v: 0 for v in vacas}
-              leite, custo_leite, cercados = 3.6, 0.0, 0.0      # a vaca, o posto, a máquina e a embaladora do começo são grátis
-              maq, emb, custo_maq, custo_emb = 1, 1, 0.0, 0.0
-              custos = []
-              for ppm in range(0, 1500):
-                  while leite < ppm:
-                      def preco(v):
-                          return vacas[v][1] * 0.75 * 1.05 ** tem[v] + 2300 * 0.6 * 1.05 ** cercados / vacas[v][2]
-                      v = min(vacas, key=lambda x: preco(x) / vacas[x][0])
-                      custo_leite += preco(v)
-                      leite += vacas[v][0] * 0.72
-                      tem[v] += 1
-                      cercados += 1 / vacas[v][2]
-                  while maq * 15.625 < ppm:
-                      custo_maq += 6500 * 0.7 * 1.05 ** (maq - 1)
-                      maq += 1
-                  while emb * 23.4375 < ppm:
-                      custo_emb += 4500 * 0.7 * 1.05 ** (emb - 1)
-                      emb += 1
-                  custos.append(custo_leite + custo_maq + custo_emb)
-                  if custos[-1] > 3 * META:
-                      break
-              return custos
-
-
-          CUSTOS = _custos()
-
-
-          def ppm_maximo(dinheiro):
-              a, b = 0, len(CUSTOS) - 1
-              while a < b:
-                  meio = (a + b + 1) // 2
-                  a, b = (meio, b) if CUSTOS[meio] <= dinheiro else (a, meio - 1)
-              return a + 1
-
-
-          # ------------------------------------------------------------------ banco
-
-          def pegar(pk, sk="A", certo=True):
-              return tabela.get_item(Key={"pk": pk, "sk": sk}, ConsistentRead=certo).get("Item")
-
-
-          def tudo_de(pk, **k):
-              itens, k = [], {"KeyConditionExpression": Key("pk").eq(pk), **k}
-              while True:
-                  r = tabela.query(**k)
-                  itens += r["Items"]
-                  if "LastEvaluatedKey" not in r:
-                      return itens
-                  k["ExclusiveStartKey"] = r["LastEvaluatedKey"]
-
-
-          def juntas(*acoes):
-              """Grava tudo ou nada. Falso se alguma condição não valeu."""
-              lista = []
-              for tipo, a in acoes:
-                  a = {"TableName": tabela.name, **a}
-                  if "ConditionExpression" in a:       # aqui o boto3 não traduz a condição sozinho
-                      c = ConditionExpressionBuilder().build_expression(a["ConditionExpression"])
-                      a["ConditionExpression"], a["ExpressionAttributeNames"] = c.condition_expression, c.attribute_name_placeholders
-                      if c.attribute_value_placeholders:
-                          a["ExpressionAttributeValues"] = c.attribute_value_placeholders
-                  lista.append({tipo: a})
-              try:
-                  tabela.meta.client.transact_write_items(TransactItems=lista)
-                  return True
-              except ClientError as e:
-                  if e.response["Error"]["Code"] in ("TransactionCanceledException", "TransactionConflictException"):
-                      return False
-                  raise
-
-
-          def somar(pk, sk, soma):
-              soma = {k: v for k, v in soma.items() if v}
-              if soma:
-                  nomes = {f"#{i}": k for i, k in enumerate(soma)}
-                  tabela.update_item(Key={"pk": pk, "sk": sk}, UpdateExpression="ADD " + ", ".join(f"#{i} :{i}" for i in range(len(soma))),
-                                     ExpressionAttributeNames=nomes, ExpressionAttributeValues={f":{i}": v for i, v in enumerate(soma.values())})
-
-
-          # ------------------------------------------------------------------ conferência do que chega
-
-          def inteiro(d, campo, minimo, maximo):
-              v = d.get(campo)
-              if isinstance(v, bool) or not isinstance(v, (int, float)) or not minimo <= v <= maximo:
-                  raise Erro(400, f"campo inválido: {campo}")
-              return int(v)
-
-
-          def texto(d, campo, padrao):
-              v = d.get(campo)
-              if not isinstance(v, str) or not re.fullmatch(padrao, v):
-                  raise Erro(400, f"campo inválido: {campo}")
-              return v
-
-
-          def quem(d):
-              """O jogador é o resumo da chave: a chave em si nunca é guardada."""
-              return hashlib.sha256(texto(d, "chave", r"[0-9a-f]{64}").encode()).hexdigest()[:24]
-
-
-          VERSAO = r"\d{1,3}\.\d{1,3}\.\d{1,3}"
-          PARTIDA = r"[0-9a-f]{32}"
-
-
-          def skills_certas(lista):
-              if not isinstance(lista, list) or len(lista) > len(PONTOS_EM) or len(set(map(str, lista))) != len(lista):
-                  return False
-              return all(s in SKILLS for s in lista) and all([s for s in lista if s in r] == r[:sum(s in r for s in lista)] for r in RAMOS)
-
-
-          def planta_certa(p):
-              """Lista corrida: tipo, x, z, giro, tipo, x, z, giro..."""
-              return isinstance(p, list) and 0 < len(p) <= 80_000 and len(p) % 4 == 0 and all(type(n) is int for n in p) \
-                  and all(0 <= p[i] < len(PECAS) and -50 <= p[i + 1] < 50 and -50 <= p[i + 2] < 50 and 0 <= p[i + 3] < 4 for i in range(0, len(p), 4))
-
-
-          # ------------------------------------------------------------------ andamento da partida
-
-          def conferir(par, d, versao, tempo, fat, ms):
-              """Compara o que o jogo diz com o que o servidor já sabia. Devolve a partida atualizada; `motivo`, se
-              houver, tira a partida do ranking de vez."""
-              p = dict(par) if par else {"versao": versao, "tempo": 0, "fat": 0, "visto": ms, "fora_ms": 0, "lento": 0, "potes": 0, "motivo": "", "pts": 0, "sk_n": 0}
-              andou = tempo - int(p["tempo"])
-              real = ms - int(p["visto"])
-              motivo = p["motivo"]
-              lento, fora = int(p["lento"]), int(p["fora_ms"])
-              if par:
-                  if not d.get("salto"):       # salto: o jogo acabou de abrir, então o tempo parado é normal
-                      lento += max(0, real - inteiro(d, "pausado", 0, 10 ** 12) - andou)
-                  if versao != p["versao"]:
-                      motivo = motivo or "versao"
-                  elif andou < -VOLTA_MS:
-                      motivo = motivo or "voltou"
-                  elif andou > real + ADIANTE_MS or lento > 300_000 + tempo // 5:
-                      motivo = motivo or "relogio"
-              if andou > TRECHO_MS:
-                  fora += andou
-              if fora > SEM_INTERNET_MS:
-                  motivo = motivo or "internet"
-              potes = int(p["potes"]) + ppm_maximo(CAPITAL + max(fat, int(p["fat"]))) * max(0, andou) // 60       # em milésimos de pote
-              if fat > POTE * (potes / 1000 + 40):
-                  motivo = motivo or "faturamento"
-              p.update(tempo=max(tempo, int(p["tempo"])), fat=max(fat, int(p["fat"])), visto=ms, fora_ms=fora, lento=lento, potes=potes, motivo=motivo)
-              return p
-
-
-          def gravar_partida(jog, partida, antes, depois):
-              item = {**depois, "pk": "JOG#" + jog, "sk": "PAR#" + partida, "expira": int(agora()) + 180 * DIA, "vez": int(antes["vez"]) + 1 if antes else 1}
-              try:
-                  tabela.put_item(Item=item, ConditionExpression=Attr("vez").eq(antes["vez"]) if antes else Attr("pk").not_exists())
-                  return True
-              except ClientError as e:
-                  if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-                      return False
-                  raise
-
-
-          def andamento(d, terminar=None):
-              jog, partida, versao = quem(d), texto(d, "partida", PARTIDA), texto(d, "versao", VERSAO)
-              tempo, fat = inteiro(d, "tempo", 0, 30 * DIA * 1000), inteiro(d, "fat", 0, 10 ** 9)
-              for _ in range(4):
-                  antes = pegar("JOG#" + jog, "PAR#" + partida)
-                  if antes and antes.get("fim"):
-                      return jog, partida, antes, False
-                  ms = int(agora() * 1000)
-                  p = conferir(antes, d, versao, tempo, fat, ms)
-                  soma_a, soma_b = medir(p, d, antes)
-                  listar = bool(soma_a or soma_b) and not p.get("listada")      # dá para aceitar as métricas no meio da partida
-                  if listar:
-                      p["listada"] = True
-                  if terminar:
-                      terminar(p, soma_a)
-                  if gravar_partida(jog, partida, antes, p):
-                      if soma_a or soma_b:
-                          if listar:
-                              tabela.update_item(Key={"pk": "VERSOES", "sk": "A"}, UpdateExpression="ADD v :v", ExpressionAttributeValues={":v": {p["versao"]}})
-                          somar("MET#" + p["versao"], "A", soma_a)
-                          somar("MET#" + p["versao"], "B", soma_b)
-                      return jog, partida, p, True
-              raise Erro(503, "tente de novo")
-
-
-          def medir(p, d, antes):
-              """Só para quem aceitou. Vira soma na hora: nada disso fica ligado ao jogador."""
-              m = d.get("metrica")
-              if not isinstance(m, dict):
-                  return {}, {}
-              a, b = {}, {}
-              if not p.get("metrica"):
-                  p["metrica"] = True
-                  a["comecou"] = 1
-                  p["pts"] = sum(p["fat"] >= x for x in PONTOS_EM) if antes else 0
-              pts = sum(p["fat"] >= x for x in PONTOS_EM)
-              for i in range(int(p["pts"]), pts):
-                  a[f"p{i}_n"], a[f"p{i}_t"] = 1, p["tempo"] // 1000
-              p["pts"] = max(pts, int(p["pts"]))
-              sk = m.get("skills")
-              if skills_certas(sk):
-                  for s in sk[int(p["sk_n"]):]:
-                      a["s_" + s] = 1
-                  p["sk_n"] = max(len(sk), int(p["sk_n"]))
-              if m.get("gargalo") in GARGALOS:
-                  b["g_" + m["gargalo"]] = 1
-              fps = m.get("fps")
-              if isinstance(fps, (int, float)) and 0 < fps < 1000:
-                  cheio = "c" if isinstance(m.get("produtos"), int) and m["produtos"] >= 300 else "f"
-                  b[cheio + ("0" if fps < 30 else "1" if fps < 50 else "2")] = 1
-              return a, b
-
-
-          def sinal(d):
-              _, _, p, _ = andamento(d)
-              return {"vale": not p["motivo"], "motivo": p["motivo"]}
-
-
-          def fim(d):
-              sk, planta = d.get("skills"), d.get("planta")
-              if not skills_certas(sk) or not planta_certa(planta):
-                  raise Erro(400, "registro inválido")
-
-              def terminar(p, soma):
-                  if p["fat"] < META:
-                      raise Erro(400, "a meta ainda não foi batida")
-                  p["fim"] = p["tempo"]
-                  p["quando"] = int(agora() * 1000)
-                  if p.get("metrica"):
-                      soma["terminou"], soma["t_final"] = 1, p["tempo"] // 1000
-
-              jog, partida, p, _ = andamento(d, terminar)
-              if p["motivo"]:
-                  return {"vale": False, "motivo": p["motivo"]}
-              eu = pegar("JOG#" + jog)
-              if not eu:
-                  return {"vale": False, "motivo": "nome"}      # o jogo manda de novo quando houver um nome
-              return por_no_ranking(jog, partida, p, eu["nome"], sk, planta)
-
-
-          def por_no_ranking(jog, partida, p, nome, sk, planta):
-              versao, tempo, quando = p["versao"], int(p["fim"]), int(p["quando"])
-              reg, lista = f"{jog}.{partida}", "RANK#" + p["versao"]
-              ordem = f"{tempo:010d}#{quando:013d}#{jog}"       # no empate, quem fez primeiro
-              for _ in range(4):
-                  mel = pegar("JOG#" + jog, "MEL#" + versao)
-                  if mel and int(mel["tempo"]) <= tempo:
-                      return {"vale": True, "melhor": mel["reg"] == reg, "tempo": int(mel["tempo"]), "posicao": posicao(versao, mel["ordem"])}
-                  acoes = [("Put", {"Item": {"pk": lista, "sk": ordem, "nome": nome, "tempo": tempo, "quando": quando, "reg": reg}}),
-                           ("Put", {"Item": {"pk": "REG#" + reg, "sk": "A", "skills": sk, "planta": zlib.compress(json.dumps(planta, separators=(",", ":")).encode(), 9)}}),
-                           ("Put", {"Item": {"pk": "JOG#" + jog, "sk": "MEL#" + versao, "tempo": tempo, "ordem": ordem, "reg": reg},
-                                    "ConditionExpression": Attr("ordem").eq(mel["ordem"]) if mel else Attr("pk").not_exists()})]
-                  if mel:
-                      acoes += [("Delete", {"Key": {"pk": lista, "sk": mel["ordem"]}}), ("Delete", {"Key": {"pk": "REG#" + mel["reg"], "sk": "A"}})]
-                  if juntas(*acoes):
-                      return {"vale": True, "melhor": True, "tempo": tempo, "posicao": posicao(versao, ordem)}
-              raise Erro(503, "tente de novo")
-
-
-          def posicao(versao, ordem):
-              """Lugar entre os 100 primeiros, ou 0."""
-              r = tabela.query(KeyConditionExpression=Key("pk").eq("RANK#" + versao) & Key("sk").lte(ordem), Limit=101, Select="COUNT", ConsistentRead=True)
-              return r["Count"] if r["Count"] <= 100 else 0
-
-
-          # ------------------------------------------------------------------ consulta
-
-          def ranking(q):
-              versao = texto(q, "versao", VERSAO)
-              itens = tabela.query(KeyConditionExpression=Key("pk").eq("RANK#" + versao), Limit=100)["Items"]
-              r = {"lista": [{"nome": i["nome"], "tempo": int(i["tempo"]), "quando": int(i["quando"]), "reg": i["reg"]} for i in itens]}
-              if q.get("jogador"):
-                  mel = pegar("JOG#" + texto(q, "jogador", r"[0-9a-f]{24}"), "MEL#" + versao, False)
-                  if mel:
-                      r["meu"] = {"tempo": int(mel["tempo"]), "reg": mel["reg"]}
-              return r
-
-
-          def registro(q):
-              i = pegar("REG#" + texto(q, "reg", r"[0-9a-f]{24}\.[0-9a-f]{32}"), certo=False)
-              if not i:
-                  raise Erro(404, "registro não encontrado")
-              return {"skills": i["skills"], "planta": json.loads(zlib.decompress(i["planta"].value))}
-
-
-          # ------------------------------------------------------------------ fazendas abertas
-
-          JOGADOR = r"[0-9a-f]{24}"
-
-
-          def lista_de_numeros(d, campo, cada, limite, lim):
-              v = d.get(campo)
-              if not isinstance(v, list) or len(v) > limite or len(v) % cada or not all(type(n) is int and abs(n) <= lim for n in v):
-                  raise Erro(400, f"campo inválido: {campo}")
-              return v
-
-
-          def vacas_certas(d, planta):
-              """Lista corrida: número da plataforma na planta, raça..."""
-              v, conta = lista_de_numeros(d, "vacas", 2, 40_000, 20_000), {}
-              for p, r in zip(v[::2], v[1::2]):
-                  conta[p] = conta.get(p, 0) + 1
-                  if not 0 <= r < RACAS_VACA or not 0 <= p < len(planta) // 4 or planta[p * 4] != 0 or conta[p] > 2:
-                      raise Erro(400, "campo inválido: vacas")
-              return v
-
-
-          def fazenda(d):
-              """O dono abre a fazenda, atualiza o que os outros veem ou fecha."""
-              jog, ms = quem(d), int(agora() * 1000)
-              if d.get("aberta") is not True:
-                  return fechar(jog)
-              eu, velha = pegar("JOG#" + jog), pegar("JOG#" + jog, "FAZ")
-              if not eu:
-                  raise Erro(409, "Escolha um nome primeiro")
-              planta, sk = d.get("planta"), d.get("skills")
-              if not planta_certa(planta) or not skills_certas(sk):
-                  raise Erro(400, "campo inválido: planta ou skills")
-              tudo = {"planta": planta, "vacas": vacas_certas(d, planta), "skills": sk}
-              expira = int(agora()) + 180 * DIA
-              ordem = velha["ordem"] if velha and ms - int(velha["ordem"][:13]) < 600_000 else f"{ms:013d}#{jog}"
-              cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira}
-              tabela.put_item(Item={"pk": "JOG#" + jog, "sk": "PLA", "expira": expira, "tudo": zlib.compress(json.dumps(tudo, separators=(",", ":")).encode(), 9)})
-              acoes = [("Put", {"Item": cartao, "ConditionExpression": Attr("ordem").eq(velha["ordem"]) if velha else Attr("pk").not_exists()})]
-              if not velha or ordem != velha["ordem"]:
-                  acoes.append(("Put", {"Item": {"pk": "FAZENDAS", "sk": ordem, "expira": expira}}))
-                  if velha:
-                      acoes.append(("Delete", {"Key": {"pk": "FAZENDAS", "sk": velha["ordem"]}}))
-              if not juntas(*acoes):
-                  raise Erro(503, "tente de novo")
-              return {"v": ms}
-
-
-          def fechar(jog):
-              velha = pegar("JOG#" + jog, "FAZ")
-              with tabela.batch_writer() as lote:
-                  for sk in ("FAZ", "PLA"):
-                      lote.delete_item(Key={"pk": "JOG#" + jog, "sk": sk})
-                  if velha:
-                      lote.delete_item(Key={"pk": "FAZENDAS", "sk": velha["ordem"]})
-                  lote.delete_item(Key={"pk": "GENTE", "sk": jog})
-                  for i in tudo_de("SALA#" + jog):
-                      lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
-              return {"fechada": True}
-
-
-          def fazendas(q):
-              """As que têm gente primeiro, depois as mais recentes. Com nome, só a daquele jogador."""
-              ms = int(agora() * 1000)
-              gente = {i["sk"]: i for i in tabela.query(KeyConditionExpression=Key("pk").eq("GENTE"), Limit=100)["Items"] if int(i["t"]) > ms - CONTAR_MS - NA_SALA_MS and i["n"]}
-              if q.get("nome"):
-                  dono = pegar("NOME#" + (miolo(q["nome"][:40]) or "-"), certo=False)
-                  jogs = [dono["dono"]] if dono else []
-              else:
-                  novas = tabela.query(KeyConditionExpression=Key("pk").eq("FAZENDAS"), Limit=60, ScanIndexForward=False)["Items"]
-                  jogs = list(dict.fromkeys(sorted(gente, key=lambda j: -gente[j]["n"])[:40] + [i["sk"][14:] for i in novas]))
-              if not jogs:
-                  return {"lista": []}
-              r = banco.batch_get_item(RequestItems={tabela.name: {"Keys": [{"pk": "JOG#" + j, "sk": "FAZ"} for j in jogs]}})
-              achei = {i["pk"][4:]: i for i in r["Responses"].get(tabela.name, [])}
-              return {"lista": [cartao(achei[j], gente.get(j)) for j in jogs if j in achei]}
-
-
-          def cartao(i, g=None):
-              return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"])}
-
-
-          def ver_fazenda(q):
-              jog = texto(q, "jogador", JOGADOR)
-              i, p = pegar("JOG#" + jog, "FAZ"), pegar("JOG#" + jog, "PLA")
-              if not i or not p:
-                  raise Erro(404, "Esta fazenda está fechada")
-              return {**cartao(i), **json.loads(zlib.decompress(p["tudo"].value))}
-
-
-          def sala(d):
-              """Uma vez por segundo: deixo por onde andei e levo por onde os outros andaram."""
-              jog, dono, ms = quem(d), texto(d, "dono", JOGADOR), int(agora() * 1000)
-              todos = tudo_de("SALA#" + dono, ConsistentRead=True)
-              outros = [i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] != jog]
-              eu = next((i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] == jog), None)
-              if d.get("sair"):
-                  tabela.delete_item(Key={"pk": "SALA#" + dono, "sk": jog})
-                  contar(dono, outros, ms)
-                  return {"saiu": True}
-              nome = eu["nome"] if eu else ""
-              if not eu or int(eu["t"]) // CONTAR_MS != ms // CONTAR_MS:
-                  conta = pegar("JOG#" + jog)
-                  if not conta:
-                      raise Erro(409, "Escolha um nome primeiro")
-                  if not pegar("JOG#" + dono, "FAZ"):
-                      raise Erro(404, "Esta fazenda está fechada")
-                  if not eu and jog != dono and len(outros) >= LOTACAO:
-                      raise Erro(409, "Esta fazenda está cheia")
-                  nome = conta["nome"]
-                  contar(dono, outros + [{"sk": jog}], ms)
-                  for i in todos:
-                      if int(i["t"]) < ms - 4 * NA_SALA_MS and i["sk"] != jog:
-                          tabela.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
-              passos = lista_de_numeros(d, "passos", 5, 100, 100_000)      # há quantos ms, x, y, z em cm, giro em graus
-              tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
-                                    "cara": inteiro(d, "cara", 0, PERSONAGENS - 1), "fala": inteiro(d, "fala", 0, FALAS), "vez": inteiro(d, "vez", 0, 10 ** 9), "v": inteiro(d, "v", 0, 10 ** 15)})
-              return {"agora": ms, "espera": 1 if outros else 6, "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
-                      "gente": [{"jogador": i["sk"], "nome": i["nome"], "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
-
-
-          def contar(dono, pessoas, ms):
-              if pessoas:
-                  tabela.put_item(Item={"pk": "GENTE", "sk": dono, "n": len(pessoas), "dono": any(i["sk"] == dono for i in pessoas), "t": ms, "expira": ms // 1000 + 3600})
-              else:
-                  tabela.delete_item(Key={"pk": "GENTE", "sk": dono})
-
-
-          # ------------------------------------------------------------------ nome e dados do jogador
-
-          def miolo(nome):
-              """'João-Zé 1' e 'joaoze1' são o mesmo nome."""
-              return "".join(c for c in unicodedata.normalize("NFKD", nome).casefold() if c.isalnum())
-
-
-          def dar_nome(d):
-              nome = " ".join(unicodedata.normalize("NFC", d["nome"]).split()) if isinstance(d.get("nome"), str) else ""
-              m = miolo(nome)
-              if not re.fullmatch(r"[\w .\-]{3,16}", nome) or not 3 <= len(m) <= 40:
-                  raise Erro(400, "O nome precisa ter de 3 a 16 letras ou números")
-              return trocar_nome(quem(d), nome, m)
-
-
-          def trocar_nome(jog, nome, m, bloquear=False):
-              eu = pegar("JOG#" + jog)
-              antigo = eu["miolo"] if eu else None
-              acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "A", "nome": nome, "miolo": m},
-                                "ConditionExpression": Attr("miolo").eq(antigo) if eu else Attr("pk").not_exists()})]
-              if m != antigo:
-                  acoes.append(("Put", {"Item": {"pk": "NOME#" + m, "sk": "A", "dono": jog}, "ConditionExpression": Attr("pk").not_exists()}))
-                  if eu and bloquear:
-                      acoes.append(("Put", {"Item": {"pk": "NOME#" + antigo, "sk": "A", "dono": "bloqueado"}}))
-                  elif eu:
-                      acoes.append(("Delete", {"Key": {"pk": "NOME#" + antigo, "sk": "A"}}))
-              if not juntas(*acoes):
-                  raise Erro(409, "Este nome já tem dono")
-              melhores = tudo_de("JOG#" + jog, KeyConditionExpression=Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("MEL#"))
-              for onde in [{"pk": "JOG#" + jog, "sk": "FAZ"}] + [{"pk": "RANK#" + m["sk"][4:], "sk": m["ordem"]} for m in melhores]:
-                  try:
-                      tabela.update_item(Key=onde, UpdateExpression="SET nome = :n", ConditionExpression=Attr("pk").exists(), ExpressionAttributeValues={":n": nome})
-                  except ClientError as e:
-                      if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
-                          raise
-              return {"nome": nome}
-
-
-          def apagar(d):
-              jog = quem(d)
-              fechar(jog)
-              itens = tudo_de("JOG#" + jog)
-              with tabela.batch_writer() as lote:
-                  for i in itens:
-                      if i["sk"].startswith("MEL#"):
-                          lote.delete_item(Key={"pk": "RANK#" + i["sk"][4:], "sk": i["ordem"]})
-                          lote.delete_item(Key={"pk": "REG#" + i["reg"], "sk": "A"})
-                      elif i["sk"] == "A":
-                          lote.delete_item(Key={"pk": "NOME#" + i["miolo"], "sk": "A"})
-                      lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
-              return {"apagados": len(itens)}
-
-
-          # ------------------------------------------------------------------ página do dono do jogo
-
-          def embaralhar(senha, sal):
-              return hashlib.scrypt(senha.encode(), salt=sal, n=2 ** 14, r=8, p=1, dklen=32)
-
-
-          def criar_senha(d):
-              """Só abre com o código da pilha, que aparece no endereço Metricas, na conta da AWS do dono do jogo."""
-              nova = d.get("nova")
-              if not isinstance(nova, str) or not 10 <= len(nova) <= 60:
-                  raise Erro(400, "A senha precisa ter de 10 a 60 letras")
-              sal = os.urandom(16)
-              tabela.put_item(Item={"pk": "SENHA", "sk": "A", "sal": sal.hex(), "resumo": embaralhar(nova, sal).hex()})
-              return {"criada": True}
-
-
-          def confere(d, campo):
-              dado = d.get(campo)
-              if not isinstance(dado, str) or len(dado) > 100:
-                  return False
-              if campo == "codigo":
-                  return hmac.compare_digest(dado.encode(), os.environ["CODIGO"].encode())
-              i = pegar("SENHA")
-              if not i:
-                  raise Erro(409, "A senha ainda não foi criada. Abra o endereço Metricas que aparece na AWS")
-              return hmac.compare_digest(embaralhar(dado, bytes.fromhex(i["sal"])).hex(), i["resumo"])
-
-
-          def entrar(d, ip, campo):
-              """Depois de 10 erros, o endereço espera 10 minutos."""
-              chave = {"pk": "IP#" + hashlib.sha256(ip.encode()).hexdigest()[:24], "sk": "A"}
-              i = pegar(chave["pk"])
-              vivo = i and int(i["expira"]) > agora()
-              if vivo and int(i["erros"]) >= 10:
-                  raise Erro(429, "Muitas tentativas. Espere 10 minutos")
-              if not confere(d, campo):
-                  tabela.put_item(Item={**chave, "erros": int(i["erros"]) + 1 if vivo else 1, "expira": int(agora()) + 600})
-                  raise Erro(403, "Senha errada" if campo == "senha" else "Este endereço não vale. Copie de novo o Metricas que aparece na AWS")
-
-
-          def painel_dados(d):
-              r = {"pontos": [int(x) for x in PONTOS_EM], "versoes": [], "fazendas": fazendas({})["lista"]}
-              versoes = (pegar("VERSOES") or {}).get("v", set())
-              for v in sorted(versoes, key=lambda x: [int(n) for n in x.split(".")], reverse=True)[:10]:
-                  soma = {}
-                  for sk in "AB":
-                      soma.update({k: int(n) for k, n in (pegar("MET#" + v, sk) or {}).items() if k not in ("pk", "sk")})
-                  r["versoes"].append({"versao": v, "soma": soma, "ranking": ranking({"versao": v})["lista"]})
-              return r
-
-
-          def painel_remover(d):
-              if d.get("so_nome"):
-                  jog = texto(d, "jogador", JOGADOR)
-                  for n in range(20):
-                      novo = f"Fazendeiro {int.from_bytes(os.urandom(2), 'big') % 9000 + 1000}"
-                      try:
-                          return trocar_nome(jog, novo, miolo(novo), True)
-                      except Erro:
-                          pass
-                  raise Erro(503, "tente de novo")
-              versao, reg = texto(d, "versao", VERSAO), texto(d, "reg", r"[0-9a-f]{24}\.[0-9a-f]{32}")
-              jog, partida = reg.split(".")
-              mel = pegar("JOG#" + jog, "MEL#" + versao)
-              if not mel or mel["reg"] != reg:
-                  raise Erro(404, "este tempo já não está no ranking")
-              juntas(("Delete", {"Key": {"pk": "RANK#" + versao, "sk": mel["ordem"]}}), ("Delete", {"Key": {"pk": "REG#" + reg, "sk": "A"}}),
-                     ("Delete", {"Key": {"pk": "JOG#" + jog, "sk": "MEL#" + versao}}),
-                     ("Update", {"Key": {"pk": "JOG#" + jog, "sk": "PAR#" + partida}, "UpdateExpression": "SET motivo = :m", "ExpressionAttributeValues": {":m": "removido"}}))
-              return {"removido": True}
-
-
-          # ------------------------------------------------------------------ entrada
-
-          def pagina():
-              if PAINEL:
-                  return PAINEL
-              with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "painel.html"), encoding="utf-8") as f:
-                  return f.read()
-
-
-          def atender(metodo, caminho, q, corpo, ip):
-              if metodo == "GET":
-                  if caminho == "/ranking":
-                      return ranking(q)
-                  if caminho == "/registro":
-                      return registro(q)
-                  if caminho == "/fazendas":
-                      return fazendas(q)
-                  if caminho == "/fazenda":
-                      return ver_fazenda(q)
-                  raise Erro(404, "não existe")
-              acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
-              if metodo != "POST" or not acao:
-                  raise Erro(404, "não existe")
-              if len(corpo) > 700_000:
-                  raise Erro(413, "grande demais")
-              try:
-                  d = json.loads(corpo)
-              except ValueError:
-                  d = None
-              if not isinstance(d, dict):
-                  raise Erro(400, "pedido inválido")
-              if caminho.startswith("/painel/"):
-                  entrar(d, ip, "codigo" if caminho == "/painel/senha" else "senha")
-              return acao(d)
-
-
-          def handler(evento, _contexto=None):
-              http = evento["requestContext"]["http"]
-              cabecalho = {"content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff"}
-              if http["method"] == "GET" and evento["rawPath"] == "/painel":
-                  cabecalho.update({"content-type": "text/html; charset=utf-8", "x-frame-options": "DENY", "referrer-policy": "no-referrer",
-                                    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"})
-                  return {"statusCode": 200, "headers": cabecalho, "body": pagina()}
-              corpo = evento.get("body") or ""
-              if evento.get("isBase64Encoded"):
-                  corpo = base64.b64decode(corpo)
-              try:
-                  codigo, r = 200, atender(http["method"], evento["rawPath"], evento.get("queryStringParameters") or {}, corpo, http.get("sourceIp", ""))
-              except Erro as e:
-                  codigo, r = e.codigo, {"erro": e.texto}
-              return {"statusCode": codigo, "headers": cabecalho, "body": json.dumps(r, ensure_ascii=False)}
+          # Gerado por servidor/montar.py a partir de servidor/funcao.py e servidor/painel.html, que estão no GitHub.
+          import base64, zlib
+          exec(compile(zlib.decompress(base64.b64decode("""
+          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
+          """)), "funcao.py", "exec"))
   Porta:
     Type: AWS::ApiGatewayV2::Api
     Properties: {Name: whey-to-a-million, ProtocolType: HTTP}
@@ -762,6 +241,33 @@ Resources:
       FunctionName: !Ref Funcao
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Porta}/*'
+  PortaVoz:      # a voz das visitas: uma ligacao que fica aberta com cada jogador
+    Type: AWS::ApiGatewayV2::Api
+    Properties: {Name: whey-to-a-million-voz, ProtocolType: WEBSOCKET, RouteSelectionExpression: $request.body.rota}
+  LigacaoVoz:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref PortaVoz
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Funcao.Arn}/invocations'
+  RotaVoz:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: {ApiId: !Ref PortaVoz, RouteKey: $default, Target: !Sub 'integrations/${LigacaoVoz}'}
+  PalcoVoz:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: RotaVoz
+    Properties:
+      ApiId: !Ref PortaVoz
+      StageName: voz
+      AutoDeploy: true
+      DefaultRouteSettings: {ThrottlingRateLimit: 40, ThrottlingBurstLimit: 80}
+  PodeChamarVoz:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Funcao
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${PortaVoz}/*'
   Gasto:
     Type: AWS::Budgets::Budget
     Condition: TemEmail

@@ -15,6 +15,8 @@ O que fica na tabela (pk / sk):
   FAZENDAS      / <hora...>      as fazendas abertas, das mais recentes para as mais antigas
   SALA#<dono>   / <jogador>      quem está na fazenda agora e por onde anda. Vale por segundos
   GENTE         / <dono>         quantas pessoas há em cada fazenda agora
+  VOZ#<dono>    / <jogador>      a ligação de voz de quem está na fazenda e quem ele silenciou
+  VOZ           / <dia>          quantas mensagens de voz passaram no dia. A voz em si nunca é guardada
 """
 import base64
 import hashlib
@@ -25,10 +27,12 @@ import re
 import time
 import unicodedata
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 import boto3
 from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder, Key
-from botocore.exceptions import ClientError
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 
 PAINEL = None      # montar.py coloca aqui o conteúdo de painel.html
 
@@ -51,6 +55,9 @@ DIA = 86400
 NA_SALA_MS = 15_000          # sem notícia por este tempo, a pessoa já saiu
 CONTAR_MS = 20_000           # de quanto em quanto tempo a sala confere a porta e conta as pessoas
 LOTACAO = 12                 # pessoas em uma fazenda, com o dono
+VOZ_CM = 1200                # a voz vai a quem está a até 12 m. O jogo corta em 10: a folga é para quem está andando
+VOZ_LETRAS = 4000            # 0,2 segundo de voz tem perto de 2.200
+VOZ_POR_DIA = 300_000        # mensagens por dia em todas as fazendas: perto de 50 centavos de dólar
 RACAS_VACA, FALAS, PERSONAGENS, MISSOES = 5, 9, 20, 16
 
 
@@ -450,7 +457,8 @@ def sala(d):
     outros = [i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] != jog]
     eu = next((i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] == jog), None)
     if d.get("sair"):
-        tabela.delete_item(Key={"pk": "SALA#" + dono, "sk": jog})
+        for pk in ("SALA#", "VOZ#"):
+            tabela.delete_item(Key={"pk": pk + dono, "sk": jog})
         contar(dono, outros, ms)
         return {"saiu": True}
     nome = eu["nome"] if eu else ""
@@ -470,7 +478,7 @@ def sala(d):
     passos = lista_de_numeros(d, "passos", 5, 100, 100_000)      # há quantos ms, x, y, z em cm, giro em graus
     tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
                           "cara": inteiro(d, "cara", 0, PERSONAGENS - 1), "fala": inteiro(d, "fala", 0, FALAS), "vez": inteiro(d, "vez", 0, 10 ** 9), "v": inteiro(d, "v", 0, 10 ** 15)})
-    return {"agora": ms, "espera": 1 if outros else 6, "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
+    return {"agora": ms, "espera": 1 if outros else 6, "voz": os.environ.get("VOZ", "") if outros and voz_cabe(0) else "", "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
             "gente": [{"jogador": i["sk"], "nome": i["nome"], "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
 
 
@@ -479,6 +487,89 @@ def contar(dono, pessoas, ms):
         tabela.put_item(Item={"pk": "GENTE", "sk": dono, "n": len(pessoas), "dono": any(i["sk"] == dono for i in pessoas), "t": ms, "expira": ms // 1000 + 3600})
     else:
         tabela.delete_item(Key={"pk": "GENTE", "sk": dono})
+
+
+# ------------------------------------------------------------------ voz
+
+voz_perto = {}                                       # dono -> [hora, quem está lá], para não ler a tabela a cada mensagem
+voz_dia = {"dia": 0, "novas": 0, "total": 0, "t": 0}      # a conta do dia. Cada cópia do servidor soma a sua parte aos poucos
+carteiro = None
+entregas = ThreadPoolExecutor(LOTACAO)
+
+
+def voz_cabe(n):
+    """Soma n mensagens à conta do dia e diz se ainda cabe mais. É o que impede uma conta alta na AWS."""
+    t, dia = agora(), int(agora() // DIA)
+    if voz_dia["dia"] != dia:
+        voz_dia.update(dia=dia, novas=0, total=0, t=0)
+    voz_dia["novas"] += n
+    if t - voz_dia["t"] > 60 or voz_dia["novas"] >= 500:
+        r = tabela.update_item(Key={"pk": "VOZ", "sk": str(dia)}, UpdateExpression="ADD n :n SET expira = :e", ReturnValues="ALL_NEW",
+                               ExpressionAttributeValues={":n": voz_dia["novas"], ":e": (dia + 40) * DIA})
+        voz_dia.update(novas=0, total=int(r["Attributes"]["n"]), t=t)
+    return voz_dia["total"] + voz_dia["novas"] < VOZ_POR_DIA
+
+
+def mandar(con, dados):
+    """Falso se a pessoa já desligou."""
+    global carteiro
+    if not carteiro:
+        carteiro = boto3.client("apigatewaymanagementapi", endpoint_url=os.environ["VOZ"].replace("wss:", "https:"),
+                                config=Config(max_pool_connections=LOTACAO, connect_timeout=2, read_timeout=2, retries={"max_attempts": 0}))
+    try:
+        carteiro.post_to_connection(ConnectionId=con, Data=dados)
+    except ClientError as e:
+        return e.response["Error"]["Code"] != "GoneException"
+    except BotoCoreError:
+        pass      # um pedaço de voz perdido não faz falta
+    return True
+
+
+def voz_gente(dono):
+    ms = int(agora() * 1000)
+    if dono in voz_perto and 0 <= ms - voz_perto[dono][0] < 1000:
+        return voz_perto[dono][1]
+    if len(voz_perto) > 200:
+        voz_perto.clear()
+    lugar = {i["sk"]: json.loads(i["passos"])[-5:] for i in tudo_de("SALA#" + dono) if int(i["t"]) > ms - NA_SALA_MS}
+    g = {i["sk"]: {"con": i["con"], "mudos": i.get("mudos") or (), "lugar": lugar[i["sk"]][1:4]} for i in tudo_de("VOZ#" + dono) if len(lugar.get(i["sk"], ())) == 5}
+    voz_perto[dono] = [ms, g]
+    return g
+
+
+def voz(con, corpo):
+    """A ligação fica aberta. A primeira mensagem diz quem é; as outras trazem 0,2 segundo de voz cada uma."""
+    try:
+        d = json.loads(corpo)
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):
+        return
+    dono = texto(d, "dono", JOGADOR)
+    if "chave" in d:
+        jog, eu = quem(d), pegar("SALA#" + dono, quem(d))
+        mudos = d.get("mudos") if isinstance(d.get("mudos"), list) else []
+        if not eu or int(eu["t"]) < agora() * 1000 - NA_SALA_MS:
+            return mandar(con, '{"voz":0}')
+        tabela.put_item(Item={"pk": "VOZ#" + dono, "sk": jog, "con": con, "mudos": [m for m in mudos[:300] if isinstance(m, str) and re.fullmatch(JOGADOR, m)], "expira": int(agora()) + 3 * 3600})
+        voz_perto.pop(dono, None)
+        return mandar(con, '{"voz":1}')
+    som = texto(d, "a", r"[A-Za-z0-9+/=]{8,%d}" % VOZ_LETRAS)
+    g = voz_gente(dono)
+    jog = next((j for j, p in g.items() if p["con"] == con), None)      # só fala quem está nesta fazenda, com a própria ligação
+    if not jog:
+        return
+    ouvem = [(j, p["con"]) for j, p in g.items() if j != jog and jog not in p["mudos"] and sum((a - b) ** 2 for a, b in zip(p["lugar"], g[jog]["lugar"])) <= VOZ_CM ** 2]
+    if not voz_cabe(1 + len(ouvem)):
+        return
+    dados = json.dumps({"j": jog, "n": inteiro(d, "n", 0, 10 ** 9), "a": som}, separators=(",", ":"))
+    for (j, c), chegou in zip(ouvem, entregas.map(lambda o: mandar(o[1], dados), ouvem)):
+        if not chegou:      # só apaga se ele não abriu outra ligação no meio tempo
+            g.pop(j, None)
+            try:
+                tabela.delete_item(Key={"pk": "VOZ#" + dono, "sk": j}, ConditionExpression=Attr("con").eq(c))
+            except ClientError:
+                pass
 
 
 # ------------------------------------------------------------------ nome e dados do jogador
@@ -643,6 +734,12 @@ def atender(metodo, caminho, q, corpo, ip):
 
 
 def handler(evento, _contexto=None):
+    if "connectionId" in evento["requestContext"]:
+        try:
+            voz(evento["requestContext"]["connectionId"], evento.get("body") or "")
+        except Erro:
+            pass
+        return {"statusCode": 200}
     http = evento["requestContext"]["http"]
     cabecalho = {"content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff"}
     if http["method"] == "GET" and evento["rawPath"] == "/painel":

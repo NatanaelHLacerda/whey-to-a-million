@@ -22,6 +22,12 @@ var metrica: bool                        # aceitou enviar dados de jogo
 var respondeu: bool                      # já escolheu entre jogar com ou sem ranking
 var cara := 0                            # o personagem que os outros veem
 var aberta := false                      # a minha fazenda recebe visitas
+var voz := false                         # conversa por voz nas visitas. Começa desligada até a primeira resposta
+var respondeu_voz := false
+var microfone := true
+var volume_voz := 1.0
+var aparelho := ""                       # nome do microfone escolhido. Vazio = o padrão do computador
+var mudos := {}                          # jogador -> nome de quem eu silenciei
 var visita := {}                         # a fazenda que estou visitando, ou vazio na minha
 var voltou := false                      # acabou de voltar de uma visita
 var resultado := ""                      # o que aconteceu com o último tempo enviado
@@ -64,16 +70,28 @@ func carregar() -> void:
 	respondeu = c.get_value("jogador", "respondeu", false)
 	cara = clampi(c.get_value("jogador", "cara", 0), 0, Dados.PERSONAGENS - 1)
 	aberta = c.get_value("jogador", "aberta", false)
+	voz = c.get_value("jogador", "voz", false)
+	respondeu_voz = c.get_value("jogador", "respondeu_voz", false)
+	microfone = c.get_value("jogador", "microfone", true)
+	volume_voz = clampf(c.get_value("jogador", "volume_voz", 1.0), 0.0, 2.0)
+	aparelho = c.get_value("jogador", "aparelho", "")
+	mudos = c.get_value("jogador", "mudos", {})
 	if chave.length() != 64:
 		chave = Crypto.new().generate_random_bytes(32).hex_encode()
 
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "cara", "aberta"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "cara", "aberta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos"]:
 		c.set_value("jogador", k, get(k))
 	c.save(arquivo)
 	mudou.emit()
+
+
+func definir_voz(liga: bool) -> void:
+	voz = liga
+	respondeu_voz = true
+	gravar()
 
 
 ## O número público do jogador, que o servidor também calcula a partir da chave.

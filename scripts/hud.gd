@@ -67,6 +67,10 @@ var _feita_premio: Label
 var _feita_t := 0.0
 var _fazendas: TelaFazendas
 var _t_visitar: Button
+var _t_prefs: Button
+var _prefs: TelaPreferencias
+var _pergunta_voz: Control     # a primeira vez que há com quem conversar
+var _mic: Label
 var _so_minha: Array[Control] = []      # quadros que não valem na fazenda dos outros
 var _gente: Control            # quem está na fazenda agora
 var _gente_t: Label
@@ -93,6 +97,7 @@ func _ready() -> void:
 	_montar_tela()
 	_jogador = TelaJogador.new(self)
 	add_child(_jogador)
+	_prefs = TelaPreferencias.new(self)
 	Rede.mudou.connect(_pintar_vitoria)
 	Rede.mudou.connect(_fazendas._pintar_minha)
 	mundo.sala.mudou.connect(_pintar_gente)
@@ -129,7 +134,7 @@ func _resumo() -> String:
 	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
-const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["C", "Falar com a visita"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
+const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
 const PASSOS := [
 	"Segure a vaca e solte na plataforma de ordenha.",
 	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo.",
@@ -271,6 +276,7 @@ func _montar_gente() -> void:
 	_gente_n = _rotulo(g, "", 16)
 	_gente_n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_gente_n.custom_minimum_size.x = 276
+	_mic = _rotulo(g, "", 14)
 	_ouvi = _faixa(0.78, 18, Color(Color("5a3a22"), 0.92))
 	var c := CenterContainer.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -286,6 +292,72 @@ func _montar_gente() -> void:
 		_rotulo(l, "%d   %s" % [i + 1, Dados.FALAS[i]], 19)
 	_falas = c
 	_falas.visible = false
+	_montar_pergunta_voz()
+
+
+## A lei pede que a conversa entre jogadores não comece ligada para menores (Lei 15.211/2025, art. 21).
+func _montar_pergunta_voz() -> void:
+	var c := CenterContainer.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_jogo.add_child(c)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Estilo.caixa(Color(NAVY, 0.96), 12, 22, Color("7fc46b"), 2))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	_rotulo(v, "CONVERSAR POR VOZ", 24, Color("a8e39a")).add_theme_font_override("font", Estilo.forte())
+	var t := _rotulo(v, "O microfone fica aberto: quem estiver a até 10 metros ouve você, e você ouve quem estiver perto. A voz não é gravada.\nEsta pergunta aparece uma vez. Depois, mude em Preferências (tecla O).", 17)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.custom_minimum_size.x = 560
+	_rotulo(v, "1   Tenho 18 anos ou mais: ligar a voz", 19, Estilo.OURO)
+	_rotulo(v, "2   Sou menor de idade, ou não quero: deixar desligada", 19, Estilo.OURO)
+	_pergunta_voz = c
+	_pergunta_voz.visible = false
+
+
+func _pintar_voz() -> void:
+	var z: Voz = mundo.voz
+	_pergunta_voz.visible = not Rede.respondeu_voz and mundo.sala.endereco_voz != "" and not mundo.sala.gente.is_empty() and not _janela_aberta() and not _falas.visible
+	_mic.visible = Rede.respondeu_voz and mundo.sala.endereco_voz != "" and not mundo.sala.gente.is_empty()
+	if not _mic.visible:
+		return
+	var s: Array = ["VOZ DESLIGADA   [O] preferências", Color("b9c4c8")]
+	if Rede.voz:
+		s = ["LIGANDO A VOZ...", Color("b9c4c8")]
+		if not Rede.microfone:
+			s = ["MICROFONE DESLIGADO   [N] ligar", Color("ffb3a8")]
+		elif z.sem_mic:
+			s = ["SEM MICROFONE   [O] escolher outro", Color("ffb3a8")]
+		elif z.falando:
+			s = ["ESTÃO OUVINDO VOCÊ   [N] desligar", Estilo.OURO]
+		elif z.na_voz:
+			s = ["MICROFONE ABERTO   [N] desligar", Color("a8e39a")]
+	_mic.text = s[0]
+	_mic.add_theme_color_override("font_color", s[1])
+	_gente_n.text = ", ".join(mundo.sala.gente.keys().map(func(j: String) -> String:
+		var v: Visitante = mundo.sala.gente[j]
+		return v.nome + (" (silenciado)" if Rede.mudos.has(j) else " (falando)" if v.boca.falando() else "")))
+
+
+func trocar_microfone() -> void:
+	Rede.microfone = not Rede.microfone
+	Rede.gravar()
+
+
+## A barra de teste das preferências usa o microfone mesmo sem ninguém por perto.
+func testando_mic() -> bool:
+	return _prefs != null and _prefs.fundo.visible
+
+
+func abrir_preferencias(abrir: bool) -> void:
+	if _tela.visible:
+		_prefs.fundo.visible = abrir
+	else:
+		_abrir(_prefs.fundo, abrir)
+	if abrir:
+		_prefs.abrir()
 
 
 func _pintar_gente() -> void:
@@ -748,6 +820,9 @@ func _montar_tela() -> void:
 	_t_dados = _botao_grande(v, Color("2f4c5a"))
 	_t_dados.text = "Ranking e dados"
 	_t_dados.pressed.connect(func() -> void: _jogador.abrir())
+	_t_prefs = _botao_grande(v, Color("2f4c5a"))
+	_t_prefs.text = "Preferências"
+	_t_prefs.pressed.connect(func() -> void: abrir_preferencias(true))
 	_montar_ajuda(h)
 
 
@@ -797,6 +872,8 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_t_nova.visible = com_nova
 	_t_dados.visible = Rede.ligada()
 	_t_visitar.visible = Rede.ligada() and titulo in ["PAUSA", "VISITA", "WHEY TO A MILLION"]
+	_t_prefs.visible = _t_visitar.visible
+	_prefs.fundo.visible = false
 	_na_vitoria = false
 	_t_medalha.visible = titulo.begins_with("PATENTE")
 	_parar_passeio()
@@ -929,6 +1006,7 @@ func _abrir(painel: Control, abrir: bool) -> void:
 	_patentes.visible = abrir and painel == _patentes
 	_missoes.visible = abrir and painel == _missoes
 	_fazendas.fundo.visible = abrir and painel == _fazendas.fundo
+	_prefs.fundo.visible = abrir and painel == _prefs.fundo
 	_falas.visible = false
 	_ranking.visible = abrir and painel == _ranking
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if abrir else Input.MOUSE_MODE_CAPTURED
@@ -955,6 +1033,14 @@ func _input(e: InputEvent) -> void:
 			abrir_falas(false)
 			get_viewport().set_input_as_handled()
 			return
+	if _pergunta_voz.is_visible_in_tree() and e.physical_keycode in [KEY_1, KEY_2]:
+		Rede.definir_voz(e.physical_keycode == KEY_1)
+		get_viewport().set_input_as_handled()
+		return
+	if _prefs.fundo.visible and e.physical_keycode in [KEY_O, KEY_ESCAPE]:
+		abrir_preferencias(false)
+		get_viewport().set_input_as_handled()
+		return
 	if _jogador.visible:
 		if e.physical_keycode == KEY_ESCAPE and Rede.respondeu:
 			_jogador.fechar()
@@ -966,6 +1052,10 @@ func _input(e: InputEvent) -> void:
 		abrir_fazendas(not _fazendas.fundo.visible)
 	elif e.physical_keycode == KEY_C and not _tela.visible and not _janela_aberta():
 		abrir_falas(true)
+	elif e.physical_keycode == KEY_O and not _tela.visible:
+		abrir_preferencias(true)
+	elif e.physical_keycode == KEY_N and not _tela.visible:
+		trocar_microfone()
 	elif mundo.visitando and e.physical_keycode in [KEY_B, KEY_K, KEY_P, KEY_M]:
 		return      # só na minha fazenda
 	elif e.physical_keycode == KEY_B and not _tela.visible:
@@ -988,7 +1078,7 @@ func _input(e: InputEvent) -> void:
 
 
 func _janela_aberta() -> bool:
-	return _loja.visible or _skills.visible or _patentes.visible or _missoes.visible or _ranking.visible or _fazendas.fundo.visible
+	return _loja.visible or _skills.visible or _patentes.visible or _missoes.visible or _ranking.visible or _fazendas.fundo.visible or _prefs.fundo.visible
 
 
 func _notification(o: int) -> void:
@@ -1002,8 +1092,10 @@ func avisar(t: String) -> void:
 
 
 func _process(dt: float) -> void:
+	_prefs.passar()
 	if not _jogo.visible:
 		return
+	_pintar_voz()
 	_ouvi_t -= dt
 	_ouvi.visible = _ouvi_t > 0.0
 	_fazendas.passar(dt)

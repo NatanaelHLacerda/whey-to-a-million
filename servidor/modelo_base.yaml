@@ -52,6 +52,9 @@ Resources:
               - Effect: Allow
                 Action: ['logs:CreateLogStream', 'logs:PutLogEvents']
                 Resource: !GetAtt Registros.Arn
+              - Effect: Allow
+                Action: 'execute-api:ManageConnections'
+                Resource: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${PortaVoz}/*'
   Registros:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
@@ -63,12 +66,15 @@ Resources:
       Runtime: python3.13
       Architectures: [arm64]
       Handler: index.handler
-      MemorySize: 256
+      MemorySize: 512
       Timeout: 10
       Role: !GetAtt Permissao.Arn
       LoggingConfig: {LogGroup: !Ref Registros, LogFormat: JSON, SystemLogLevel: WARN, ApplicationLogLevel: WARN}
       Environment:
-        Variables: {TABELA: !Ref Tabela, CODIGO: !If [TemCodigo, !Ref Codigo, !Select [2, !Split ['/', !Ref 'AWS::StackId']]]}
+        Variables:
+          TABELA: !Ref Tabela
+          VOZ: !Sub '${PortaVoz.ApiEndpoint}/voz'
+          CODIGO: !If [TemCodigo, !Ref Codigo, !Select [2, !Split ['/', !Ref 'AWS::StackId']]]
       Code:
         ZipFile: |
 @@CODIGO@@
@@ -104,6 +110,33 @@ Resources:
       FunctionName: !Ref Funcao
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Porta}/*'
+  PortaVoz:      # a voz das visitas: uma ligacao que fica aberta com cada jogador
+    Type: AWS::ApiGatewayV2::Api
+    Properties: {Name: whey-to-a-million-voz, ProtocolType: WEBSOCKET, RouteSelectionExpression: $request.body.rota}
+  LigacaoVoz:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref PortaVoz
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub 'arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Funcao.Arn}/invocations'
+  RotaVoz:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: {ApiId: !Ref PortaVoz, RouteKey: $default, Target: !Sub 'integrations/${LigacaoVoz}'}
+  PalcoVoz:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: RotaVoz
+    Properties:
+      ApiId: !Ref PortaVoz
+      StageName: voz
+      AutoDeploy: true
+      DefaultRouteSettings: {ThrottlingRateLimit: 40, ThrottlingBurstLimit: 80}
+  PodeChamarVoz:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Funcao
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${PortaVoz}/*'
   Gasto:
     Type: AWS::Budgets::Budget
     Condition: TemEmail

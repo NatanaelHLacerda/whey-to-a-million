@@ -32,6 +32,7 @@ var _missao_espera := 1.0
 var _apagada := false       # partida descartada: não salva mais
 var visitando := false       # estou na fazenda de outro jogador
 var sala: Sala
+var voz: Voz
 
 
 func _ready() -> void:
@@ -70,6 +71,8 @@ func _ready() -> void:
 	Partida.mudou.connect(_pedir_salvar)
 	sala = Sala.new(self)
 	add_child(sala)
+	voz = Voz.new(self)
+	add_child(voz)
 	hud = Hud.new()
 	hud.mundo = self
 	add_child(hud)

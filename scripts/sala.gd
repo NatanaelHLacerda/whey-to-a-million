@@ -12,6 +12,7 @@ var mundo: Node3D
 var gente := {}                # jogador -> Visitante
 var dentro := false            # o servidor já me pôs na sala
 var caiu := false
+var endereco_voz := ""         # vazio enquanto não há com quem falar
 var _linha := Linha.new()
 var _visita: bool
 var _dono: String
@@ -138,6 +139,7 @@ func _trocar() -> void:
 			_desvio = novo if not dentro else lerpf(_desvio, novo, 0.2)
 		dentro = true
 		caiu = false
+		endereco_voz = r.dados.get("voz", "")
 		_ouviu = fim
 		_proxima = maxi(t + int(float(r.dados.espera) * 1000.0), fim + 50)
 		_receber(r.dados.gente, fim + _desvio)
@@ -189,6 +191,22 @@ func _atualizar() -> void:
 	if d.has("planta"):
 		_v = d.v
 		mundo.aplicar_fazenda(d)
+
+
+func dono() -> String:
+	return _dono
+
+
+func silenciar(jogador: String, nome: String, cala: bool) -> void:
+	if cala:
+		Rede.mudos[jogador] = nome
+		if gente.has(jogador):
+			gente[jogador].boca.calar()
+	else:
+		Rede.mudos.erase(jogador)
+	Rede.gravar()
+	mundo.voz.apresentar()
+	mudou.emit()
 
 
 func falar(n: int) -> void:

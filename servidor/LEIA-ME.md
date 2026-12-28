@@ -59,6 +59,13 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 - **Nome ofensivo:** a página de métricas mostra as fazendas abertas e troca o nome por um neutro.
 - **O que fica guardado:** a última versão da fazenda de quem abriu, até ele fechar, apagar os dados ou passar 180 dias sem jogar com ela aberta.
 
+## Voz
+
+- **Como funciona:** cada jogo mantém uma ligação aberta com o servidor e, enquanto a pessoa fala, manda 0,2 segundo de som por vez. O servidor entrega só a quem está a até 12 metros (o jogo corta em 10) e não silenciou essa pessoa. Ele não guarda o som, e ninguém recebe o endereço de internet de ninguém.
+- **Quanto custa:** perto de 7 centavos de dólar por hora de fala para cada pessoa que ouve, pelos preços da AWS em São Paulo de dezembro de 2026. Em silêncio não custa quase nada.
+- **Limite do dia:** `VOZ_POR_DIA` em `funcao.py`, 300 mil mensagens, ou umas 8 horas de fala para um ouvinte. São no máximo uns 55 centavos de dólar por dia. Ao chegar nele, a voz para até as 21 h de Brasília e as visitas continuam.
+- **Menores de idade:** a Lei 15.211/2025 (ECA Digital), no artigo 21, pede que a conversa entre jogadores venha limitada por padrão. Por isso o jogo pergunta antes de ligar.
+
 ## Bom saber
 
 - O aviso de gasto olha a conta inteira da AWS, não só o jogo. Ele avisa, mas não desliga nada, e pode levar algumas horas.
@@ -73,6 +80,7 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 | Arquivo | O que é |
 |---|---|
 | `funcao.py` | O servidor |
+| `../scripts/voz.gd` | O microfone e a voz no lado do jogo |
 | `../scripts/sala.gd` | O lado do jogo nas visitas ao vivo |
 | `painel.html` | A página de métricas |
 | `modelo_base.yaml` | O que é criado na AWS |

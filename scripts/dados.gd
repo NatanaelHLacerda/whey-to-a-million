@@ -77,6 +77,8 @@ const PASSO_S := 0.2              # de quanto em quanto tempo o jogo anota onde 
 const PUBLICAR_S := 120.0         # a fazenda aberta se atualiza para os outros neste ritmo
 const PUBLICAR_VISITA_S := 8.0    # e neste, se tem visita
 
+const VOZ_ALCANCE := 10.0          # metros. O servidor entrega até 2 metros a mais, para quem está andando
+
 # Terreno e relógio: 1 minuto real = 1 hora no jogo
 const LADO := 100
 const HORA_INICIAL := 6.0

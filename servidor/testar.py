@@ -288,6 +288,66 @@ def visitas():
     ok(all(int(i.get("expira", 0)) > 0 for i in f.tabela.scan()["Items"] if i["pk"].split("#")[0] in ("SALA", "GENTE", "FAZENDAS")), "tudo das visitas tem prazo para sumir")
 
 
+def voz():
+    print("Voz")
+    limpar()
+    f.voz_perto.clear()
+    os.environ["VOZ"] = "wss://voz"
+    caixa, certa = {}, f.mandar
+    f.mandar = lambda con, dados: con != "morta" and caixa.setdefault(con, []).append(json.loads(dados)) is None
+    a, b, c = Jogo(), Jogo(), Jogo()
+    ia, ib, ic = (f.quem({"chave": x.chave}) for x in (a, b, c))
+    for x, n in ((a, "Ana"), (b, "Bia"), (c, "Caio")):
+        x.nome(n)
+    pedir("/fazenda", {"chave": a.chave, "aberta": True, "planta": PLANTA, "vacas": [], "skills": [], "fat": 0, "missao": 0})
+    ir = lambda x, m, **k: pedir("/sala", {"chave": x.chave, "dono": ia, "passos": [900, 0, 0, 0, 0, 0, round(m * 100), 0, 0, 0], "cara": 3, "fala": 0, "vez": 0, "v": 0, **k})[1]
+    manda = lambda con, corpo: f.handler({"requestContext": {"connectionId": con}, "body": corpo if isinstance(corpo, str) else json.dumps(corpo)})["statusCode"]
+    entra = lambda x, con, **k: manda(con, {"chave": x.chave, "dono": ia, **k})
+
+    def fala(con, **k):
+        caixa.clear()
+        manda(con, {"dono": ia, "n": 7, "a": "QUJDREVGR0g=", **k})
+        return sorted(caixa)
+    ok(ir(a, 0)["voz"] == "" and ir(b, 9)["voz"] == "wss://voz", "o endereço da voz só vai quando há com quem falar")
+    ir(c, 13)
+    entra(a, "A"), entra(b, "B"), entra(c, "C")
+    ok(all(caixa[x] == [{"voz": 1}] for x in "ABC"), "quem está na fazenda entra na voz")
+    ok(fala("A") == ["B"] and caixa["B"] == [{"j": ia, "n": 7, "a": "QUJDREVGR0g="}], "a voz chega a quem está perto, e só a ele")
+    ok(fala("B") == ["A", "C"], "cada um é ouvido por quem está perto dele")
+    ir(c, 40)
+    T[0] += 1.1
+    ok(fala("B") == ["A"], "quem se afasta deixa de receber")
+    entra(b, "B", mudos=[ia, "lixo", 5])
+    ok(fala("A") == [] and fala("B") == ["A"], "silenciar alguém para a voz dele no servidor, e só para quem silenciou")
+    entra(b, "B")
+    ok(fala("A") == ["B"], "e dá para voltar atrás")
+    ok(fala("Z") == [] and fala("A", dono=ib) == [], "ligação que não se apresentou não fala com ninguém")
+    d = Jogo()
+    caixa.clear()
+    ok(entra(d, "D") == 200 and caixa["D"] == [{"voz": 0}] and fala("D") == [], "quem não está na fazenda não entra na voz")
+    ruins = ["", "oi", "[]", "{}", {"dono": ia}, {"dono": ia, "n": 1, "a": "<b>"}, {"dono": ia, "n": 1, "a": "A" * 4001}, {"dono": ia, "n": -1, "a": "QUJDREVGR0g="}, {"dono": "x", "chave": a.chave}, {"dono": ia, "chave": "x"}]
+    caixa.clear()
+    ok(all(manda("A", r) == 200 for r in ruins) and not caixa, "mensagem torta é ignorada sem erro")
+    entra(b, "morta")
+    f.voz_perto.clear()
+    fala("A")
+    ok(not f.pegar("VOZ#" + ia, ib), "ligação que caiu sai da lista")
+    entra(b, "B")
+    ir(b, 9, sair=True)
+    ok(not f.pegar("VOZ#" + ia, ib), "sair da fazenda desliga a voz")
+    ir(b, 9), entra(b, "B")
+    f.voz_dia["total"] = f.VOZ_POR_DIA
+    ok(fala("A") == [] and ir(b, 9)["voz"] == "", "no limite do dia, a voz para e as visitas continuam")
+    T[0] += 86400
+    ir(a, 0), ir(b, 9), entra(a, "A"), entra(b, "B")
+    ok(fala("A") == ["B"], "no dia seguinte ela volta")
+    [fala("A") for _ in range(300)]
+    ok(int(f.pegar("VOZ", str(int(T[0] // 86400)))["n"]) >= 500, "a conta do dia vai para o banco")
+    ok(all(int(i.get("expira", 0)) > 0 for i in f.tabela.scan()["Items"] if i["pk"].startswith("VOZ")) and "QUJDREVG" not in json.dumps(f.tabela.scan()["Items"], default=repr), "a voz não é gravada, e as ligações têm prazo para sumir")
+    f.mandar = certa
+    del os.environ["VOZ"]
+
+
 def juntos():
     print("Ao mesmo tempo")
     limpar()
@@ -318,7 +378,7 @@ def iguais_ao_jogo():
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, voz, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

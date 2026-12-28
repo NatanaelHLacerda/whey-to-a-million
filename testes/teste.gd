@@ -2,8 +2,8 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, missoes, ranking, visitas
-## Os grupos ranking e visitas sobem o servidor local: precisam de Python com boto3 e moto (variável PYTHON, se não for python3).
+## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, missoes, ranking, visitas, voz
+## Os grupos ranking, visitas e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
 var _total := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -1409,7 +1409,7 @@ func _subir_servidor() -> int:
 			de_pe = true
 			break
 		OS.delay_msec(100)
-	ok(de_pe, "servidor local de pé" + ("" if de_pe else ": falta Python com boto3 e moto? (variável PYTHON)"))
+	ok(de_pe, "servidor local de pé" + ("" if de_pe else ": falta Python com boto3, moto e websockets? (variável PYTHON)"))
 	if not de_pe:
 		OS.kill(pid)
 	return pid if de_pe else -1
@@ -1917,6 +1917,153 @@ func _visitas_com_servidor() -> void:
 	await tf._abrir_ou_fechar()
 	ok(not Rede.aberta and await _ate(func() -> bool: return m.sala.gente.is_empty()), "fechar manda a visita embora")
 	ok((await Rede.fazendas()).lista.is_empty(), "e tira a fazenda da lista")
+
+
+# ------------------------------------------------------------------ voz
+
+func _tom(s: float, volume: float, grave := 300.0) -> PackedFloat32Array:
+	var r := PackedFloat32Array()
+	r.resize(int(s * Voz.TAXA))
+	for i in r.size():
+		r[i] = volume * (0.6 * sin(TAU * grave * i / Voz.TAXA) + 0.4 * sin(TAU * grave * 4.3 * i / Voz.TAXA))
+	return r
+
+
+func _voz() -> void:
+	print("Voz")
+	var som := _tom(0.2, 0.5)
+	var b := Voz.codificar(som)
+	var volta := Voz.decodificar(b)
+	var erro := 0.0
+	var forca := 0.0
+	for i in som.size():
+		erro += pow(som[i] - volta[i], 2.0)
+		forca += som[i] * som[i]
+	ok(volta.size() == som.size() and 10.0 * log(forca / erro) / log(10.0) > 20.0, "o som chega quase igual (%.0f dB) em %d letras" % [10.0 * log(forca / erro) / log(10.0), Marshalls.raw_to_base64(b).length()])
+	ok(Marshalls.raw_to_base64(b).length() < 4000 and Voz.decodificar(PackedByteArray()).is_empty() and Voz.decodificar(PackedByteArray([1, 2, 200, 255])).size() == 2, "cabe no servidor, e um pedaço torto não derruba o jogo")
+	await novo_mundo()
+	ok(not Rede.voz and m.voz.sem_mic == false and not m.voz._mic, "sem visita, o microfone fica fechado")
+	var pid := await _subir_servidor()
+	if pid > 0:
+		await _voz_com_servidor()
+	Rede.visita = {}
+	Rede.voltou = false
+	Rede.recarregar = func() -> void: get_tree().reload_current_scene()
+	if is_instance_valid(m):
+		m.free()
+	_baixar_servidor(pid)
+
+
+func _voz_com_servidor() -> void:
+	Rede.recarregar = func() -> void: _recarregou = true
+	var ana := "a".repeat(64)
+	var ana_id := ana.sha256_text().left(24)
+	await Rede._pedir("/nome", {"chave": ana, "nome": "Ana"})
+	await Rede.escolher("Beto", false)
+	await passos(3)
+	ok(await Rede.abrir_fazenda(true) == "" and await _ate(func() -> bool: return m.sala.dentro), "Beto abre a fazenda")
+	var beto := Rede.jogador()
+	m.jogador.position = Vector3(10, 0.1, 30)
+	await _outro(ana, beto, 4.0)      # a Ana fica em x = 4, z = 30: a 6 metros
+	ok(await _ate(func() -> bool: return m.hud._pergunta_voz.visible) and not m.voz._mic, "na primeira visita, o jogo pergunta a idade, com o microfone fechado")
+	_tecla(KEY_2)
+	ok(not Rede.voz and Rede.respondeu_voz and m.jogador.ferramenta == 1, "o menor de idade fica com a voz desligada")
+	await _ate(func() -> bool: return false, 0.3)
+	ok(not m.hud._pergunta_voz.visible and "VOZ DESLIGADA" in m.hud._mic.text and m.voz._ws == null, "e a pergunta não volta")
+
+	# quem liga
+	var hora := [Time.get_ticks_msec()]
+	var volume := [0.0]
+	m.voz.fonte = func() -> PackedFloat32Array:
+		var t := Time.get_ticks_msec()
+		var r := _tom((t - hora[0]) / 1000.0, volume[0])
+		for i in r.size():
+			r[i] += randf_range(-0.002, 0.002)
+		hora[0] = t
+		return r
+	Rede.definir_voz(true)
+	ok(await _ate(func() -> bool: return m.voz.na_voz), "ligada, a voz entra sozinha")
+	var dela := WebSocketPeer.new()
+	dela.connect_to_url(m.sala.endereco_voz)
+	var ouviu := []
+	var sinal := [0]
+	var lendo := func() -> bool:
+		if Time.get_ticks_msec() > sinal[0]:      # a Ana continua na fazenda
+			sinal[0] = Time.get_ticks_msec() + 3000
+			_outro(ana, beto, 4.0)
+		dela.poll()
+		while dela.get_available_packet_count() > 0:
+			ouviu.append(JSON.parse_string(dela.get_packet().get_string_from_utf8()))
+		return false
+	await _ate(func() -> bool: return lendo.call() or dela.get_ready_state() == WebSocketPeer.STATE_OPEN)
+	dela.send_text(JSON.stringify({"dono": beto, "chave": ana}))
+	await _ate(func() -> bool: return lendo.call() or not ouviu.is_empty())
+	ok(ouviu == [{"voz": 1.0}], "a Ana entra na voz")
+	ouviu.clear()
+	await _ate(lendo, 1.2)
+	ok(m.voz._mic and ouviu.is_empty() and m.voz.enviados == 0 and "MICROFONE ABERTO" in m.hud._mic.text, "em silêncio, o microfone aberto não envia nada")
+	volume[0] = 0.2
+	await _ate(func() -> bool: return lendo.call() or ouviu.size() >= 3)
+	ok(ouviu.size() >= 3 and ouviu[0].j == beto and ouviu[2].n == ouviu[0].n + 2 and "OUVINDO VOCÊ" in m.hud._mic.text, "Beto fala e a Ana ouve, sem apertar nada")
+	ok(Voz.decodificar(Marshalls.base64_to_raw(ouviu[1].a)).size() == Voz.PACOTE, "em pedaços de 0,2 segundo")
+	volume[0] = 0.0
+	await _ate(lendo, 1.2)
+	var n: int = m.voz.enviados
+	await _ate(lendo, 0.8)
+	ok(m.voz.enviados == n and not m.voz.falando, "calou, parou de enviar")
+	_tecla(KEY_N)
+	volume[0] = 0.2
+	await _ate(lendo, 0.8)
+	ok(m.voz.enviados == n and not m.voz._mic and "MICROFONE DESLIGADO" in m.hud._mic.text, "N fecha só o microfone")
+
+	# ouvir
+	var v: Visitante = m.sala.gente[ana_id]
+	var pedaco := Marshalls.raw_to_base64(Voz.codificar(_tom(0.2, 0.4)))
+	for i in [1, 3, 2, 4]:
+		dela.send_text(JSON.stringify({"dono": beto, "n": i, "a": pedaco}))
+	ok(await _ate(func() -> bool: return lendo.call() or v.boca.recebidos == 4) and v.boca.falando(), "mesmo sem microfone, Beto ouve a Ana, na ordem certa")
+	await _ate(lendo, 0.1)
+	ok("Ana (falando)" in m.hud._gente_n.text and v.boca.max_distance == 10.0 and v.boca.bus == "Voz", "o nome mostra quem fala, e a voz some aos 10 metros")
+	_tecla(KEY_N)
+	_tecla(KEY_O)
+	var tp: TelaPreferencias = m.hud._prefs
+	ok(tp.fundo.visible and "Ana" in _textos(tp._lista), "O abre as preferências, com quem está na fazenda")
+	m.sala.silenciar(ana_id, "Ana", true)
+	await _ate(lendo, 0.4)
+	dela.send_text(JSON.stringify({"dono": beto, "n": 5, "a": pedaco}))
+	await _ate(lendo, 1.0)
+	ok(v.boca.recebidos == 4 and "Silenciado" in _textos(tp._lista), "silenciar cala só a Ana")
+	Rede.carregar()
+	ok(Rede.mudos == {ana_id: "Ana"} and Rede.voz and Rede.microfone, "a escolha fica guardada no computador")
+	m.sala.silenciar(ana_id, "Ana", false)
+	await _ate(lendo, 1.2)
+	dela.send_text(JSON.stringify({"dono": beto, "n": 6, "a": pedaco}))
+	ok(await _ate(func() -> bool: return lendo.call() or v.boca.recebidos == 5), "voltar a ouvir funciona")
+	_tecla(KEY_ESCAPE)
+	ok(not tp.fundo.visible and not m.hud._tela.visible, "ESC fecha as preferências sem pausar")
+
+	# longe, em pausa e desligada
+	n = m.voz.enviados
+	m.jogador.position = Vector3(30, 0.1, 30)
+	await _ate(lendo, 0.5)
+	n = m.voz.enviados
+	await _ate(lendo, 1.0)
+	ok(m.voz.enviados == n, "longe de todos, nada sai do computador")
+	m.jogador.position = Vector3(10, 0.1, 30)
+	ok(await _ate(func() -> bool: return lendo.call() or m.voz.enviados > n), "perto de novo, volta")
+	_tecla(KEY_ESCAPE)
+	await _ate(lendo, 0.3)
+	n = m.voz.enviados
+	await _ate(lendo, 0.8)
+	ok(m.hud._tela.visible and m.voz.enviados == n and not m.voz._mic, "em pausa, o microfone fecha")
+	m.hud._t_prefs.pressed.emit()
+	ok(tp.fundo.visible and m.hud._tela.visible, "a pausa também leva às preferências")
+	tp._voz.pressed.emit()
+	await _ate(lendo, 0.3)
+	ok(not Rede.voz and m.voz._ws == null and not m.voz._mic, "a voz geral desligada fecha tudo")
+	m.hud.continuar()
+	ok(not tp.fundo.visible or m.hud._tela.visible == false, "e o jogo continua")
+	dela.close()
 
 
 var _recarregou := false
