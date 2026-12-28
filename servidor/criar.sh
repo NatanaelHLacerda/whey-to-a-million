@@ -13,6 +13,7 @@ arq=$(mktemp) && curl -fsSL "$MODELO" -o "$arq" || { echo "Não consegui baixar 
 cfn validate-template --template-body "file://$arq" >/dev/null || { echo "O arquivo do servidor não passou na conferência da AWS. Nada foi criado."; exit 1; }
 
 e=$(estado)
+trocar=
 codigo=$(od -An -tx1 -N16 /dev/urandom | tr -d " \n")
 echo
 echo "Conta: $conta    Região: São Paulo ($REGIAO)"
@@ -22,8 +23,8 @@ if [ -z "$e" ] || [ "$e" = ROLLBACK_COMPLETE ]; then
   mudar=(--parameter-overrides "Codigo=$codigo" "Email=$email")
 else
   echo "O servidor já existe ($e). Vou ATUALIZAR. Os tempos do ranking continuam lá."
-  echo "O endereço secreto das métricas será trocado: o antigo para de valer. A sua senha continua a mesma."
-  mudar=(--parameter-overrides "Codigo=$codigo")
+  read -rp "Trocar também o endereço secreto das métricas? Digite TROCAR, ou só ENTER para deixar como está: " trocar
+  mudar=(); [ "${trocar^^}" = TROCAR ] && mudar=(--parameter-overrides "Codigo=$codigo")
 fi
 read -rp "Digite SIM para continuar: " r
 [ "${r^^}" = SIM ] || { echo "Cancelado. Nada mudou."; exit 0; }
@@ -49,6 +50,7 @@ echo
 echo "Endereço do servidor (pode mandar para o Claude):"
 echo "  $servidor"
 echo
+[ -n "$e" ] && [ "$e" != ROLLBACK_COMPLETE ] && [ "${trocar^^}" != TROCAR ] && { echo "O endereço das métricas e a sua senha continuam os mesmos."; exit 0; }
 read -rp "Aperte ENTER para ver o endereço da página de métricas. É SEGREDO: não mande para ninguém, nem para o Claude, e não fotografe. "
 echo "  $(saida Metricas)"
 echo "Abra agora e crie a sua senha."

@@ -56,7 +56,7 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 - O aviso de gasto olha a conta inteira da AWS, não só o jogo. Ele avisa, mas não desliga nada, e pode levar algumas horas.
 - **Atualizar:** a AWS só olha a pasta `aws/`. Copiar `servidor/modelo.yaml` para `aws/modelo.yaml` no `main` atualiza o servidor. Os tempos continuam lá.
 - **Esqueceu a senha:** abra de novo o endereço **Metricas** e crie outra.
-- **O endereço Metricas vazou:** rode o `criar.sh` de novo. Ele troca a parte secreta e o antigo para de valer.
+- **O endereço Metricas vazou:** rode o `criar.sh` de novo e digite **TROCAR** quando ele perguntar. O antigo para de valer.
 - **Apagar tudo:** na pilha, **Excluir**. Some o servidor, o ranking e as métricas, sem volta.
 - **Ligar no jogo:** o endereço vai em `SERVIDOR`, em `scripts/dados.gd`. Está ligado desde a versão 0.7.1. Vazio, o ranking fica desligado.
 

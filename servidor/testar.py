@@ -186,6 +186,12 @@ def metricas():
     limpar()
     Jogo(150).inteira()
     ok(pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["versoes"] == [], "quem recusou não entra em nenhuma soma")
+    j = Jogo(150)
+    j.ate(300)
+    j.metrica = {}
+    j.ate(360)
+    ok([v["versao"] for v in pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["versoes"]] == ["0.2.0"], "quem aceita no meio da partida aparece")
+    limpar()
     a = Jogo(150, metrica={})
     a.nome("Ana")
     a.inteira()

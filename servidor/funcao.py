@@ -228,11 +228,14 @@ def andamento(d, terminar=None):
         ms = int(agora() * 1000)
         p = conferir(antes, d, versao, tempo, fat, ms)
         soma_a, soma_b = medir(p, d, antes)
+        listar = bool(soma_a or soma_b) and not p.get("listada")      # dá para aceitar as métricas no meio da partida
+        if listar:
+            p["listada"] = True
         if terminar:
             terminar(p, soma_a)
         if gravar_partida(jog, partida, antes, p):
             if soma_a or soma_b:
-                if not antes:
+                if listar:
                     tabela.update_item(Key={"pk": "VERSOES", "sk": "A"}, UpdateExpression="ADD v :v", ExpressionAttributeValues={":v": {versao}})
                 somar("MET#" + p["versao"], "A", soma_a)
                 somar("MET#" + p["versao"], "B", soma_b)
