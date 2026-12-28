@@ -28,6 +28,7 @@ var docas := {}              # última esteira de uma linha -> caminhão onde el
 var _avisou_limite := -100.0
 var _racao_vista := {}       # plataforma -> 1 se já avisou que a ração está acabando, 2 se já avisou que acabou
 var _racao_espera := 0.0
+var _missao_espera := 1.0
 var _apagada := false       # partida descartada: não salva mais
 
 
@@ -45,6 +46,7 @@ func _ready() -> void:
 	add_child(caminhao)
 	caminhoes.append(caminhao)
 	var salvo := Salvo.ler()
+	var prontas := 0
 	if salvo.is_empty():
 		_montar_inicio()
 	jogador = Jogador.new()
@@ -54,6 +56,10 @@ func _ready() -> void:
 	if not salvo.is_empty():
 		Salvo.restaurar(self, salvo)
 		paisagem.promover(Partida.patente())
+		while not salvo.partida.has("missao") and Partida.missao < Missoes.LISTA.size() and Missoes.cumprida(self, Partida.missao):      # partida de antes das missões
+			Partida.missao += 1
+			prontas += 1
+		paisagem.enfeitar(Partida.missao)
 	Partida.mudou.connect(_pedir_salvar)
 	hud = Hud.new()
 	hud.mundo = self
@@ -61,6 +67,8 @@ func _ready() -> void:
 	if salvo.is_empty() and Salvo.existe():
 		Salvo.separar_defeituoso()
 		hud.nota_inicial("O arquivo da partida salva está com defeito e não abriu. Ele foi guardado à parte.")
+	if prontas > 0:
+		hud.avisar("%d %s já cumprida%s. Aperte M para ver" % [prontas, "missão" if prontas == 1 else "missões", "" if prontas == 1 else "s"])
 	ceu.atualizar(Partida.hora())
 	Rede.abriu(self, not salvo.is_empty())
 
@@ -111,10 +119,25 @@ func _physics_process(dt: float) -> void:
 		e.travar_ponta(docas[e].fora)
 	_recolher_perdidos()
 	_avisar_racao(dt)
+	_ver_missao(dt)
 	ceu.atualizar(Partida.hora())
 	_sem_salvar += dt
 	if _sem_salvar >= Dados.SALVAR_A_CADA:
 		_pedir_salvar()
+
+
+## Uma missão por vez, com um respiro entre elas para o jogador ver o prêmio.
+func _ver_missao(dt: float) -> void:
+	_missao_espera -= dt
+	if _missao_espera > 0.0 or Partida.missao >= Missoes.LISTA.size():
+		return
+	_missao_espera = 0.5
+	if Missoes.cumprida(self, Partida.missao):
+		_missao_espera = 6.0
+		Partida.missao += 1
+		paisagem.enfeitar(Partida.missao, true)
+		Partida.missao_feita.emit(Partida.missao - 1)
+		Partida.mudou.emit()
 
 
 # ------------------------------------------------------------------ salvamento

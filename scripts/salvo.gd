@@ -6,7 +6,7 @@ const FORMATO := 2
 # Assinatura: um arquivo alterado por fora não abre. Só atrapalha: quem desmontar o jogo acha a chave.
 const SELO := "4b4fc1669edb040790f885f576f4c51faed7243d4274da3447b5d927356742ec"
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
-const PARTIDA := ["saldo", "faturamento", "tempo", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora"]
+const PARTIDA := ["saldo", "faturamento", "tempo", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao", "consertos"]
 const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "lote", "_ativo"]
 const PECA_SIMPLES := ["tipo", "celula", "giro"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]

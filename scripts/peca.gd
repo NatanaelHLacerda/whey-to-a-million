@@ -250,6 +250,7 @@ func usar_chave(dt: float) -> void:
 	conserto += dt
 	if conserto >= Dados.CONSERTO_S:
 		conserto = 0.0
+		Partida.consertos += 1
 		quebrada = false
 		Partida.aviso.emit(nome() + " consertada")
 

@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, ranking
+## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, missoes, ranking
 ## O grupo ranking sobe o servidor local: precisa de Python com boto3 e moto (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "ranking": _ranking}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -1608,3 +1608,125 @@ func _ranking_com_servidor(porta: int) -> void:
 		await get_tree().process_frame
 	ok(Partida.tempo_final > 0.0 and not Rede._enviando and (await Rede._pedir("/ranking?versao=0.6.0")).dados.lista.is_empty(), "e não entra no ranking")
 	Partida.aviso.disconnect(ouvir)
+
+
+# ------------------------------------------------------------------ missões
+
+## Joga até a missão i ser cumprida e confere se só ela foi.
+func _cumpriu(i: int, o_que: String) -> void:
+	await passos(0.6)
+	ok(Partida.missao == i + 1 and m.paisagem.enfeites.size() == i + 1, "missão %d: %s" % [i + 1, o_que])
+	m._missao_espera = 0.0      # não espera o respiro entre uma e outra
+
+
+func _missoes() -> void:
+	print("Missões")
+	await novo_mundo()
+	var saldo := Partida.saldo
+	await passos(1.2)
+	ok(Partida.missao == 0 and "1 DE 16" in m.hud._mi_num.text and m.hud._mi_nome.text == "Primeira ordenha", "começa na missão 1, mostrada na tela")
+	m.prender_vaca(m.vacas[0], m.pecas[0])
+	m._missao_espera = 0.0
+	await _cumpriu(0, "vaca na plataforma")
+	await get_tree().process_frame
+	ok(m.hud._feita.visible and "Canteiros" in m.hud._feita_premio.text, "o aviso diz o prêmio")
+	ok(Partida.saldo <= saldo, "missão não dá dinheiro")
+	await passos(1)
+	ok(Partida.missao == 1, "a segunda espera a venda")
+	Partida.vender(1)
+	m._missao_espera = 0.0
+	await _cumpriu(1, "primeira venda")
+	m.construir_reta("esteira", Vector2i(10, 0), Vector2i(10, -6), 0)
+	await passos(1)
+	ok(Partida.missao == 2, "esteira longe da embaladora não vale")
+	m.construir_reta("esteira", Vector2i(0, -2), Vector2i(0, -7), 0)
+	m.construir_reta("esteira", Vector2i(1, -2), Vector2i(1, -7), 0)
+	await _cumpriu(2, "esteira da embaladora até o caminhão")
+	await passos(1)
+	ok(Partida.missao == 3, "a quarta espera uma skill")
+	Partida.pontos_ganhos = 4
+	Partida.aprender("pasto")
+	m._missao_espera = 0.0
+	await _cumpriu(3, "primeira skill")
+	for i in 9:
+		var c: Peca = m.por_peca("cercado", Vector2i(-40 + i * 4, 30), 0)
+		var v: Vaca = m.chegar_vaca("gir")
+		if i == 0:
+			m.prender_vaca(v, c)
+	m.recalcular()
+	m._missao_espera = 0.0
+	await _cumpriu(4, "segunda vaca")
+	await passos(1)
+	ok(Partida.missao == 5, "outra Gir não vale como raça nova")
+	var plataformas: Array = m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "cercado" and p.vacas.is_empty())
+	m.prender_vaca(m.chegar_vaca("jersey"), plataformas.pop_front())
+	m._missao_espera = 0.0
+	await _cumpriu(5, "raça nova")
+	Partida.potes_vendidos = 99
+	await passos(1)
+	ok(Partida.missao == 6 and is_equal_approx(m.hud._mi_barra.value, 99.0) and "99 de 100" in m.hud._mi_premio.text, "a barra mostra 99 de 100 potes")
+	Partida.potes_vendidos = 100
+	m._missao_espera = 0.0
+	await _cumpriu(6, "100 potes vendidos")
+	for i in 10:
+		Partida.registrar_pote()
+	m._missao_espera = 0.0
+	await _cumpriu(7, "10 potes por minuto")
+	m.colocar("alimentador", Vector2i(20, 30), 0)
+	await passos(1)
+	ok(Partida.missao == 8, "alimentador longe das vacas não vale")
+	m.colocar("alimentador", Vector2i(-41, 28), 0)
+	m._missao_espera = 0.0
+	await _cumpriu(8, "alimentador cuidando de uma vaca")
+	var maq: Peca = m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina")[0]
+	maq.quebrada = true
+	maq.usar_chave(Dados.CONSERTO_S + 0.1)
+	m._missao_espera = 0.0
+	await _cumpriu(9, "máquina consertada")
+	# fecha e abre no meio
+	var pontos_antes := Partida.consertos
+	_reabrir()
+	ok(Partida.missao == 10 and Partida.consertos == pontos_antes and m.paisagem.enfeites.size() == 10, "ao reabrir, a missão e os enfeites continuam")
+	m.hud.continuar()
+	for p: Peca in m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "cercado" and p.vacas.is_empty()):
+		m.prender_vaca(m.chegar_vaca("gir"), p)
+	m._missao_espera = 0.0
+	await _cumpriu(10, "10 vacas")
+	for i in 30:
+		Partida.registrar_pote()
+	m._missao_espera = 0.0
+	await _cumpriu(11, "30 potes por minuto")
+	for s in ["negociador", "obra", "rebanho"]:
+		Partida.aprender(s)
+	m._missao_espera = 0.0
+	await _cumpriu(12, "4 skills")
+	for i in 60:
+		Partida.registrar_pote()
+	m._missao_espera = 0.0
+	await _cumpriu(13, "60 potes por minuto")
+	m.colocar("vaga", Vector2i(20, -7), 0)
+	m._missao_espera = 0.0
+	await _cumpriu(14, "segundo caminhão")
+	for i in 40:
+		m.prender_vaca(m.chegar_vaca("gir"), m.por_peca("cercado", Vector2i(-45 + (i % 20) * 4, 36 + (i / 20) * 4), 0))
+	m.recalcular()
+	m._missao_espera = 0.0
+	await _cumpriu(15, "50 vacas")
+	await passos(1)
+	ok(m.hud._mi_nome.text == "Todas cumpridas!", "no fim, a tela diz que todas foram cumpridas")
+	# tela das missões e passeio até o prêmio
+	m.hud.abrir_missoes(true)
+	ok(m.hud._missoes.visible and "CUMPRIDA" in m.hud._cartoes_m[15][1].text, "a tela lista as missões cumpridas")
+	m.hud._cartoes_m[1][0].pressed.emit()
+	ok(m.hud._passeio != null and get_tree().paused and not m.hud._missoes.visible, "clicar em uma cumprida leva a câmera ao prêmio")
+	m.hud.continuar()
+	ok(m.jogador.camera.current and Partida.jogando, "e depois volta ao jogo")
+	# partida salva antes de existirem missões
+	var d := Salvo.fotografar(m)
+	d.partida.erase("missao")
+	d.partida.erase("consertos")
+	Salvo.guardar(d, true)
+	_reabrir(false)
+	ok(Partida.missao == 9 and m.paisagem.enfeites.size() == 9 and "9 missões" in m.hud._aviso.text, "partida antiga: as que já estavam feitas contam, até a do conserto")
+	await novo_mundo()
+	ok(Partida.missao == 0 and Partida.consertos == 0 and m.paisagem.enfeites.is_empty(), "partida nova recomeça as missões")

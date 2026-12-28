@@ -54,6 +54,17 @@ var _patentes: Control
 var _cartoes_p := []
 var _premio := 0              # patente nova, à espera do passeio da câmera
 var _passeio: Passeio
+var _missoes: Control
+var _cartoes_m := []
+var _mi_num: Label            # quadro da missão atual
+var _mi_nome: Label
+var _mi_como: Label
+var _mi_barra: ProgressBar
+var _mi_premio: Label
+var _feita: Control           # aviso de missão cumprida
+var _feita_nome: Label
+var _feita_premio: Label
+var _feita_t := 0.0
 var _antes := []               # tela para onde o "Voltar" leva
 
 
@@ -66,6 +77,7 @@ func _ready() -> void:
 	_montar_loja()
 	_montar_skills()
 	_montar_patentes()
+	_montar_missoes()
 	_ranking = TelaRanking.new(self)
 	add_child(_ranking)
 	_montar_tela()
@@ -78,6 +90,7 @@ func _ready() -> void:
 		_viu_skills = false
 		_pintar_skills())
 	Partida.promovido.connect(_promover)
+	Partida.missao_feita.connect(_cumprir)
 	if Partida.tempo > 0.0:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
@@ -95,7 +108,7 @@ func _resumo() -> String:
 	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
-const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["P", "Patentes"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
+const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
 const PASSOS := [
 	"Segure a vaca e solte na plataforma de ordenha.",
 	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo.",
@@ -188,6 +201,7 @@ func _montar_jogo() -> void:
 	_prox_b.add_theme_stylebox_override("background", _fundo(Color("38505c"), 5, 0))
 	_prox_b.add_theme_stylebox_override("fill", _fundo(Estilo.OURO, 5, 0))
 	f.add_child(_prox_b)
+	_montar_missao()
 	_montar_chamada()
 	# ferramentas
 	var h := HBoxContainer.new()
@@ -195,7 +209,7 @@ func _montar_jogo() -> void:
 	_jogo.add_child(h)
 	h.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
 	h.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	for t: String in ["1  Manuseio", "2  Chave", "B  Loja", "K  Skills", "P  Patentes"]:
+	for t: String in ["1  Manuseio", "2  Chave", "B  Loja", "K  Skills", "M  Missões", "P  Patentes"]:
 		var p := PanelContainer.new()
 		p.custom_minimum_size = Vector2(112, 46)
 		h.add_child(p)
@@ -210,6 +224,68 @@ func _montar_jogo() -> void:
 	m.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	_dica = _faixa(0.63, 16, Color(NAVY, 0.8))
 	_aviso = _faixa(0.34, 18, Color(TEAL, 0.92))
+
+
+## A missão atual, sempre na tela, e o aviso de quando ela é cumprida.
+func _montar_missao() -> void:
+	var q := _painel(_jogo, Control.PRESET_TOP_RIGHT, Vector2(-288, 196), Vector2(270, 0))
+	(q.get_parent() as PanelContainer).add_theme_stylebox_override("panel", Estilo.caixa(Color(NAVY, 0.9), 9, 12, Color("7fc46b"), 2))
+	_mi_num = _rotulo(q, "", 13, Color("a8e39a"))
+	_mi_nome = _rotulo(q, "", 18)
+	_mi_nome.add_theme_font_override("font", Estilo.forte())
+	_mi_como = _rotulo(q, "", 14, Color("dbe7ea"))
+	_mi_como.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mi_como.custom_minimum_size.x = 246
+	_mi_barra = ProgressBar.new()
+	_mi_barra.show_percentage = false
+	_mi_barra.custom_minimum_size.y = 10
+	_mi_barra.add_theme_stylebox_override("background", _fundo(Color("38505c"), 5, 0))
+	_mi_barra.add_theme_stylebox_override("fill", _fundo(Color("7fc46b"), 5, 0))
+	q.add_child(_mi_barra)
+	_mi_premio = _rotulo(q, "", 13, CLARO)
+	_mi_premio.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var c := CenterContainer.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.anchor_right = 1.0
+	c.offset_top = 82
+	_jogo.add_child(c)
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", Estilo.caixa(Color("4f9a3a"), 14, 14, Color("2c5c1f"), 3, 4))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	p.add_child(v)
+	Estilo.texto(v, "MISSÃO CUMPRIDA!", 24, Color.WHITE, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_feita_nome = Estilo.texto(v, "", 17, Color.WHITE)
+	_feita_nome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_feita_premio = Estilo.texto(v, "", 17, Color("ffe9a8"), true)
+	_feita_premio.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_feita = c
+
+
+func _cumprir(i: int) -> void:
+	_feita_nome.text = Missoes.LISTA[i].nome
+	_feita_premio.text = "Prêmio: %s.  Aperte M para ver" % Missoes.LISTA[i].premio
+	_feita_t = 6.0
+
+
+func _pintar_missao() -> void:
+	var i := Partida.missao
+	var acabou := i >= Missoes.LISTA.size()
+	_mi_num.text = "MISSÕES [M]" if acabou else "MISSÃO %d DE %d  [M]" % [i + 1, Missoes.LISTA.size()]
+	_mi_nome.text = "Todas cumpridas!" if acabou else Missoes.LISTA[i].nome
+	_mi_como.visible = not acabou
+	_mi_premio.visible = not acabou
+	_mi_barra.visible = false
+	if acabou:
+		return
+	var p := Missoes.progresso(mundo, i)
+	_mi_como.text = Missoes.LISTA[i].como
+	_mi_barra.visible = p[1] > 1
+	_mi_barra.max_value = p[1]
+	_mi_barra.value = p[0]
+	_mi_premio.text = ("%d de %d   •   " % [mini(p[0], p[1]), p[1]] if p[1] > 1 else "") + "Prêmio: " + Missoes.LISTA[i].premio
 
 
 ## Fica na tela até o jogador abrir as skills. Não para o jogo.
@@ -466,6 +542,65 @@ func _pintar_patentes() -> void:
 		Estilo.pintar(x[2], Color("a86a10") if i == n else Estilo.VERDE if i < n else Estilo.CINZA)
 
 
+## Todas as missões. Clicar em uma cumprida leva a câmera até o prêmio.
+func _montar_missoes() -> void:
+	var j := _cortina(func() -> void: abrir_missoes(false), "MISSÕES", "M")
+	_missoes = j[0]
+	Estilo.texto(j[1], "Cada missão cumprida põe um enfeite na fazenda. Clique em uma cumprida para ver o prêmio.", 15, Estilo.TINTA_2)
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	j[1].add_child(g)
+	for i in Missoes.LISTA.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(266, 108)
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(func() -> void: ver_enfeite(i))
+		g.add_child(b)
+		var v := VBoxContainer.new()
+		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 2)
+		b.add_child(v)
+		Estilo.texto(v, "%d. %s" % [i + 1, Missoes.LISTA[i].nome], 16, Estilo.TINTA, true)
+		Estilo.texto(v, Missoes.LISTA[i].premio, 14, Estilo.TINTA_2)
+		var e := Estilo.etiqueta(v, "", 13, Estilo.CINZA)
+		e.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+		_cartoes_m.append([b, e])
+	_missoes.visible = false
+
+
+func _pintar_missoes() -> void:
+	for i in _cartoes_m.size():
+		var b: Button = _cartoes_m[i][0]
+		var e: Label = _cartoes_m[i][1]
+		var feita := i < Partida.missao
+		var atual := i == Partida.missao
+		b.disabled = not feita
+		for x: String in ["normal", "hover", "pressed", "disabled"]:
+			b.add_theme_stylebox_override(x, Estilo.caixa(Estilo.CARTAO if feita or atual else Color("ece0c8"), 12, 10, Color("e09a12") if atual else Estilo.VERDE if x in ["hover", "pressed"] else Estilo.BEIRA, 4 if atual else 3, 3))
+		e.text = "CUMPRIDA   •   ver prêmio" if feita else "MISSÃO ATUAL" if atual else "Depois"
+		Estilo.pintar(e, Estilo.VERDE if feita else Color("a86a10") if atual else Estilo.CINZA)
+
+
+func abrir_missoes(abrir: bool) -> void:
+	_pintar_missoes()
+	_abrir(_missoes, abrir)
+
+
+## O jogo para enquanto a câmera mostra o enfeite.
+func ver_enfeite(i: int) -> void:
+	if i >= mundo.paisagem.enfeites.size():
+		return
+	abrir_missoes(false)
+	Partida.jogando = false
+	get_tree().paused = true
+	_jogo.visible = false
+	_passeio = Passeio.do_enfeite(mundo, i)
+	_passeio.acabou.connect(continuar)
+
+
 func abrir_patentes(abrir: bool) -> void:
 	_pintar_patentes()
 	_abrir(_patentes, abrir)
@@ -572,6 +707,7 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_loja.visible = false
 	_skills.visible = false
 	_patentes.visible = false
+	_missoes.visible = false
 	_ranking.visible = false
 	_ajuda.visible = titulo in ["PAUSA", "WHEY TO A MILLION"]
 	_t_titulo.text = titulo
@@ -642,7 +778,7 @@ func _passear() -> void:
 	var n := _premio
 	_tela.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_passeio = Passeio.criar(mundo, n)
+	_passeio = Passeio.da_patente(mundo, n)
 	_passeio.acabou.connect(continuar)
 	mundo.paisagem.subir(n)
 
@@ -679,6 +815,7 @@ func _abrir(painel: Control, abrir: bool) -> void:
 	_loja.visible = abrir and painel == _loja
 	_skills.visible = abrir and painel == _skills
 	_patentes.visible = abrir and painel == _patentes
+	_missoes.visible = abrir and painel == _missoes
 	_ranking.visible = abrir and painel == _ranking
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if abrir else Input.MOUSE_MODE_CAPTURED
 
@@ -704,8 +841,10 @@ func _input(e: InputEvent) -> void:
 		abrir_skills(not _skills.visible)
 	elif e.physical_keycode == KEY_P and not _tela.visible:
 		abrir_patentes(not _patentes.visible)
+	elif e.physical_keycode == KEY_M and not _tela.visible:
+		abrir_missoes(not _missoes.visible)
 	elif e.physical_keycode == KEY_ESCAPE:
-		if _loja.visible or _skills.visible or _patentes.visible or _ranking.visible:
+		if _janela_aberta():
 			abrir_loja(false)
 		elif not _antes.is_empty():
 			_voltar()
@@ -713,6 +852,10 @@ func _input(e: InputEvent) -> void:
 			continuar()
 		elif not _tela.visible:
 			pausar()
+
+
+func _janela_aberta() -> bool:
+	return _loja.visible or _skills.visible or _patentes.visible or _missoes.visible or _ranking.visible
 
 
 func _notification(o: int) -> void:
@@ -751,7 +894,11 @@ func _process(dt: float) -> void:
 	var pulso := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.005)
 	_pontos.text = _texto_pontos(livres)
 	_pontos.add_theme_color_override("font_color", Estilo.OURO if livres > 0 else Color.WHITE)
-	_chama.visible = livres > 0 and not _viu_skills and not _loja.visible and not _skills.visible and not _patentes.visible and not _ranking.visible
+	var janela := _janela_aberta()
+	_feita_t -= dt
+	_feita.visible = _feita_t > 0.0 and not janela
+	_chama.visible = livres > 0 and not _viu_skills and not janela and not _feita.visible
+	_pintar_missao()
 	_chama_t.text = "VOCÊ GANHOU %s!" % ("1 SKILL" if livres == 1 else "%d SKILLS" % livres)
 	_chama.modulate.a = 0.82 + 0.18 * pulso
 	_prox.visible = Partida.pontos_ganhos < Dados.PONTOS_EM.size()
@@ -763,7 +910,7 @@ func _process(dt: float) -> void:
 	for i in _slots.size():
 		_slots[i].add_theme_stylebox_override("panel", _estilo_slot(mundo.jogador.ferramenta == i + 1, i == 3 and livres > 0))
 	_dica.text = mundo.jogador.dica()
-	_dica.visible = _dica.text != "" and not _loja.visible and not _skills.visible and not _patentes.visible and not _ranking.visible
+	_dica.visible = _dica.text != "" and not janela
 	_aviso_t -= dt
 	_aviso.visible = _aviso_t > 0.0
 	if _loja.visible:

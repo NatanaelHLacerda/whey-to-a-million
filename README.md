@@ -4,7 +4,7 @@ Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao cami
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.9**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius; veja `modelos/LEIA-ME.md`.
+Este é o **protótipo 0.10**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius; veja `modelos/LEIA-ME.md`.
 
 ## Como jogar
 
@@ -41,6 +41,7 @@ Este é o **protótipo 0.9**: as formas são simples de propósito, para testar 
 - Saldo negativo, frete, cocho e quebra a cada $ 50.000. A tela mostra quanto a ordenha e a ração custam por minuto
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Postos ligados às mesmas vacas dividem o leite por igual; aviso de ração acabando
+- 16 missões (tecla M), uma por vez. Ensinam o jogo, e cada uma põe um enfeite na fazenda. Não dão dinheiro
 - Patentes (tecla P): Bronze, Prata com $ 1 milhão, Ouro com $ 3 milhões e Diamante com $ 10 milhões. Cada uma muda a fazenda, e a partida continua
 - Loja em cartões, com foto, abas e quanto falta para comprar
 - Árvore de skills: 8 pontos para 12 skills, com aviso grande a cada ponto e a barra da próxima
@@ -53,7 +54,7 @@ Este é o **protótipo 0.9**: as formas são simples de propósito, para testar 
 
 ## O que ainda falta
 
-- Missões, ranking por patente e faturamento, e as etapas 2 a 6 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
+- Ranking por patente e faturamento, e as etapas 2 a 6 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto na plataforma
 - Peças em alturas diferentes

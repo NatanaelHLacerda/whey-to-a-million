@@ -15,6 +15,7 @@ var patente := 0
 var _casa: Node3D
 var _celeiro: Node3D
 var _estrada: Node3D
+var enfeites: Array[Node3D] = []      # os prêmios das missões, na ordem
 var _luz_estrada: MultiMeshInstance3D
 var moderna: bool:
 	get: return patente >= 1
@@ -35,6 +36,8 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	if not get_tree().paused or _subindo:
 		_pas.rotate_object_local(Vector3(0, 0, 1), dt * 0.7)
+	if enfeites.size() > 14:      # o balão sobe e desce devagar
+		enfeites[14].position = Enfeites.ONDE[14][0] + Vector3(sin(Partida.tempo * 0.03) * 14.0, sin(Partida.tempo * 0.11) * 2.5, 0)
 	var noite := Ceu.escuro(Partida.hora()) > 0.45
 	_lampadas.material_override = Malhas.material(Color("ffe08a"), 3.0 if noite else 0.0)
 	if _luz_estrada:
@@ -186,6 +189,16 @@ func promover(n: int) -> void:
 	if antes < 3 and patente >= 3:
 		_celeiro_moderno()
 		_asfaltar()
+
+
+## Põe na paisagem os prêmios das n primeiras missões. Com subir, o novo sai do chão.
+func enfeitar(n: int, subir_novo := false) -> void:
+	while enfeites.size() < n:
+		var e := Enfeites.criar(self, enfeites.size())
+		enfeites.append(e)
+		if subir_novo and enfeites.size() - 1 != 14:
+			e.position.y = -8.0
+			create_tween().tween_property(e, "position:y", 0.0, 1.8).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 ## Faz o prêmio da patente sair do chão, para o passeio da câmera.

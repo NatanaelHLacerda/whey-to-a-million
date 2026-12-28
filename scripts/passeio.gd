@@ -1,6 +1,6 @@
 class_name Passeio
 extends Camera3D
-## Mostra o prêmio da patente nova: a câmera voa até ele com o jogo parado. Qualquer tecla ou clique pula.
+## Mostra o prêmio de uma patente ou missão: a câmera voa até ele com o jogo parado. Qualquer tecla ou clique pula.
 
 signal acabou
 
@@ -17,9 +17,22 @@ var _t := 0.0
 var _rota: Array
 
 
-static func criar(pai: Node, n: int) -> Passeio:
+static func da_patente(pai: Node, n: int) -> Passeio:
+	return criar(pai, ROTAS[n], Dados.PATENTES[n].premio)
+
+
+## Chega ao enfeite pelo lado da fazenda.
+static func do_enfeite(pai: Node, i: int) -> Passeio:
+	var p: Vector3 = Enfeites.ONDE[i][0]
+	var longe: float = Enfeites.ONDE[i][1]
+	var lado := -Vector3(p.x, 0, p.z).normalized()
+	var olho := p + Vector3(0, longe * 0.16, 0)
+	return criar(pai, [p + lado * longe * 1.9 + Vector3(0, longe * 0.6, 0), p + lado * longe + Vector3(0, longe * 0.3, 0), olho], Missoes.LISTA[i].premio)
+
+
+static func criar(pai: Node, rota: Array, texto: String) -> Passeio:
 	var p := Passeio.new()
-	p._rota = ROTAS[n]
+	p._rota = rota
 	p.fov = 62
 	p.far = 2200
 	p.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -27,7 +40,7 @@ static func criar(pai: Node, n: int) -> Passeio:
 	var c := CanvasLayer.new()
 	p.add_child(c)
 	var l := Label.new()
-	l.text = "%s\nQualquer tecla pula" % Dados.PATENTES[n].premio
+	l.text = texto + "\nQualquer tecla pula"
 	l.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	l.offset_top = -110
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

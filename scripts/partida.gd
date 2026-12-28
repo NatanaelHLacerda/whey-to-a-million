@@ -5,6 +5,7 @@ signal vendeu(potes: int)
 signal quebrou(numero: int)
 signal venceu
 signal promovido(patente: int)
+signal missao_feita(i: int)
 signal ganhou_ponto
 signal aviso(texto: String)
 signal mudou          # compra, skill ou venda: hora de salvar
@@ -19,6 +20,8 @@ var metros_gratis: int
 var potes_vendidos: int
 var skills: Array[String] = []     # skills aprendidas, na ordem da escolha
 var pontos_ganhos: int
+var missao: int                    # quantas missões já foram cumpridas: é também o número da atual
+var consertos: int                 # máquinas consertadas
 var curvas: int                    # passagens por curva desde a última queda
 var versao: String                 # versão do jogo em que a partida começou
 var mudou_versao: bool             # o jogo foi atualizado no meio: não vale para o ranking
@@ -45,6 +48,8 @@ func reiniciar() -> void:
 	potes_vendidos = 0
 	skills.clear()
 	pontos_ganhos = 0
+	missao = 0
+	consertos = 0
 	curvas = 0
 	versao = ProjectSettings.get_setting("application/config/version")
 	mudou_versao = false
