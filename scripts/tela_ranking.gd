@@ -151,6 +151,7 @@ func escolher(r: Dictionary, lugar: int) -> void:
 
 
 func _mostrar_planta(lista: Array) -> void:
+	_planta.visible = not lista.is_empty()      # vazio, o quadro verde só confundia
 	_planta.mostrar(lista)
 	for c in _legenda.get_children():
 		c.queue_free()

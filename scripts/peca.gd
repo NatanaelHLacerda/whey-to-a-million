@@ -190,7 +190,7 @@ func _passo_posto(dt: float) -> bool:
 				_litros += l
 				resta -= l
 				cota -= l
-				Partida.gastar(l / 50.0 * Partida.salario())
+				Partida.gastar(l / 50.0 * Partida.salario(), "Ordenha")
 				fez = true
 	return fez
 
@@ -378,7 +378,7 @@ func _montar() -> void:
 	var titulo := {"alimentador": "RAÇÃO", "posto": "POSTO", "receptor": "RECEPTOR", "maquina": "MÁQUINA", "embaladora": "EMBALADORA"}[tipo] as String
 	if tipo in ["maquina", "embaladora"]:
 		for l in [-1, 1]:
-			Malhas.texto(self, titulo, Vector3(l * (t.x / 2.0 - 0.02), 1.6, 0), 40, navy, Vector3(0, 90.0 * l, 0))
+			Malhas.texto(self, titulo, Vector3(l * (t.x / 2.0 - 0.02), 1.6 if tipo == "maquina" else 1.4, 0), 40, navy, Vector3(0, 90.0 * l, 0))
 	if tipo == "alimentador":
 		for l in [-1, 1]:
 			Malhas.texto(self, titulo, Vector3(l * 0.445, 1.42, 0), 40, navy, Vector3(0, 90.0 * l, 0))

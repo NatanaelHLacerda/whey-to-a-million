@@ -23,6 +23,9 @@ var versao: String                 # versão do jogo em que a partida começou
 var mudou_versao: bool             # o jogo foi atualizado no meio: não vale para o ranking
 var numero: String                 # identifica a partida no servidor do ranking
 var fora: String                   # motivo por que saiu do ranking, se saiu
+const GASTO_S := 5.0               # os custos são somados em blocos deste tamanho
+var _gastos: Array[Dictionary] = [{}]
+var _gasto_t := 0.0
 var _produzidos: Array[float] = [] # instantes dos últimos potes, para o potes/min
 
 
@@ -47,12 +50,25 @@ func reiniciar() -> void:
 	numero = Crypto.new().generate_random_bytes(16).hex_encode()
 	fora = ""
 	_produzidos.clear()
+	_gastos = [{}]
+	_gasto_t = 0.0
 
 
 func passo(dt: float) -> void:
 	tempo += dt
+	_gasto_t += dt
+	if _gasto_t >= GASTO_S:
+		_gasto_t = 0.0
+		_gastos.append({})
+		if _gastos.size() > 13:
+			_gastos.pop_front()
 	while _produzidos.size() > 0 and _produzidos[0] < tempo - 60.0:
 		_produzidos.pop_front()
+
+
+## O jogo começa às 6h do dia 1.
+func dia() -> int:
+	return 1 + int((Dados.HORA_INICIAL + tempo / Dados.SEGUNDOS_POR_HORA) / 24.0)
 
 
 func hora() -> float:
@@ -96,8 +112,17 @@ func comprar(tipo: String, n := 1) -> bool:
 	return true
 
 
-func gastar(valor: float) -> void:
+func gastar(valor: float, com := "") -> void:
 	saldo -= valor
+	_gastos[-1][com] = _gastos[-1].get(com, 0.0) + valor
+
+
+## Quanto cada custo tira do saldo por minuto, pela média do último minuto.
+func custo_min(com: String) -> float:
+	var total := 0.0
+	for g: Dictionary in _gastos:
+		total += g.get(com, 0.0)
+	return total * 60.0 / maxf(5.0, (_gastos.size() - 1) * GASTO_S + _gasto_t)
 
 
 func registrar_pote() -> void:

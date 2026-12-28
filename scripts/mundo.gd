@@ -18,6 +18,7 @@ var caminhoes: Array[Caminhao] = []
 var jogador: Jogador
 var ceu: Ceu
 var hud: Hud
+var paisagem: Paisagem
 var _alimentados := {}      # cercado -> alimentador que cuida dele
 var _sem_salvar := 0.0
 var _vai_salvar := false
@@ -36,7 +37,9 @@ func _ready() -> void:
 	ceu = Ceu.new()
 	add_child(ceu)
 	_montar_terreno()
-	add_child(Paisagem.new())
+	paisagem = Paisagem.new()
+	add_child(paisagem)
+	Partida.venceu.connect(paisagem.modernizar)
 	caminhao = Caminhao.new()
 	caminhao.mundo = self
 	add_child(caminhao)
@@ -50,6 +53,8 @@ func _ready() -> void:
 	add_child(jogador)
 	if not salvo.is_empty():
 		Salvo.restaurar(self, salvo)
+		if Partida.faturamento >= Dados.META:
+			paisagem.modernizar(false)
 	Partida.mudou.connect(_pedir_salvar)
 	hud = Hud.new()
 	hud.mundo = self

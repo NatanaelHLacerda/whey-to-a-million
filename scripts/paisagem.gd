@@ -7,6 +7,11 @@ var _r := RandomNumberGenerator.new()
 var _pas: Node3D
 var _lampadas: MultiMeshInstance3D
 var _janelas: Array[MeshInstance3D] = []
+var _da_cerca: Node3D
+var _faixa: MultiMeshInstance3D      # a linha de luz da cerca moderna
+var moderna := false
+
+const OURO := Color("f0b429")
 
 
 func _ready() -> void:
@@ -22,6 +27,8 @@ func _process(dt: float) -> void:
 	_pas.rotate_object_local(Vector3(0, 0, 1), dt * 0.7)
 	var noite := Ceu.escuro(Partida.hora()) > 0.45
 	_lampadas.material_override = Malhas.material(Color("ffe08a"), 3.0 if noite else 0.0)
+	if _faixa:
+		_faixa.material_override = Malhas.material(Color("35e0d8"), 2.5 if noite else 0.4)
 	for j in _janelas:
 		j.material_override = Malhas.material(Color("ffd873") if noite else Color("9fc4d3"), 1.8 if noite else 0.0)
 
@@ -100,35 +107,94 @@ func _em(p: Vector3, esc := 1.0, giro := 0.0) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, giro).scaled(Vector3.ONE * esc), p)
 
 
-## Cerca de madeira de 1,5 m com dois portões: vacas (sul) e caminhão (leste).
+## Cerca de 1,5 m com dois portões: vacas (sul) e caminhão (leste). Começa de madeira; a moderna é o prêmio do $ 1.000.000.
 func _cerca() -> void:
+	var antiga := _da_cerca
+	_da_cerca = Node3D.new()
+	add_child(_da_cerca)
 	var postes: Array[Transform3D] = []
+	var altos: Array[Transform3D] = []
 	var luzes: Array[Transform3D] = []
-	var tabuas: Array[Transform3D] = []
+	var vaos: Array[Transform3D] = []
 	for lado in 4:
 		var b := Basis(Vector3.UP, lado * PI / 2.0)
 		for i in 40:
 			var a := -50.0 + i * 2.5
 			var meio := b * Vector3(a + 1.25, 0, -50.3)
-			postes.append(Transform3D(b, b * Vector3(a, 0.8, -50.3)))
-			if i % 4 == 0:
-				luzes.append(_em(b * Vector3(a, 1.72, -50.3)))
+			var pe := b * Vector3(a, 0, -50.3)
+			if moderna and (absf(pe.x - 15.0) < 2.9 and pe.z > 0 or absf(pe.z + 9.0) < 4.1 and pe.x > 0):
+				pass      # no portão moderno, só as colunas dele
+			else:
+				postes.append(Transform3D(b, pe))
+			if i % 4 == 0 and not postes.is_empty() and postes[-1].origin.is_equal_approx(pe):
+				altos.append(postes[-1])
+				luzes.append(_em(b * Vector3(a, 3.0 if moderna else 1.72, -50.3), 1.7 if moderna else 1.0))
 			var portao := absf(meio.x - 15.0) < 3.0 and meio.z > 0 or absf(meio.z + 9.0) < 3.6 and meio.x > 0
 			if not portao:
-				for y in [0.45, 0.9, 1.35]:
-					tabuas.append(Transform3D(b, meio + Vector3(0, y, 0)))
-	_multi(_bloco(Vector3(0.2, 1.6, 0.2)), Color("8a5f3a"), postes)
-	_multi(_bloco(Vector3(2.5, 0.16, 0.06)), Color("a87549"), tabuas)
+				vaos.append(Transform3D(b, meio))
+	if moderna:
+		_parte(Vector3(0.18, 1.9, 0.18), 0.95, Color("142b38"), postes)
+		_parte(Vector3(0.26, 0.1, 0.26), 1.95, OURO, postes)
+		_parte(Vector3(0.12, 2.9, 0.12), 1.45, Color("142b38"), altos)
+		_parte(Vector3(2.5, 0.4, 0.3), 0.2, Color("e9eef0"), vaos)
+		_parte(Vector3(2.32, 1.1, 0.05), 1.0, Color(0.62, 0.86, 0.92, 0.4), vaos)
+		_parte(Vector3(2.5, 0.1, 0.14), 1.62, Color("c3ccd0"), vaos)
+		_faixa = _parte(Vector3(2.5, 0.06, 0.32), 0.42, Color("35e0d8"), vaos)
+	else:
+		_parte(Vector3(0.2, 1.6, 0.2), 0.8, Color("8a5f3a"), postes)
+		for y in [0.45, 0.9, 1.35]:
+			_parte(Vector3(2.5, 0.16, 0.06), y, Color("a87549"), vaos)
 	_lampadas = _multi(_bola(0.13), Color("ffe08a"), luzes)
+	_lampadas.reparent(_da_cerca)
 	_portao(Vector3(15, 0, 50.3), 0.0, 5.0, "VACAS")
 	_portao(Vector3(50.3, 0, -9), 90.0, 7.5, "CAMINHÃO")
+	if antiga:
+		antiga.queue_free()
+
+
+## A mesma caixa em todos os lugares da lista, na altura y.
+func _parte(tam: Vector3, y: float, cor: Color, onde: Array[Transform3D]) -> MultiMeshInstance3D:
+	var ts: Array[Transform3D] = []
+	for t in onde:
+		ts.append(t.translated(Vector3(0, y, 0)))
+	var n := _multi(_bloco(tam), cor, ts)
+	n.reparent(_da_cerca)
+	return n
+
+
+## Prêmio do primeiro milhão. Na hora da conquista, a cerca nova sobe do chão.
+func modernizar(subir := true) -> void:
+	if moderna:
+		return
+	moderna = true
+	_cerca()
+	if subir:
+		_da_cerca.position.y = -3.5
+		create_tween().tween_property(_da_cerca, "position:y", 0.0, 3.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _portao(pos: Vector3, giro: float, larg: float, nome: String) -> void:
 	var n := Node3D.new()
 	n.position = pos
 	n.rotation_degrees.y = giro
-	add_child(n)
+	_da_cerca.add_child(n)
+	if moderna:
+		for x in [-larg / 2.0 - 0.2, larg / 2.0 + 0.2]:
+			Malhas.caixa(n, Vector3(0.8, 5.6, 0.8), Vector3(x, 2.8, 0), Color("e9eef0"))
+			for y in [0.25, 5.2]:
+				Malhas.caixa(n, Vector3(0.9, 0.2, 0.9), Vector3(x, y, 0), OURO)
+			Malhas.esfera(n, 0.42, Vector3(x, 6.0, 0), OURO)
+		Malhas.caixa(n, Vector3(larg + 0.2, 1.5, 0.3), Vector3(0, 4.75, 0), OURO)
+		Malhas.caixa(n, Vector3(larg, 1.3, 0.36), Vector3(0, 4.75, 0), Color("142b38"))
+		for g in [0.0, 180.0]:
+			var z := 0.2 if g == 0.0 else -0.2
+			Malhas.texto(n, nome, Vector3(0, 5.02, z), 120, Color.WHITE, Vector3(0, g, 0))
+			Malhas.texto(n, "FAZENDA DE 1 MILHÃO", Vector3(0, 4.42, z), 72, Color("ffd45e"), Vector3(0, g, 0))
+		for i in int(larg / 0.5):
+			Malhas.caixa(n, Vector3(0.08, 1.7, 0.08), Vector3(-larg / 2.0 + 0.5 + i * (larg - 1.0) / (int(larg / 0.5) - 1), 0.95, 0), Color("142b38"))
+		for y in [0.2, 1.7]:
+			Malhas.caixa(n, Vector3(larg - 0.6, 0.12, 0.12), Vector3(0, y, 0), OURO)
+		return
 	for x in [-larg / 2.0, larg / 2.0]:
 		Malhas.caixa(n, Vector3(0.35, 4.6, 0.35), Vector3(x, 2.3, 0), Color("0b7e86"))
 	Malhas.caixa(n, Vector3(larg + 0.8, 0.8, 0.25), Vector3(0, 4.6, 0), Color("142b38"))

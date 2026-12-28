@@ -107,7 +107,8 @@ func _primeira_venda() -> void:
 	ok("esperando 150 L" in m.pecas[2].descricao() and m.pecas[2].luz == Peca.Luz.TRABALHA, "a máquina espera juntar o leite de 1 pote, com a luz verde")
 	var antes := Partida.saldo
 	await passos(10)
-	perto(antes - Partida.saldo, 7, 0.2, "50 L custam $ 2 de ração e $ 5 de salário")
+	perto(antes - Partida.saldo, 7, 0.2, "50 L custam $ 2 de ração e $ 5 de ordenha")
+	ok(Partida.custo_min("Ordenha") > 20.0 and is_equal_approx(Partida.custo_min("Ordenha") / Partida.custo_min("Ração"), 2.5), "a tela mostra quanto a ordenha e a ração tiram do saldo por minuto")
 	await passos(30)
 	perto(m.pecas[1].estoque, 75, 1.5, "o leite que virou whey saiu do contador: 225 L entraram, 150 foram usados")
 	ok(m.produtos.size() == 1, "1 vaca enche o primeiro pote em menos de 1 minuto (%d)" % m.produtos.size())
@@ -635,6 +636,9 @@ func _skills() -> void:
 	# tela
 	await novo_mundo()
 	Partida.pontos_ganhos = 1
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(m.hud._chama.visible and "SKILL" in m.hud._chama_t.text, "ponto livre: o aviso grande fica na tela")
 	m.hud.abrir_skills(true)
 	m.hud._sk_botoes["pasto"][0].pressed.emit()
 	ok(not Partida.tem("pasto"), "o primeiro clique só escolhe")
@@ -643,6 +647,26 @@ func _skills() -> void:
 	var t := Partida.tempo
 	await passos(1)
 	ok(Partida.tempo > t + 0.9, "o relógio não para com a tela aberta")
+	ok(not m.hud._chama.visible, "depois de abrir as skills, o aviso grande some")
+	m.hud.abrir_loja(true)
+	m.hud._trocar_aba("TRANSPORTE")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(m.hud._botoes.size() == Dados.RACAS.size() + Dados.PECAS.size() and m.hud._botoes["tubo"].b.visible and not m.hud._botoes["gir"].b.visible, "a loja tem todos os itens, separados por aba")
+	ok(m.hud._botoes["vaga"].b.disabled and "faltam $ 11.000" in m.hud._botoes["vaga"].preco.text, "item caro: mostra quanto falta")
+	m.hud._botoes["esteira"].b.pressed.emit()
+	ok(not m.hud._loja.visible and m.jogador.construindo == "esteira", "clicar no cartão fecha a loja e põe a peça na mão")
+	m.jogador.cancelar()
+	# prêmio do primeiro milhão
+	ok(not m.paisagem.moderna, "a cerca começa de madeira")
+	Partida.faturamento = Dados.META - 130.0
+	Partida.vender(1)
+	ok(m.paisagem.moderna and m.hud._tela.visible, "no primeiro milhão, a cerca é modernizada")
+	m.hud.continuar()
+	await passos(0.5)
+	ok(Partida.jogando and Partida.faturamento >= Dados.META, "e a partida continua")
+	_reabrir()
+	ok(m.paisagem.moderna, "ao reabrir, a cerca continua moderna")
 
 
 ## Esteira em L: produtos passam um a um e saem de cena no fim.

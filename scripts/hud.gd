@@ -1,6 +1,6 @@
 class_name Hud
 extends CanvasLayer
-## Tela do jogo: cronômetro, faturamento, saldo, produção, loja, pausa e fim.
+## Tela do jogo: meta, saldo e custos, produção, loja, skills, pausa e fim.
 
 const NAVY := Color("142b38")
 const TEAL := Color("0b7e86")
@@ -11,8 +11,20 @@ var _jogo := Control.new()
 var _fat: Label
 var _barra: ProgressBar
 var _saldo: Label
-var _tempo: Label
-var _hora: Label
+var _dia: Label
+var _de_quanto: Label
+var _custos := {}             # nome do custo -> linha no quadro do saldo
+var _prox: Control            # quadro da próxima skill
+var _prox_t: Label
+var _prox_b: ProgressBar
+var _chama: Control           # aviso grande: há skill para escolher
+var _chama_t: Label
+var _viu_skills := false      # abriu a árvore depois do último ponto
+var _grade: GridContainer
+var _abas := {}
+var _aba := "VACAS"
+var _loja_saldo: Label
+var _ajuda: Control
 var _prod: Label
 var _garg: Label
 var _dica: Label
@@ -55,13 +67,13 @@ func _ready() -> void:
 	Partida.aviso.connect(avisar)
 	Partida.vendeu.connect(func(n: int) -> void: avisar("Venda: %d %s por %s" % [n, "pote" if n == 1 else "potes", Dados.dinheiro(n * Dados.PRECO_POTE)]))
 	Partida.ganhou_ponto.connect(func() -> void:
-		avisar("Você ganhou 1 ponto de skill! Aperte [K]")
+		_viu_skills = false
 		_pintar_skills())
 	Partida.venceu.connect(_vitoria)
 	if Partida.tempo > 0.0:
-		mostrar_tela("WHEY TO A MILLION", "Partida salva:  %s\n\n%s" % [_resumo(), _comandos()], "Continuar", true)
+		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
-		mostrar_tela("WHEY TO A MILLION", "Fature $ 1.000.000 no menor tempo.\n\n" + _comandos(), "Começar")
+		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey, fature $ 1.000.000 e modernize a fazenda.", "Começar")
 	if Rede.ligada() and not Rede.respondeu:
 		_jogador.abrir()
 
@@ -75,8 +87,13 @@ func _resumo() -> String:
 	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
-func _comandos() -> String:
-	return "W A S D  andar        ESPAÇO  pular        1 2  ferramentas\nBotão esquerdo  segurar, usar ou colocar        Botão direito  lançar ou cancelar\nRODA  aproximar        R  girar        E  interagir\nB  loja        K  skills        TAB  ranking        SHIFT  repetir compra        ESC  pausar\n\nPrimeiros passos: segure a vaca e solte na plataforma de ordenha. O leite segue sozinho pelo tubo.\nDepois, leve os potes ao caminhão, na mão ou por esteira. Com 100 ele sai sozinho; [E] nele despacha antes.\nMáquinas só operam encaixadas: SAÍDA (amarelo) na ENTRADA (azul), encostadas ou por tubo."
+const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
+const PASSOS := [
+	"Segure a vaca e solte na plataforma de ordenha.",
+	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo.",
+	"Leve os potes ao caminhão, na mão ou por esteira. Com 100 ele sai sozinho.",
+	"Faturando, você ganha pontos de skill. Aperte K e escolha a melhoria.",
+]
 
 
 # ------------------------------------------------------------------ montagem
@@ -135,23 +152,35 @@ func _montar_jogo() -> void:
 	_barra.add_theme_stylebox_override("background", _fundo(Color("38505c"), 5, 0))
 	_barra.add_theme_stylebox_override("fill", _fundo(Color("35c4c0"), 5, 0))
 	a.add_child(_barra)
-	_rotulo(a, "de $ 1.000.000", 12, Color("c3dcdc"), HORIZONTAL_ALIGNMENT_RIGHT)
-	var b := _painel(_jogo, Control.PRESET_TOP_LEFT, Vector2(18, 152), Vector2(300, 0))
-	_saldo = _linha(b, "SALDO", 21)
-	var c := _painel(_jogo, Control.PRESET_CENTER_TOP, Vector2(-90, 18), Vector2(180, 0))
-	_tempo = _rotulo(c, "", 28, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	_hora = _rotulo(c, "", 13, CLARO, HORIZONTAL_ALIGNMENT_CENTER)
+	_de_quanto = _rotulo(a, "", 13, Color("c3dcdc"), HORIZONTAL_ALIGNMENT_RIGHT)
+	var b := _painel(_jogo, Control.PRESET_TOP_LEFT, Vector2(18, 156), Vector2(300, 0))
+	_saldo = _linha(b, "SALDO", 22)
+	for c: String in ["Ordenha", "Ração", "No caminhão"]:
+		_custos[c] = _linha(b, c, 14, Color("ffb3a6") if c != "No caminhão" else Color("a8e39a"))
+	var e := _painel(_jogo, Control.PRESET_CENTER_TOP, Vector2(-95, 18), Vector2(190, 0))
+	_dia = _rotulo(e, "", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	var d := _painel(_jogo, Control.PRESET_TOP_RIGHT, Vector2(-288, 18), Vector2(270, 0))
 	_prod = _linha(d, "PRODUÇÃO", 20)
 	_garg = _linha(d, "GARGALO", 16, Color("ffc46b"))
 	_pontos = _linha(d, "SKILLS [K]", 16)
+	var f := _painel(_jogo, Control.PRESET_TOP_RIGHT, Vector2(-288, 134), Vector2(270, 0))
+	_prox = f.get_parent()
+	_prox_t = _rotulo(f, "", 13, CLARO)
+	_prox_b = ProgressBar.new()
+	_prox_b.step = 0.1
+	_prox_b.show_percentage = false
+	_prox_b.custom_minimum_size.y = 10
+	_prox_b.add_theme_stylebox_override("background", _fundo(Color("38505c"), 5, 0))
+	_prox_b.add_theme_stylebox_override("fill", _fundo(Estilo.OURO, 5, 0))
+	f.add_child(_prox_b)
+	_montar_chamada()
 	# ferramentas
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
 	_jogo.add_child(h)
 	h.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 18)
 	h.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	for t: String in ["1  Manuseio", "2  Chave", "B  Loja"]:
+	for t: String in ["1  Manuseio", "2  Chave", "B  Loja", "K  Skills"]:
 		var p := PanelContainer.new()
 		p.custom_minimum_size = Vector2(112, 46)
 		h.add_child(p)
@@ -165,7 +194,29 @@ func _montar_jogo() -> void:
 	_jogo.add_child(m)
 	m.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	_dica = _faixa(0.63, 16, Color(NAVY, 0.8))
-	_aviso = _faixa(0.24, 18, Color(TEAL, 0.92))
+	_aviso = _faixa(0.34, 18, Color(TEAL, 0.92))
+
+
+## Fica na tela até o jogador abrir as skills. Não para o jogo.
+func _montar_chamada() -> void:
+	var c := CenterContainer.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.anchor_right = 1.0
+	c.offset_top = 82
+	_jogo.add_child(c)
+	c.grow_vertical = Control.GROW_DIRECTION_END
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", Estilo.caixa(Estilo.OURO, 14, 14, Color("a86a10"), 3, 4))
+	c.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	p.add_child(v)
+	_chama_t = Estilo.texto(v, "", 24, Estilo.TINTA, true)
+	_chama_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Estilo.texto(v, "Mais leite, máquinas mais rápidas ou preços menores, para sempre.", 15).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Estilo.texto(v, "Aperte  K  para escolher", 19, Color("7a2a12"), true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_chama = c
 
 
 func _faixa(altura: float, tam: int, cor: Color) -> Label:
@@ -182,84 +233,147 @@ func _faixa(altura: float, tam: int, cor: Color) -> Label:
 	return l
 
 
+func _cortina(fechar: Callable, titulo: String, tecla: String) -> Array:
+	var fundo := ColorRect.new()
+	fundo.color = Color(0.05, 0.08, 0.1, 0.45)
+	fundo.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(fundo)
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fundo.add_child(c)
+	return [fundo] + Estilo.janela(c, titulo, tecla, fechar)
+
+
 func _montar_loja() -> void:
-	_loja = CenterContainer.new()
-	_loja.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_loja)
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _fundo(Color(NAVY, 0.96), 12, 22))
-	_loja.add_child(p)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	p.add_child(v)
-	_rotulo(v, "LOJA", 24)
-	var g := HBoxContainer.new()
-	g.add_theme_constant_override("separation", 22)
-	v.add_child(g)
-	for grupo: Array in [["VACAS", Dados.RACAS], ["PEÇAS", Dados.PECAS]]:
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 6)
-		g.add_child(col)
-		_rotulo(col, grupo[0], 14, CLARO)
-		for id: String in grupo[1]:
-			var b := Button.new()
-			b.custom_minimum_size = Vector2(450, 40)
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.add_theme_font_size_override("font_size", 16)
-			b.add_theme_stylebox_override("normal", _fundo(Color("24404e"), 7, 10))
-			b.add_theme_stylebox_override("hover", _fundo(TEAL, 7, 10))
-			b.add_theme_stylebox_override("pressed", _fundo(TEAL.darkened(0.2), 7, 10))
-			b.add_theme_stylebox_override("disabled", _fundo(Color("1c323d"), 7, 10))
-			b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-			b.pressed.connect(func() -> void:
-				abrir_loja(false)
-				mundo.jogador.por_na_mao(id))
-			col.add_child(b)
-			var pr := Label.new()
-			pr.add_theme_font_size_override("font_size", 16)
-			pr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
-			pr.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			pr.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(pr)
-			b.text = "%s  –  %s" % [grupo[1][id].nome, grupo[1][id].nota]
-			_botoes[id] = [b, pr]
-	_rotulo(v, "Cada unidade custa 5% a mais que a anterior. Esteiras e tubo têm preço fixo.   [B] fecha", 13, CLARO)
+	var j := _cortina(func() -> void: abrir_loja(false), "LOJA", "B")
+	_loja = j[0]
+	_loja_saldo = Estilo.etiqueta(j[2], "", 18, Estilo.MADEIRA)
+	var abas := HBoxContainer.new()
+	abas.add_theme_constant_override("separation", 8)
+	j[1].add_child(abas)
+	for a: String in Dados.ABAS:
+		var b := Button.new()
+		b.text = a
+		b.custom_minimum_size = Vector2(170, 44)
+		b.pressed.connect(func() -> void: _trocar_aba(a))
+		abas.add_child(b)
+		_abas[a] = b
+	_grade = GridContainer.new()
+	_grade.columns = 5
+	_grade.custom_minimum_size = Vector2(1080, 342)
+	_grade.add_theme_constant_override("h_separation", 12)
+	j[1].add_child(_grade)
+	for a: String in Dados.ABAS:
+		for id: String in Dados.ABAS[a]:
+			_cartao(id)
+	Estilo.texto(j[1], "Cada compra do mesmo item encarece 5% a próxima. Esteira e tubo têm preço fixo por metro.", 14, Estilo.TINTA_2)
+	_trocar_aba(_aba)
 	_loja.visible = false
 
 
-func _montar_skills() -> void:
-	_skills = CenterContainer.new()
-	_skills.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(_skills)
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _fundo(Color(NAVY, 0.96), 12, 22))
-	_skills.add_child(p)
+## Um item da loja: foto, nome, para que serve, o que faz e o preço.
+func _cartao(id: String) -> void:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(206, 338)
+	Estilo.botao(b, Estilo.CARTAO, 16, 14)
+	for e: String in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(e, Estilo.caixa(Estilo.CARTAO if e != "disabled" else Color("ece0c8"), 14, 10, Estilo.VERDE if e in ["hover", "pressed"] else Estilo.BEIRA, 3, 3))
+	b.pressed.connect(func() -> void:
+		abrir_loja(false)
+		mundo.jogador.por_na_mao(id))
+	_grade.add_child(b)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	p.add_child(v)
-	_rotulo(v, "SKILLS", 24)
-	_sk_topo = _rotulo(v, "", 16, Color("ffc46b"))
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 3)
+	b.add_child(v)
+	var foto := TextureRect.new()
+	foto.texture = load("res://imagens/loja/%s.png" % id)
+	foto.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	foto.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	foto.custom_minimum_size.y = 118
+	foto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(foto)
+	var nome: String = (Dados.RACAS if Dados.RACAS.has(id) else Dados.PECAS)[id].nome
+	Estilo.texto(v, nome, 17, Estilo.TINTA, true, true)
+	var serve: String = "Dá %s L de leite por segundo" % str(Dados.RACAS[id].lps).trim_suffix(".0").replace(".", ",") if Dados.RACAS.has(id) else Dados.PARA_QUE[id]
+	Estilo.texto(v, serve, 14, Estilo.TINTA_2, false, true)
+	var nota := Estilo.texto(v, "", 14, Color("1c5f64"), true, true)
+	var tem := Estilo.texto(v, "", 13, Estilo.TINTA_2)
+	tem.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
+	_botoes[id] = {"b": b, "nota": nota, "tem": tem, "preco": Estilo.etiqueta(v, "", 18, Estilo.VERDE)}
+
+
+func _trocar_aba(a: String) -> void:
+	_aba = a
+	for x: String in _abas:
+		Estilo.botao(_abas[x], Estilo.VERDE if x == a else Color("a07a4c"), 17)
+	for id: String in _botoes:
+		_botoes[id].b.visible = id in Dados.ABAS[a]
+
+
+func _pintar_loja() -> void:
+	_loja_saldo.text = "Seu saldo:  " + Dados.dinheiro(Partida.saldo)
+	Estilo.pintar(_loja_saldo, Color("a63a28") if Partida.saldo < 0 else Estilo.MADEIRA)
+	for id: String in Dados.ABAS[_aba]:
+		var c: Dictionary = _botoes[id]
+		var preco := Partida.preco(id)
+		var gratis: bool = id in Dados.COM_METROS_GRATIS and Partida.metros_gratis > 0
+		var pode: bool = gratis or Partida.pode_pagar(preco)
+		c.b.disabled = not pode
+		c.nota.text = Partida.nota(id)
+		var n: int = mundo.vacas.filter(func(v: Vaca) -> bool: return v.raca == id).size() if Dados.RACAS.has(id) else mundo.pecas.filter(func(p: Peca) -> bool: return p.tipo == id).size()
+		c.tem.text = "Você tem %d%s" % [n, " m" if id in Dados.POR_METRO else ""]
+		var valor := Dados.dinheiro(preco) + (" / m" if id in Dados.POR_METRO else "")
+		c.preco.text = "%d m grátis" % Partida.metros_gratis if gratis else valor if pode else valor + "\nfaltam " + Dados.dinheiro(ceilf(preco - Partida.saldo))
+		c.preco.add_theme_font_size_override("font_size", 18 if pode else 14)
+		if c.get("cor") != pode:
+			c.cor = pode
+			Estilo.pintar(c.preco, Estilo.VERDE if pode else Estilo.CINZA)
+
+
+const COR_RAMO := {"FAZENDA": Color("3b7d2b"), "FÁBRICA": Color("0b6f77"), "OPERAÇÃO": Color("9a4a1c")}
+
+
+func _montar_skills() -> void:
+	var j := _cortina(func() -> void: abrir_skills(false), "SKILLS", "K")
+	_skills = j[0]
+	_sk_topo = Estilo.etiqueta(j[2], "", 18, Estilo.MADEIRA)
+	Estilo.texto(j[1], "Cada ponto compra 1 melhoria que vale para sempre. Escolha um ramo e siga de cima para baixo. A escolha não se desfaz.", 15, Estilo.TINTA_2)
 	var g := HBoxContainer.new()
-	g.add_theme_constant_override("separation", 18)
-	v.add_child(g)
+	g.add_theme_constant_override("separation", 16)
+	j[1].add_child(g)
 	for ramo: String in Dados.SKILLS:
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 8)
 		g.add_child(col)
-		_rotulo(col, ramo, 14, CLARO)
+		Estilo.etiqueta(col, ramo, 17, COR_RAMO[ramo])
+		var i := 0
 		for s: Dictionary in Dados.SKILLS[ramo]:
+			i += 1
 			var b := Button.new()
-			b.custom_minimum_size = Vector2(300, 78)
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.add_theme_font_size_override("font_size", 16)
-			b.add_theme_stylebox_override("hover", _fundo(TEAL, 7, 10))
-			b.add_theme_stylebox_override("pressed", _fundo(TEAL.darkened(0.2), 7, 10))
-			b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+			b.custom_minimum_size = Vector2(350, 96)
+			b.focus_mode = Control.FOCUS_NONE
 			b.pressed.connect(func() -> void: _clicar_skill(s.id))
 			col.add_child(b)
-			_sk_botoes[s.id] = [b, s]
-	_rotulo(v, "Em cada ramo, a ordem é de cima para baixo. A escolha não se desfaz.   [K] fecha", 13, CLARO)
+			var h := HBoxContainer.new()
+			h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+			h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			h.add_theme_constant_override("separation", 12)
+			b.add_child(h)
+			var num := Estilo.etiqueta(h, str(i), 20, COR_RAMO[ramo])
+			num.custom_minimum_size = Vector2(40, 40)
+			num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var v := VBoxContainer.new()
+			v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			v.alignment = BoxContainer.ALIGNMENT_CENTER
+			v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			v.add_theme_constant_override("separation", 1)
+			h.add_child(v)
+			var nome := Estilo.texto(v, s.nome, 18, Estilo.TINTA, true)
+			var nota := Estilo.texto(v, s.nota, 14, Estilo.TINTA_2, false, true)
+			_sk_botoes[s.id] = [b, s, num, nome, nota, Estilo.texto(v, "", 13, Estilo.TINTA_2, true), COR_RAMO[ramo]]
 	_skills.visible = false
 
 
@@ -275,18 +389,24 @@ func _clicar_skill(id: String) -> void:
 
 func _pintar_skills() -> void:
 	var livres := Partida.pontos_livres()
-	var falta := "" if Partida.pontos_ganhos >= Dados.PONTOS_EM.size() else "      Próximo ponto ao faturar " + Dados.dinheiro(Dados.PONTOS_EM[Partida.pontos_ganhos])
+	var falta := "" if Partida.pontos_ganhos >= Dados.PONTOS_EM.size() else "   •   próximo ao faturar " + Dados.dinheiro(Dados.PONTOS_EM[Partida.pontos_ganhos])
 	_sk_topo.text = _texto_pontos(livres) + falta
 	for id: String in _sk_botoes:
-		var b: Button = _sk_botoes[id][0]
-		var s: Dictionary = _sk_botoes[id][1]
+		var x: Array = _sk_botoes[id]
+		var b: Button = x[0]
 		var tem := Partida.tem(id)
 		var pode := livres > 0 and Partida.liberada(id)
+		var certeza := pode and _sk_escolha == id
 		b.disabled = not pode
-		b.text = s.nome + ("   (aprendida)" if tem else "") + "\n" + ("Clique de novo para confirmar" if pode and _sk_escolha == id else s.nota)
-		b.add_theme_stylebox_override("normal", _fundo(Color("b9791a") if _sk_escolha == id else Color("24404e"), 7, 10))
-		b.add_theme_stylebox_override("disabled", _fundo(TEAL.darkened(0.25) if tem else Color("1c323d"), 7, 10))
-		b.add_theme_color_override("font_disabled_color", Color.WHITE if tem else Color("8ba3ad"))
+		x[5].text = "APRENDIDA" if tem else "CLIQUE DE NOVO PARA CONFIRMAR" if certeza else "CLIQUE PARA ESCOLHER" if pode else "Falta 1 ponto" if Partida.liberada(id) else "Bloqueada: aprenda a de cima"
+		var fundo: Color = x[6] if tem else Estilo.OURO if certeza else Estilo.CARTAO if pode else Color("e6d9bf")
+		var beira: Color = (x[6] as Color).darkened(0.3) if tem else Color("e09a12") if pode else Estilo.BEIRA
+		for e: String in ["normal", "disabled", "pressed", "hover"]:
+			b.add_theme_stylebox_override(e, Estilo.caixa(fundo.lightened(0.25) if e == "hover" else fundo, 12, 10, beira, 3, 3))
+		Estilo.pintar(x[2], Color(0, 0, 0, 0.25) if tem else x[6] if pode or Partida.liberada(id) else Estilo.CINZA)
+		x[3].add_theme_color_override("font_color", Color.WHITE if tem else Estilo.TINTA)
+		x[4].add_theme_color_override("font_color", Color.WHITE if tem else Estilo.TINTA_2)
+		x[5].add_theme_color_override("font_color", Color.WHITE if tem else Color("8a3a0c") if pode else Estilo.TINTA_2)
 
 
 func _texto_pontos(n: int) -> String:
@@ -301,40 +421,73 @@ func _montar_tela() -> void:
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_tela.add_child(c)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 26)
-	c.add_child(v)
-	_t_titulo = _rotulo(v, "", 48, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	_t_texto = _rotulo(v, "", 18, Color("cfe6ee"), HORIZONTAL_ALIGNMENT_CENTER)
 	var h := HBoxContainer.new()
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 18)
-	v.add_child(h)
-	_t_botao = _botao_grande(h, TEAL)
+	h.add_theme_constant_override("separation", 56)
+	c.add_child(h)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = 480
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 14)
+	h.add_child(v)
+	_t_titulo = _rotulo(v, "", 46, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER)
+	_t_titulo.add_theme_font_override("font", Estilo.forte())
+	_t_texto = _rotulo(v, "", 18, Color("e4eef2"), HORIZONTAL_ALIGNMENT_CENTER)
+	_t_texto.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var vao := Control.new()
+	vao.custom_minimum_size.y = 6
+	v.add_child(vao)
+	_t_botao = _botao_grande(v, Estilo.VERDE)
 	_t_botao.pressed.connect(func() -> void:
 		if _antes.is_empty():
 			continuar()
 		else:
 			_voltar())
-	_t_nova = _botao_grande(h, Color("2f4c5a"))
+	_t_nova = _botao_grande(v, Color("2f4c5a"))
 	_t_nova.pressed.connect(func() -> void:
 		if _antes.is_empty():
 			_confirmar_nova()
 		else:
 			mundo.nova_partida())
-	_t_dados = _botao_grande(h, Color("2f4c5a"))
+	_t_dados = _botao_grande(v, Color("2f4c5a"))
 	_t_dados.text = "Ranking e dados"
 	_t_dados.pressed.connect(func() -> void: _jogador.abrir())
+	_montar_ajuda(h)
+
+
+## Primeiros passos e teclas, ao lado do menu.
+func _montar_ajuda(pai: Control) -> void:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Estilo.caixa(Estilo.PAPEL, 20, 20, Estilo.MADEIRA, 6))
+	pai.add_child(p)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = 560
+	v.add_theme_constant_override("separation", 9)
+	p.add_child(v)
+	Estilo.texto(v, "COMO JOGAR", 20, Estilo.TINTA, true)
+	for i in PASSOS.size():
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		v.add_child(h)
+		var n := Estilo.etiqueta(h, str(i + 1), 16, Estilo.VERDE)
+		n.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		Estilo.texto(h, PASSOS[i], 16, Estilo.TINTA, false, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(HSeparator.new())
+	Estilo.texto(v, "TECLAS", 20, Estilo.TINTA, true)
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 6)
+	v.add_child(g)
+	for t: Array in TECLAS:
+		Estilo.etiqueta(g, t[0], 13, Color("5a3a22"))
+		Estilo.texto(g, t[1], 15).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ajuda = p
 
 
 func _botao_grande(pai: Control, cor: Color) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(240, 56)
-	b.add_theme_font_size_override("font_size", 22)
-	b.add_theme_stylebox_override("normal", _fundo(cor, 10, 10))
-	b.add_theme_stylebox_override("hover", _fundo(cor.lightened(0.15), 10, 10))
-	b.add_theme_stylebox_override("pressed", _fundo(cor.darkened(0.2), 10, 10))
-	b.focus_mode = Control.FOCUS_NONE
+	Estilo.botao(b, cor, 21, 12)
 	pai.add_child(b)
 	return b
 
@@ -352,6 +505,7 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_loja.visible = false
 	_skills.visible = false
 	_ranking.visible = false
+	_ajuda.visible = titulo in ["PAUSA", "WHEY TO A MILLION"]
 	_t_titulo.text = titulo
 	_t_texto.text = texto
 	_t_botao.text = botao
@@ -375,7 +529,7 @@ func _voltar() -> void:
 
 func pausar(extra := "") -> void:
 	var salvou: bool = mundo.salvar()
-	mostrar_tela("PAUSA", "Cronômetro parado em %s\n%s%s" % [Dados.relogio(Partida.tempo), "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
+	mostrar_tela("PAUSA", "Tempo de jogo: %s\n%s%s" % [Dados.relogio(Partida.tempo), "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
 
 
 func continuar() -> void:
@@ -387,7 +541,7 @@ func continuar() -> void:
 
 
 func _vitoria() -> void:
-	mostrar_tela("META BATIDA!", "", "Continuar", true)
+	mostrar_tela("1 MILHÃO!", "", "Ver a fazenda", true)
 	_na_vitoria = true
 	_pintar_vitoria()
 
@@ -396,7 +550,7 @@ func _vitoria() -> void:
 func _pintar_vitoria() -> void:
 	if _na_vitoria and _antes.is_empty():
 		var fora := "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else ""
-		_t_texto.text = "Seu tempo: %s\n%s\nVocê pode continuar construindo sem cronômetro." % [Dados.relogio(Partida.tempo_final), "\n" + Rede.resultado + "\n" if Rede.resultado != "" and fora == "" else fora + "\n" if fora != "" else ""]
+		_t_texto.text = "Meta batida: $ 1.000.000\nA cerca da sua fazenda foi modernizada. Você mostrou que é de outro nível.\n\nTempo de jogo: %s\n%s\nA partida continua." % [Dados.relogio(Partida.tempo_final), "\n" + Rede.resultado + "\n" if Rede.resultado != "" and fora == "" else fora + "\n" if fora != "" else ""]
 
 
 func abrir_loja(abrir: bool) -> void:
@@ -405,6 +559,7 @@ func abrir_loja(abrir: bool) -> void:
 
 func abrir_skills(abrir: bool) -> void:
 	_sk_escolha = ""
+	_viu_skills = _viu_skills or abrir
 	_pintar_skills()
 	_abrir(_skills, abrir)
 
@@ -448,7 +603,7 @@ func _input(e: InputEvent) -> void:
 		elif _tela.visible and Partida.tempo > 0.0:
 			continuar()
 		elif not _tela.visible:
-			pausar("\n\n" + _comandos())
+			pausar()
 
 
 func _notification(o: int) -> void:
@@ -468,33 +623,44 @@ func _process(dt: float) -> void:
 	_barra.value = Partida.faturamento
 	_saldo.text = Dados.dinheiro(Partida.saldo)
 	_saldo.add_theme_color_override("font_color", Color("ff9c8f") if Partida.saldo < 0 else Color.WHITE)
-	_tempo.text = Dados.relogio(Partida.tempo_final if Partida.tempo_final > 0.0 else Partida.tempo)
+	_de_quanto.text = "meta de $ 1.000.000" + (" batida!" if Partida.faturamento >= Dados.META else "")
+	for c: String in ["Ordenha", "Ração"]:
+		_custos[c].text = "−%s por min" % Dados.dinheiro(Partida.custo_min(c))
+	var carga: int = mundo.caminhoes.reduce(func(n: int, c: Caminhao) -> int: return n + c.potes, 0)
+	_custos["No caminhão"].text = "+%s" % Dados.dinheiro(carga * Dados.PRECO_POTE)
 	var h := Partida.hora()
-	_hora.text = "%02d:%02d na fazenda" % [int(h), int(fmod(h, 1.0) * 60.0)]
-	_prod.text = "%d potes/min" % Partida.potes_por_minuto()
+	_dia.text = "Dia %d   •   %02d:%02d" % [Partida.dia(), int(h), int(fmod(h, 1.0) * 60.0)]
+	_prod.text = "%d %s/min" % [Partida.potes_por_minuto(), "pote" if Partida.potes_por_minuto() == 1 else "potes"]
 	_garg.text = mundo.gargalo()
-	_pontos.text = _texto_pontos(Partida.pontos_livres())
-	_pontos.add_theme_color_override("font_color", Color("ffc46b") if Partida.pontos_livres() > 0 else Color.WHITE)
+	var livres := Partida.pontos_livres()
+	var pulso := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.005)
+	_pontos.text = _texto_pontos(livres)
+	_pontos.add_theme_color_override("font_color", Estilo.OURO if livres > 0 else Color.WHITE)
+	_chama.visible = livres > 0 and not _viu_skills and not _loja.visible and not _skills.visible and not _ranking.visible
+	_chama_t.text = "VOCÊ GANHOU %s!" % ("1 SKILL" if livres == 1 else "%d SKILLS" % livres)
+	_chama.modulate.a = 0.82 + 0.18 * pulso
+	_prox.visible = Partida.pontos_ganhos < Dados.PONTOS_EM.size()
+	if _prox.visible:
+		var de: float = Dados.PONTOS_EM[Partida.pontos_ganhos - 1] if Partida.pontos_ganhos > 0 else 0.0
+		var ate: float = Dados.PONTOS_EM[Partida.pontos_ganhos]
+		_prox_t.text = "Próxima skill: faltam " + Dados.dinheiro(ceilf(ate - Partida.faturamento))
+		_prox_b.value = (Partida.faturamento - de) / (ate - de) * 100.0
 	for i in _slots.size():
-		_slots[i].add_theme_stylebox_override("panel", _estilo_slot(mundo.jogador.ferramenta == i + 1))
+		_slots[i].add_theme_stylebox_override("panel", _estilo_slot(mundo.jogador.ferramenta == i + 1, i == 3 and livres > 0))
 	_dica.text = mundo.jogador.dica()
 	_dica.visible = _dica.text != "" and not _loja.visible and not _skills.visible and not _ranking.visible
 	_aviso_t -= dt
 	_aviso.visible = _aviso_t > 0.0
 	if _loja.visible:
-		for id: String in _botoes:
-			var preco := Partida.preco(id)
-			_botoes[id][0].text = "%s  –  %s" % [(Dados.RACAS if Dados.RACAS.has(id) else Dados.PECAS)[id].nome, Partida.nota(id)]
-			_botoes[id][1].text = Dados.dinheiro(preco) + ("/m" if id in Dados.POR_METRO else "")
-			_botoes[id][0].disabled = not Partida.pode_pagar(preco) and not (id in Dados.COM_METROS_GRATIS and Partida.metros_gratis > 0)
-
+		_pintar_loja()
 
 var _estilos := {}
-func _estilo_slot(ativo: bool) -> StyleBoxFlat:
-	if not _estilos.has(ativo):
-		var s := _fundo(Color(TEAL if ativo else NAVY, 0.92), 8, 8)
-		if ativo:
+func _estilo_slot(ativo: bool, ouro := false) -> StyleBoxFlat:
+	var k := [ativo, ouro]
+	if not _estilos.has(k):
+		var s := _fundo(Color(TEAL if ativo else Color("a86a10") if ouro else NAVY, 0.92), 8, 8)
+		if ativo or ouro:
 			s.set_border_width_all(2)
-			s.border_color = Color.WHITE
-		_estilos[ativo] = s
-	return _estilos[ativo]
+			s.border_color = Color.WHITE if ativo else Estilo.OURO
+		_estilos[k] = s
+	return _estilos[k]

@@ -47,5 +47,5 @@ func passo(dt: float) -> void:
 func tirar(litros: float) -> float:
 	var l := minf(leite, litros)
 	leite -= l
-	Partida.gastar(l / 50.0 * Dados.RACAS[raca].racao)
+	Partida.gastar(l / 50.0 * Dados.RACAS[raca].racao, "Ração")
 	return l

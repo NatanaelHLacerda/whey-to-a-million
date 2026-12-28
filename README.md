@@ -1,10 +1,10 @@
 # Whey to a Million
 
-Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao caminhão, e fature $ 1.000.000 no menor tempo.
+Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao caminhão, fature $ 1.000.000 e modernize a sua fazenda.
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.7**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius; veja `modelos/LEIA-ME.md`.
+Este é o **protótipo 0.8**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius; veja `modelos/LEIA-ME.md`.
 
 ## Como jogar
 
@@ -38,11 +38,12 @@ Este é o **protótipo 0.7**: as formas são simples de propósito, para testar 
 - Ciclo completo: vaca, posto, receptor, máquina, embaladora, esteira e caminhão
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; cada máquina tem 1 ENTRADA e 1 SAÍDA e só opera ligada, encostada ou por tubo; esteiras com física
-- Saldo negativo, frete, salário, ração, cocho e quebra a cada $ 50.000
+- Saldo negativo, frete, cocho e quebra a cada $ 50.000. A tela mostra quanto a ordenha e a ração custam por minuto
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Postos ligados às mesmas vacas dividem o leite por igual; aviso de ração acabando
-- Cronômetro, meta e tela de vitória
-- Árvore de skills: 8 pontos para 12 skills
+- Meta de $ 1.000.000: a cerca de madeira vira uma cerca moderna, e a partida continua
+- Loja em cartões, com foto, abas e quanto falta para comprar
+- Árvore de skills: 8 pontos para 12 skills, com aviso grande a cada ponto e a barra da próxima
 - 1 em cada 20 potes cai nas curvas, mesmo cercadas de peças
 - A esteira que termina na rua, em frente a um caminhão, empilha os potes nele. Com 100, ele sai sozinho; enquanto não volta, os potes esperam na esteira
 - 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
@@ -52,6 +53,7 @@ Este é o **protótipo 0.7**: as formas são simples de propósito, para testar 
 
 ## O que ainda falta
 
+- Patentes, missões e o resto da nova direção: `docs/fichas/06_fazenda_que_cresce.html`, à espera de aprovação
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto na plataforma
 - Peças em alturas diferentes

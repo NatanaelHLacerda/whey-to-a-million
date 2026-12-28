@@ -12,7 +12,7 @@ const LITROS_POTE := 150.0
 const POTES_CAMINHAO := 100      # cheio, ele sai sozinho
 const FRETE := 100.0
 const VOLTA_CAMINHAO := 30.0
-const SALARIO_50L := 5.0
+const SALARIO_50L := 5.0         # custo da ordenha; na tela, "Ordenha"
 
 # Regras gerais
 const AUMENTO := 1.05            # cada unidade custa 5% a mais que a anterior
@@ -40,7 +40,7 @@ const SK_VACAS := 0.75
 const SK_CERCADO := 0.6
 const SK_EQUIPAMENTOS := 0.7
 const SK_TRANSPORTE := 0.5
-const SK_SALARIO := 1.0          # salário por 50 L com a Coleta automática
+const SK_SALARIO := 1.0          # ordenha por 50 L com a Coleta automática
 const SK_LITROS := 120.0         # litros por pote com o Whey concentrado
 const SK_QUEBRA := 2.0           # Manutenção: uma quebra a cada $ 100 mil, e não a cada $ 50 mil
 
@@ -90,7 +90,7 @@ const SKILLS := {
 	"FAZENDA": [
 		{"id": "pasto", "nome": "Pasto melhor", "nota": "+20% de leite"},
 		{"id": "negociador", "nome": "Bom negociador", "nota": "Vacas 25% mais baratas"},
-		{"id": "obra", "nome": "Obra barata", "nota": "Plataformas de ordenha 40% mais baratas"},
+		{"id": "obra", "nome": "Obra barata", "nota": "Plataformas 40% mais baratas"},
 		{"id": "rebanho", "nome": "Rebanho forte", "nota": "Mais 20% de leite"},
 	],
 	"FÁBRICA": [
@@ -100,7 +100,7 @@ const SKILLS := {
 		{"id": "maxima", "nome": "Produção máxima", "nota": "Mais 25% de capacidade"},
 	],
 	"OPERAÇÃO": [
-		{"id": "coleta", "nome": "Coleta automática", "nota": "Salário cai de $ 5 para $ 1"},
+		{"id": "coleta", "nome": "Coleta automática", "nota": "Ordenha: de $ 5 para $ 1 a cada 50 L"},
 		{"id": "firme", "nome": "Esteira firme", "nota": "Nada cai nas curvas"},
 		{"id": "manutencao", "nome": "Manutenção", "nota": "Quebras pela metade"},
 		{"id": "concentrado", "nome": "Whey concentrado", "nota": "Pote usa 120 L, e não 150 L"},
@@ -114,6 +114,25 @@ const ENCAIXES := {
 	"receptor": {"entra": "leite cru", "sai": "leite"},
 	"maquina": {"entra": "leite", "sai": "whey"},
 	"embaladora": {"entra": "whey"},
+}
+## Loja: as abas e para que serve cada item.
+const ABAS := {
+	"VACAS": ["gir", "girolando", "jersey", "pardo", "holandesa"],
+	"ORDENHA": ["cercado", "posto", "alimentador"],
+	"FÁBRICA": ["receptor", "maquina", "embaladora"],
+	"TRANSPORTE": ["esteira", "rapida", "tubo", "vaga"],
+}
+const PARA_QUE := {
+	"cercado": "Onde a vaca fica para dar leite",
+	"posto": "Tira o leite das vacas sozinho",
+	"alimentador": "Enche os cochos em volta sozinho",
+	"receptor": "Guarda o leite e manda para as máquinas",
+	"maquina": "Transforma leite em whey",
+	"embaladora": "Põe o whey no pote",
+	"esteira": "Leva os potes até o caminhão",
+	"rapida": "Leva o dobro de potes",
+	"tubo": "Liga uma SAÍDA a uma ENTRADA",
+	"vaga": "Mais um caminhão levando potes",
 }
 const POR_METRO := ["esteira", "rapida", "tubo"]
 const ESTEIRAS := {"esteira": 1.0, "rapida": 2.0}      # metros por segundo
