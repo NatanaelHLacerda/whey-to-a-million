@@ -1,4 +1,5 @@
 [
+ {"versao": "0.16.2", "data": "2026-12-28", "itens": ["O botão Atualizar agora atualiza o jogo ali mesmo, sem passar pelo site, mesmo para quem abriu sem o lançador."]},
  {"versao": "0.16.1", "data": "2026-12-28", "itens": ["Corrigido: na 0.16.0, quem estava na mesma fazenda não se via nem se ouvia, e a lista mostrava 0 pessoas."]},
  {"versao": "0.16.0", "data": "2026-12-28", "itens": ["Quando sai uma versão nova, o jogo salva a partida, para e pede para atualizar. Um clique abre o lançador, que atualiza e volta para o jogo."]},
  {"versao": "0.15.0", "data": "2026-12-28", "itens": ["A corrida voltou: o cronômetro conta até $ 1 milhão e não para na pausa nem com o jogo fechado. Depois da meta, a fazenda continua.", "A vaca já vem com a plataforma de ordenha, pelo preço das duas juntas. O portão das vacas saiu.", "F5 mostra o seu personagem, de costas ou de frente.", "Toda fazenda recebe visitas. O dono pode pôr campainha ou senha na porta.", "O jogo agora é comprado aqui no site, uma vez só, e pode ser dado de presente com um vale."]},

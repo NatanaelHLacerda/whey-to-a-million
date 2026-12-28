@@ -6,6 +6,10 @@ var hud: Hud
 var _texto: Label
 var _erro: Label
 var _atualizar: Button
+var _barra := ProgressBar.new()
+var _pede := VBoxContainer.new()      # a chave da compra, pedida uma vez
+var _campo := LineEdit.new()
+var _dentro := Atualizador.new()
 
 
 func _init(h: Hud) -> void:
@@ -33,7 +37,20 @@ func _ready() -> void:
 	var sair := hud._botao_grande(h, Color("2f4c5a"))
 	sair.text = "Sair"
 	sair.pressed.connect(func() -> void: get_tree().quit())
-	_erro = hud._rotulo(v, "", 16, Color("ffc46b"), HORIZONTAL_ALIGNMENT_CENTER)
+	_erro = hud._rotulo(v, "", 18, Color("ffc46b"), HORIZONTAL_ALIGNMENT_CENTER)
+	_barra.show_percentage = false
+	_barra.max_value = 1.0
+	_barra.custom_minimum_size = Vector2(500, 16)
+	_barra.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_barra.add_theme_stylebox_override("background", Estilo.caixa(Color("0c1b24"), 8, 0))
+	_barra.add_theme_stylebox_override("fill", Estilo.caixa(Estilo.OURO, 8, 0))
+	_barra.visible = false
+	v.add_child(_barra)
+	_montar_chave(v)
+	add_child(_dentro)
+	_dentro.andou.connect(func(t: String, parte: float) -> void:
+		_erro.text = t
+		_barra.value = parte)
 	visible = false
 	Rede.atualizar.connect(abrir)
 	Rede.mudou.connect(func() -> void:
@@ -58,18 +75,72 @@ func abrir() -> void:
 		if salvou and Partida.tempo_final <= 0.0:
 			t += "\nO cronômetro continua andando."
 	_texto.text = t
-	_atualizar.text = "Atualizar agora" if Rede.lancador() != "" else "Baixar no site"
-	_erro.text = "" if Rede.lancador() != "" else "Se você usa o lançador, feche o jogo e abra o lançador: ele atualiza sozinho."
+	_esperar(false)
+	_erro.text = ""
+	_pede.visible = false
 	visible = true
 
 
-## O lançador atualiza e abre o jogo de novo. Sem ele, o caminho é a página de baixar.
+func _montar_chave(v: Control) -> void:
+	v.add_child(_pede)
+	_pede.add_theme_constant_override("separation", 14)
+	_pede.visible = false
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 12)
+	_pede.add_child(h)
+	TelaFazendas._vestir_campo(_campo, "ABCD-2345-EFGH-6789", 40)
+	_campo.custom_minimum_size = Vector2(320, 50)
+	_campo.text_submitted.connect(func(_t: String) -> void: _usou_chave())
+	h.add_child(_campo)
+	for x: Array in [["Usar chave", Hud.TEAL, _usou_chave], ["Ver a chave no site", Color("2f4c5a"), func() -> void: OS.shell_open(Rede.site + "/baixar")]]:
+		var b := Button.new()
+		b.text = x[0]
+		b.custom_minimum_size = Vector2(150, 50)
+		Estilo.botao(b, x[1], 17)
+		b.pressed.connect(x[2])
+		h.add_child(b)
+
+
+func escrevendo() -> bool:
+	return _pede.visible
+
+
+func _esperar(sim: bool) -> void:
+	_atualizar.disabled = sim
+	_atualizar.text = "Atualizando..." if sim else "Atualizar agora"
+	_barra.visible = sim
+
+
+func _usou_chave() -> void:
+	if _dentro.usar_chave(_campo.text):
+		_ir()
+	else:
+		_erro.text = "A chave tem 16 letras e números, como ABCD-2345-EFGH-6789."
+
+
+## Quem abriu pelo lançador volta para ele, que atualiza e abre o jogo. Sem lançador, o jogo troca os próprios arquivos.
 func _ir() -> void:
+	if _atualizar.disabled:
+		return
 	var l := Rede.lancador()
-	if l != "":
-		if OS.create_process(l, ["--", "--jogar"]) > 0:
+	if l != "" and OS.create_process(l, ["--", "--jogar"]) > 0:
+		get_tree().quit()
+		return
+	_pede.visible = false
+	_esperar(true)
+	var erro := await _dentro.atualizar()
+	_esperar(false)
+	if erro == "":
+		_atualizar.disabled = true
+		_erro.text = "Pronto! Abrindo a versão nova..."
+		if _dentro.reabrir():
 			get_tree().quit()
 		else:
-			_erro.text = "Não consegui abrir o lançador. Feche o jogo e abra o lançador."
-	elif Rede.site == "" or OS.shell_open(Rede.site + "/baixar") != OK:
-		_erro.text = "Não consegui abrir o site. Confira a internet e tente de novo."
+			_erro.text = "O jogo foi atualizado. Feche e abra de novo."
+	elif erro == Atualizador.SEM_CHAVE:
+		_erro.text = (_dentro.recusa + "\n" if _dentro.recusa != "" else "") + "Cole a sua chave do jogo. Só é pedida uma vez.\nTem um cupom? Use no site primeiro: ele mostra a sua chave."
+		_pede.visible = true
+		_campo.grab_focus()
+	else:
+		_erro.text = erro

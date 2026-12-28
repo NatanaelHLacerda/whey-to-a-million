@@ -49,20 +49,6 @@ def ok(c, nome):
     print("  ok     " if c else "  FALHOU ", nome, sep="")
 
 
-def _um_por_vez():
-    """O DynamoDB faz cada transação inteira, sem outra no meio. O banco de mentira se atrapalha com pedidos ao mesmo tempo."""
-    from moto.dynamodb.responses import DynamoHandler
-    fila, faz = threading.RLock(), DynamoHandler.call_action
-
-    def call_action(s):
-        with fila:
-            return faz(s)
-    DynamoHandler.call_action = call_action
-
-
-_um_por_vez()
-
-
 class Navegador:
     """Fala com o site do jeito que a AWS fala."""
 

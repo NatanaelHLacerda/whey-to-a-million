@@ -2208,7 +2208,8 @@ func _atualizar_com_servidor(minha: String) -> void:
 	_tecla(KEY_V)
 	await get_tree().process_frame
 	ok(t.visible and not Partida.jogando and get_tree().paused, "nenhuma tecla escapa da tela")
-	ok(t._atualizar.text == "Baixar no site" and "lançador" in t._erro.text, "sem o lançador, o botão leva ao site")
+	ok(t._atualizar.text == "Atualizar agora" and not t._pede.visible, "o botão é de atualizar, mesmo sem o lançador")
+	await _atualizar_sozinho(t)
 	ok((await Rede._pedir("/fazendas")).codigo == 0, "o jogo antigo não insiste com o servidor")
 	Rede.minima = ""
 	Rede.carregar()
@@ -2221,6 +2222,65 @@ func _atualizar_com_servidor(minha: String) -> void:
 	Rede._ver_versao()
 	Rede.gravar()
 	ok(not m.hud._atualize.visible and m.hud._tela.visible, "e a tela sai se o servidor deixar de exigir")
+
+
+## O jogo troca os próprios arquivos. Aqui, dois arquivos de mentira no lugar dele.
+func _atualizar_sozinho(t: TelaAtualizar) -> void:
+	var a := t._dentro
+	ok(await a.atualizar() != "" and not a.pode, "no editor, o jogo não troca nada")
+	var livre := TCPServer.new()
+	livre.listen(0, "127.0.0.1")
+	var porta := livre.get_local_port()
+	livre.stop()
+	var pid := OS.create_process(OS.get_environment("PYTHON") if OS.has_environment("PYTHON") else "python3", [ProjectSettings.globalize_path("res://testes/site_falso.py"), str(porta), Rede.minima])
+	a.pode = true
+	a.site = "http://127.0.0.1:%d" % porta
+	a.ficha = ProjectSettings.globalize_path("user://teste_ficha.json")
+	a.exe = ProjectSettings.globalize_path("user://teste_troca/Jogo.x86_64")
+	Rede.compra = ""
+	DirAccess.make_dir_recursive_absolute(a.exe.get_base_dir())
+	var por := func(c: String, texto: String) -> void: FileAccess.open(c, FileAccess.WRITE).store_string(texto)
+	var tem := func(c: String) -> String: return FileAccess.get_file_as_bytes(c).slice(0, 10).get_string_from_utf8()
+	var arquivos := func() -> int: return DirAccess.get_files_at(a.exe.get_base_dir()).size()
+	por.call(a.exe, "motor velho")
+	por.call(a.pck(), "jogo velho")
+	ok(await _ate(func() -> bool: return (await a._pedir(a.site + "/versao.json")).codigo == 200), "site de mentira de pé")
+
+	await t._ir()
+	ok(t._pede.visible and "Cole a sua chave" in t._erro.text and not t._atualizar.disabled, "sem chave, a tela pede a chave da compra")
+	t._campo.text = "ABCD"
+	await t._usou_chave()
+	ok("16 letras" in t._erro.text and Rede.compra == "", "chave curta nem sai daqui")
+	ok(a.usar_chave("zzzz-2345-efgh-6789") and await a.atualizar() == Atualizador.SEM_CHAVE and "não vale" in a.recusa and Rede.compra == "", "chave errada é esquecida")
+	ok(tem.call(a.exe) == "motor velh" and tem.call(a.pck()) == "jogo velho" and arquivos.call() == 2, "e nada foi trocado")
+
+	por.call(a.ficha, JSON.stringify({"chave": "ABCD2345EFGH6789"}))
+	a.recusa = ""
+	await a._pedir(a.site + "/torto")
+	ok("estragado" in await a.atualizar() and tem.call(a.pck()) == "jogo velho" and arquivos.call() == 2, "arquivo estragado não entra, e não sobra lixo")
+	await a._pedir(a.site + "/certo")
+	ok(a._trocar([a.pck(), a.exe]) != "" and tem.call(a.exe) == "motor velh" and tem.call(a.pck()) == "jogo velho", "se a troca falha, volta tudo ao que era")
+	var partes := []
+	a.andou.connect(func(_t: String, p: float) -> void: partes.append(p))
+	ok(await a.atualizar() == "" and tem.call(a.exe) == "motor novo" and tem.call(a.pck()) == "jogo novoj" and arquivos.call() == 2, "com a chave que o lançador guardou, troca os dois arquivos")
+	ok(partes[-1] == 1.0 and partes.min() >= 0.0 and partes.max() <= 1.0, "a barra anda até o fim")
+	ok(OS.get_name() != "Linux" or FileAccess.get_unix_permissions(a.exe) & 0x40, "o programa novo pode ser executado")
+	por.call(a.pck(), "jogo velho")
+	DirAccess.remove_absolute(a.ficha)
+	ok(a.usar_chave("abcd-2345-efgh-6789") and await a.atualizar() == "", "a chave digitada também serve")
+	ok((await a._pedir(a.site + "/pedidos")).dados.pedidos.slice(-1) == ["jogo.pck"] and (await a._pedir(a.site + "/pedidos")).dados.pedidos.count("motor.gz") == 1, "o que não mudou não é baixado de novo")
+	Rede.compra = ""
+	Rede.carregar()
+	ok(Rede.compra == "ABCD2345EFGH6789", "e ela fica guardada para a próxima")
+	OS.kill(pid)
+	OS.delay_msec(200)
+	ok("internet" in await a.atualizar(), "site fora do ar: avisa e deixa tentar de novo")
+	Rede.compra = ""
+	Rede.gravar()
+	for c: String in DirAccess.get_files_at(a.exe.get_base_dir()):
+		DirAccess.remove_absolute(a.exe.get_base_dir().path_join(c))
+	DirAccess.remove_absolute(a.exe.get_base_dir())
+	await get_tree().process_frame
 
 
 # ------------------------------------------------------------------ ver o próprio personagem

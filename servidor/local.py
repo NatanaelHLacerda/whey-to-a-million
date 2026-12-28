@@ -14,7 +14,15 @@ from urllib.parse import parse_qsl, urlsplit
 os.environ.update({"TABELA": os.environ.get("TABELA", "local"), "CODIGO": "codigo-de-teste", "AWS_DEFAULT_REGION": "sa-east-1", "AWS_ACCESS_KEY_ID": "teste", "AWS_SECRET_ACCESS_KEY": "teste"})
 if "AWS_ENDPOINT_URL_DYNAMODB" not in os.environ:
     from moto import mock_aws
+    from moto.dynamodb.responses import DynamoHandler
     mock_aws().start()
+    # o DynamoDB faz cada pedido inteiro, sem outro no meio; o simulado se atrapalha com vários ao mesmo tempo
+    fila, faz = threading.RLock(), DynamoHandler.call_action
+
+    def um_por_vez(s):
+        with fila:
+            return faz(s)
+    DynamoHandler.call_action = um_por_vez
 import funcao
 import tabela
 

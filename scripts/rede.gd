@@ -15,6 +15,7 @@ const MOTIVOS := {
 }
 
 var servidor := Dados.SERVIDOR
+var compra := ""                         # a chave de quem comprou o jogo. Só serve para baixar as versões novas
 var minima := ""                         # a versão que o servidor exige. Fica guardada: desligar a internet não adianta
 var site := ""                           # onde baixar
 var arquivo := "user://jogador.cfg"      # fica fora da partida salva: vale para todas
@@ -142,6 +143,7 @@ func carregar() -> void:
 	volume_voz = clampf(c.get_value("jogador", "volume_voz", 1.0), 0.0, 2.0)
 	aparelho = c.get_value("jogador", "aparelho", "")
 	mudos = c.get_value("jogador", "mudos", {})
+	compra = c.get_value("jogador", "compra", "")
 	minima = c.get_value("jogador", "minima", "")
 	site = c.get_value("jogador", "site", "")
 	if chave.length() != 64:
@@ -150,7 +152,7 @@ func carregar() -> void:
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "minima", "site"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site"]:
 		c.set_value("jogador", k, get(k))
 	c.save(arquivo)
 	mudou.emit()

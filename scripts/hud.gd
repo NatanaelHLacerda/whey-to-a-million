@@ -1065,7 +1065,7 @@ func _abrir(painel: Control, abrir: bool) -> void:
 
 func _input(e: InputEvent) -> void:
 	if _atualize.visible:      # só dá para atualizar ou sair
-		if e is InputEventKey:
+		if e is InputEventKey and not _atualize.escrevendo():
 			get_viewport().set_input_as_handled()
 		return
 	if _passeio:
