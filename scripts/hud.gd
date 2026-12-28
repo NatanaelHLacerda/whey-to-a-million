@@ -149,7 +149,7 @@ func _resumo() -> String:
 const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["F5", "Ver o personagem"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Menu"]]
 const PASSOS := [
 	"Aperte B e compre vacas. Cada uma já vem na plataforma de ordenha dela.",
-	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo.",
+	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo. No tubo, clique no começo e em cada esquina.",
 	"Leve os potes ao caminhão, na mão ou por esteira. Com 100 ele sai sozinho.",
 	"Faturando, você ganha pontos de skill. Aperte K e escolha a melhoria.",
 ]

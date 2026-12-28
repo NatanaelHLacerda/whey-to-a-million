@@ -27,9 +27,9 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 |---|---|
 | W A S D, espaço | Andar e pular |
 | 1, 2 | Manuseio, chave inglesa |
-| Botão esquerdo | Segurar, usar a ferramenta ou colocar a peça comprada. Para mudar uma peça de lugar: segure, leve e solte. Esteira e tubo: segure e arraste |
+| Botão esquerdo | Segurar, usar a ferramenta ou colocar a peça comprada. Para mudar uma peça de lugar: segure, leve e solte. Esteira e tubo: clique onde começa e depois em cada ponto do caminho |
 | Botão direito | Lançar o produto, ou cancelar a compra ou a mudança |
-| Roda, R | Aproximar ou afastar; girar |
+| Roda, R | Aproximar ou afastar; girar a peça ou trocar o lado da esquina |
 | E | Despachar o caminhão, encher o cocho |
 | B, Shift | Loja; repetir a última compra |
 | K | Skills |

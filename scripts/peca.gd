@@ -36,6 +36,7 @@ var _trava: Node3D      # só esteira que termina num caminhão: a barra vermelh
 var _nivel: MeshInstance3D
 var _cano: Node3D       # só tubo: o desenho, refeito quando a vizinhança muda
 var _forma := []
+var ramos := -1         # só tubo: com quais vizinhos ele se liga, um bit por lado (+x, −x, +z, −z). −1 = ainda não disse
 var lote := 0.0          # só máquina: leite que ela já puxou e ainda está virando whey
 var _litros := 0.0       # leite que passou por aqui neste passo
 var _vazao := 0.0        # a média disso, em litros por segundo, para a dica na tela

@@ -133,6 +133,9 @@ func aplicar_fazenda(d: Dictionary) -> void:
 		na_ordem[n[0]] = p
 		if p.tipo == "receptor":      # para a visita não achar a fábrica parada
 			p.estoque = Partida.litros_pote() * 4.0
+	for p: Peca in canos.values():
+		p.ramos = p.giro & 1 | (p.giro >> 1 & 1) << 2
+	casar_ramos()
 	for i in range(0, d.vacas.size(), 2):
 		var c := na_ordem[d.vacas[i]]
 		var raca: String = Dados.RACAS.keys()[d.vacas[i + 1]]
@@ -235,8 +238,8 @@ func _notification(o: int) -> void:
 ## A fábrica em uma lista corrida: tipo, x, z e giro de cada peça.
 func planta() -> Array:
 	var l := []
-	for p in pecas:
-		l.append_array([Dados.PLANTA.find(p.tipo), p.celula.x, p.celula.y, posmod(p.giro, 4)])
+	for p in pecas:      # no cano, o lugar do giro diz se ele liga com o da direita (1) e com o de baixo (2)
+		l.append_array([Dados.PLANTA.find(p.tipo), p.celula.x, p.celula.y, (p.ramos & 1 | (p.ramos >> 2 & 1) << 1) if p.tipo == "tubo" else posmod(p.giro, 4)])
 	return l
 
 
@@ -576,6 +579,7 @@ func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
 
 
 func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
+	var mudou := p.celula != cel
 	p.posicionar(cel, giro)
 	for v in p.vacas:
 		v.segurado = false
@@ -594,6 +598,16 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 	if p.tem_passo() and not p in _com_passo:
 		_com_passo.append(p)
 	_marcar(p, true)
+	if p.tipo == "tubo":      # no mesmo lugar, liga como antes. Em outro, só com as pontas soltas viradas para ele
+		var r := 0 if mudou else p.ramos
+		p.ramos = 0
+		var juntas := []
+		for i in 4:
+			var par := [cel, cel + LADOS[i]]
+			if canos.has(par[1]) and (r >> i & 1 or (mudou and ponta_solta(par[1], -LADOS[i]) and sem_sentido([cel], cel, juntas + [par]) == "")):
+				juntas.append(par)
+		for j: Array in juntas:
+			juntar(j[0], j[1])
 	recalcular()
 
 
@@ -608,6 +622,12 @@ func retirar(p: Peca) -> void:
 
 
 func _tirar_do_mapa(p: Peca) -> void:
+	if p.tipo == "tubo" and p.ramos > 0:      # os vizinhos soltam; ele lembra, para poder voltar ao mesmo lugar
+		var r := p.ramos
+		for i in 4:
+			if r >> i & 1 and canos.has(p.celula + LADOS[i]):
+				_soltar(p.celula, p.celula + LADOS[i])
+		p.ramos = r
 	_marcar(p, false)
 	pecas.erase(p)
 	_com_passo.erase(p)
@@ -630,34 +650,6 @@ func _marcar(p: Peca, por: bool) -> void:
 				mapa.erase(Vector2i(x, z))
 
 
-## Células de uma reta de esteira ou tubo, do início ao fim do arrasto.
-static func reta(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
-	var d := b - a
-	var passo := Vector2i(signi(d.x), 0) if absi(d.x) >= absi(d.y) else Vector2i(0, signi(d.y))
-	var l: Array[Vector2i] = []
-	for i in maxi(absi(d.x), absi(d.y)) + 1:
-		l.append(a + passo * i)
-	return l
-
-
-## Giro que faz a esteira andar de a para b.
-static func giro_da_reta(a: Vector2i, b: Vector2i, padrao: int) -> int:
-	var d := b - a
-	if d == Vector2i.ZERO:
-		return padrao
-	if absi(d.x) >= absi(d.y):
-		return 1 if d.x > 0 else 3
-	return 2 if d.y > 0 else 0
-
-
-## Ao trocar um metro só, a rápida segue o sentido da esteira que estava ali.
-func giro_da_esteira(tipo: String, a: Vector2i, b: Vector2i, padrao: int) -> int:
-	var velha: Peca = chao.get(a)
-	if a == b and tipo == "rapida" and velha and velha.tipo == "esteira":
-		return velha.giro
-	return giro_da_reta(a, b, padrao)
-
-
 func construir(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	if not pode_colocar(tipo, cel, giro):
 		Partida.aviso.emit("Não cabe aqui")
@@ -667,25 +659,26 @@ func construir(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	return colocar(tipo, cel, giro)
 
 
-func construir_reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
-	var cels := reta(a, b)
-	var g := giro_da_esteira(tipo, a, b, giro)
-	for c in cels:
-		if not pode_colocar(tipo, c, g, true):
-			Partida.aviso.emit("Não cabe aqui")
-			return false
-	if not Partida.comprar(tipo, cels.size()):
-		return false
-	for c in cels:
-		var velha: Peca = chao.get(c)
-		if tipo == "rapida" and velha:      # a rápida toma o lugar da normal
+## Um trecho de esteira, já conferido e pago.
+func por_esteiras(tipo: String, cels: Array[Vector2i], giros: Array[int]) -> void:
+	for i in cels.size():
+		var velha: Peca = chao.get(cels[i])
+		if velha:      # a rápida toma o lugar da normal
 			retirar(velha)
 			velha.queue_free()
-		por_peca(tipo, c, g)
+		por_peca(tipo, cels[i], giros[i])
 	recalcular()
-	if tipo == "tubo" and o_que_liga(canos[cels[0]]).begins_with("não"):
-		Partida.aviso.emit("O tubo ainda não liga nada: leve de uma SAÍDA até uma ENTRADA")
-	return true
+
+
+## Um trecho de cano, já conferido e pago. Ele se liga por dentro, e com os outros só nas juntas.
+func por_canos(caminho: Array[Vector2i], cels: Array[Vector2i], giros: Array[int], juntas: Array[Array]) -> void:
+	for i in cels.size():
+		por_peca("tubo", cels[i], giros[i]).ramos = 0
+	for i in caminho.size() - 1:
+		juntar(caminho[i], caminho[i + 1])
+	for j in juntas:
+		juntar(j[0], j[1])
+	recalcular()
 
 
 ## Esteiras que terminam num caminhão. Só elas têm a trava na ponta.
@@ -722,11 +715,17 @@ func recalcular() -> void:
 			if canos.has(e.fora):
 				var r: Dictionary = _redes[_rede_de[e.fora]]
 				(r.sai if e.sai else r.entra).get_or_add(e.passa, {})[p] = true
+				r.toca["sai" if e.sai else "entra"][e.passa] = true
 			elif e.sai:
-				var q: Peca = chao.get(e.fora)
-				if q and _bocal(q, e.fora, e.dentro, e.passa):
-					recebe[q][p] = true
+				var f := _encaixe(e.fora, e.dentro)
+				if f and not f.sai and f.passa == e.passa:
+					recebe[chao[e.fora]][p] = true
 	for r in _redes:
+		var leva := _leva(r.toca)
+		for lado: Dictionary in [r.sai, r.entra]:
+			for passa: String in lado.keys():
+				if not passa in leva:
+					lado.erase(passa)
 		for passa: String in r.sai:
 			for q: Peca in r.entra.get(passa, {}):
 				recebe[q].merge(r.sai[passa])
@@ -783,8 +782,15 @@ func recalcular() -> void:
 	_ligar_alimentadores()
 
 
-## Tubos encostados formam uma rede só.
+## Canos ligados um no outro formam uma rede só. Estar lado a lado não basta.
 func _achar_redes() -> void:
+	var novos := canos.values().filter(func(p: Peca) -> bool: return p.ramos < 0)
+	for p: Peca in novos:
+		p.ramos = 0
+	for p: Peca in novos:      # posto sem dizer com quem liga: do começo da partida, ou de uma partida antiga
+		for d in LADOS:
+			if canos.has(p.celula + d):
+				juntar(p.celula, p.celula + d)
 	_redes.clear()
 	_rede_de.clear()
 	for inicio: Vector2i in canos:
@@ -796,15 +802,152 @@ func _achar_redes() -> void:
 			if _rede_de.has(c):
 				continue
 			_rede_de[c] = _redes.size()
-			for d in LADOS:
-				if canos.has(c + d):
-					fila.append(c + d)
-		_redes.append({"sai": {}, "entra": {}, "util": false})
+			for i in 4:
+				if canos[c].ramos >> i & 1:
+					fila.append(c + LADOS[i])
+		_redes.append({"sai": {}, "entra": {}, "util": false, "toca": {"sai": {}, "entra": {}}})
 
 
-## A peça tem um bocal na célula "dentro" virado para a célula "fora"? Com passa, só a ENTRADA desse produto.
-func _bocal(q: Peca, dentro: Vector2i, fora: Vector2i, passa := "") -> bool:
-	return q.encaixes().any(func(e: Dictionary) -> bool: return e.dentro == dentro and e.fora == fora and (passa == "" or (not e.sai and e.passa == passa)))
+func juntar(a: Vector2i, b: Vector2i) -> void:
+	var i := LADOS.find(b - a)
+	canos[a].ramos |= 1 << i
+	canos[b].ramos |= 1 << (i ^ 1)
+
+
+func _soltar(a: Vector2i, b: Vector2i) -> void:
+	var i := LADOS.find(b - a)
+	canos[a].ramos &= ~(1 << i)
+	canos[b].ramos &= ~(1 << (i ^ 1))
+
+
+func juntos(a: Vector2i, b: Vector2i) -> bool:
+	return canos[a].ramos >> LADOS.find(b - a) & 1 == 1
+
+
+## O cano desta célula termina aqui, virado para o lado d?
+func ponta_solta(c: Vector2i, d: Vector2i) -> bool:
+	return canos.has(c) and canos[c].ramos in [0, 1 << LADOS.find(-d)] and not _encaixe(c + d, c)
+
+
+## Depois de abrir uma partida ou uma fazenda: a ligação vale para os dois lados, e só com cano que existe.
+func casar_ramos() -> void:
+	for c: Vector2i in canos:
+		for i in 4:
+			if canos[c].ramos > 0 and canos[c].ramos >> i & 1:
+				if canos.has(c + LADOS[i]):
+					juntar(c, c + LADOS[i])
+				else:
+					canos[c].ramos &= ~(1 << i)
+
+
+## Partida de antes do 0.16.7, quando canos lado a lado se juntavam sozinhos: solta os que só passam em paralelo.
+## Se alguma máquina perder uma ligação por causa disso, a rede dela fica como estava.
+func separar_canos() -> void:
+	recalcular()
+	var faltava := {}
+	for p in pecas:
+		faltava[p] = p.falta
+	var antes := {}
+	for c: Vector2i in canos:
+		antes[c] = canos[c].ramos
+	var rede := _rede_de.duplicate()
+	var soltar := []
+	for c: Vector2i in canos:
+		for d: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+			if canos.has(c + d) and juntos(c, c + d) and _paralelo(c, d) and _paralelo(c + d, d):
+				soltar.append([c, c + d])
+	for s: Array in soltar:
+		_soltar(s[0], s[1])
+	recalcular()
+	var voltam := {}
+	for p: Peca in faltava:
+		if p.falta != faltava[p]:
+			for e in p.encaixes():
+				if rede.has(e.fora):
+					voltam[rede[e.fora]] = true
+	if voltam:
+		for c: Vector2i in canos:
+			if voltam.has(rede[c]):
+				canos[c].ramos = antes[c]
+		recalcular()
+
+
+## Este cano foi construído na outra direção e continua nela?
+func _paralelo(c: Vector2i, d: Vector2i) -> bool:
+	var ao_longo := Vector2i(d.y, d.x)
+	return (canos[c].giro % 2 == 1) == (d.x == 0) and [ao_longo, -ao_longo].any(func(l: Vector2i) -> bool:
+		return canos.has(c + l) and canos[c + l].giro % 2 == canos[c].giro % 2)
+
+
+## O bocal da peça na célula "dentro" virado para a célula "fora", ou nada.
+func _encaixe(dentro: Vector2i, fora: Vector2i) -> Dictionary:
+	var q: Peca = chao.get(dentro)
+	if q and q.tipo in Dados.ENCAIXES:
+		for e in q.encaixes():
+			if e.dentro == dentro and e.fora == fora:
+				return e
+	return {}
+
+
+func tem_bocal(c: Vector2i) -> bool:
+	return LADOS.any(func(d: Vector2i) -> bool: return not _encaixe(c + d, c).is_empty())
+
+
+## A quantas coisas de fora da obra este cano está ligado.
+func encaixes_do_cano(c: Vector2i, obra: Array[Vector2i]) -> int:
+	var n := 0
+	for i in 4:
+		if canos[c]._forma[0][i] == 2 or (canos[c].ramos >> i & 1 and not c + LADOS[i] in obra):
+			n += 1
+	return n
+
+
+# Um cano leva um produto só. Do que ele toca, vale o que já vai de uma SAÍDA a uma ENTRADA; senão, o que sai; senão, o que entra.
+static func _leva(toca: Dictionary) -> Array:
+	var completos: Array = toca.sai.keys().filter(func(t: String) -> bool: return toca.entra.has(t))
+	return completos if completos else toca.sai.keys() if toca.sai else toca.entra.keys()
+
+
+static func _completos(toca: Dictionary) -> int:
+	return toca.sai.keys().filter(func(t: String) -> bool: return toca.entra.has(t)).size()
+
+
+const LEITES := {"ordenha": "leite da ordenha", "leite cru": "leite do posto", "leite": "leite do receptor", "whey": "whey"}
+
+
+## Por que este trecho de cano não pode ser feito, ou nada. juntas: onde ele se liga a canos que já existem.
+## no_bocal: o jogador mirou na máquina, então o último metro tem de servir no bocal dela.
+func sem_sentido(cels: Array[Vector2i], inicio: Vector2i, juntas: Array, no_bocal := false) -> String:
+	var meu := {"sai": {}, "entra": {}}
+	var ja := 0
+	if _rede_de.has(inicio):
+		var r: Dictionary = _redes[_rede_de[inicio]].toca
+		ja = _completos(r)
+		meu.sai.merge(r.sai)
+		meu.entra.merge(r.entra)
+	for c in cels:
+		if no_bocal and c == cels[-1]:
+			var a := _leva(meu)
+			var b := LADOS.map(func(d: Vector2i) -> String: return _encaixe(c + d, c).get("passa", "")).filter(func(t: String) -> bool: return t != "")
+			if a and not b.any(func(t: String) -> bool: return t in a):
+				return "Não dá para ligar: o cano leva %s, e o bocal é de %s" % [LEITES[a[0]], LEITES[b[0]]]
+		for d in LADOS:
+			var e := _encaixe(c + d, c)
+			if e:
+				meu["sai" if e.sai else "entra"][e.passa] = true
+	for j in juntas:
+		var r: Dictionary = _redes[_rede_de[j[1]]].toca
+		var a := _leva(meu)
+		var b := _leva(r)
+		if a and b and not a.any(func(t: String) -> bool: return t in b):
+			return "Não dá para ligar: um cano leva %s e o outro leva %s" % [LEITES[a[0]], LEITES[b[0]]]
+		ja = maxi(ja, _completos(r))
+		meu.sai.merge(r.sai)
+		meu.entra.merge(r.entra)
+	if _completos(meu) > maxi(1, ja):
+		var t := _leva(meu)
+		return "Esse cano misturaria %s com %s: faça um para cada" % [LEITES[t[0]], LEITES[t[1]]]
+	return ""
 
 
 const LADOS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP]
@@ -812,11 +955,12 @@ const LADOS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Ve
 
 func _desenhar_tubo(p: Peca) -> void:
 	var viz: Array[int] = []
-	for d in LADOS:
-		var c := p.celula + d
-		var q: Peca = chao.get(c)
-		viz.append((3 if _enterra(c) else 1) if canos.has(c) else 2 if q and q.tipo in Dados.ENCAIXES and _bocal(q, c, p.celula) else 0)
-	p.desenhar_tubo(viz, _enterra(p.celula), chao.has(p.celula), _redes[_rede_de[p.celula]].util)
+	var r: Dictionary = _redes[_rede_de[p.celula]]
+	for i in 4:
+		var c := p.celula + LADOS[i]
+		var e := _encaixe(c, p.celula)
+		viz.append((3 if _enterra(c) else 1) if p.ramos >> i & 1 else 2 if e and r["sai" if e.sai else "entra"].has(e.passa) else 0)
+	p.desenhar_tubo(viz, _enterra(p.celula), chao.has(p.celula), r.util)
 
 
 ## Onde passam caminhão e vacas, o tubo vai por baixo da terra.
@@ -848,7 +992,7 @@ func o_que_liga(tubo: Peca) -> String:
 			solto.append("falta vir da SAÍDA " + QUEM_SAI[passa])
 	if l:
 		return "leva " + " e ".join(l)
-	return "não liga nada: " + (" e ".join(solto) if solto else "encoste as pontas nos bocais das máquinas")
+	return "não liga nada: " + (" e ".join(solto) if solto else "leve de uma SAÍDA até uma ENTRADA")
 
 
 # ------------------------------------------------------------------ produtos

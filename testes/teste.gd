@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -304,6 +304,141 @@ func _lotes() -> void:
 		ok(perdido < 0.01, "e o receptor não transborda (%d L)" % perdido)
 
 
+## Canos só se ligam quando o jogador liga, e quando faz sentido.
+func _canos() -> void:
+	print("Canos")
+	await novo_mundo()
+	Partida.saldo = 1000000
+	var avisos: Array[String] = []
+	Partida.aviso.connect(func(t: String) -> void: avisos.append(t))
+	var ligado := func(a: Vector2i, b: Vector2i) -> bool: return m.juntos(a, b)
+	ok(ligado.call(Vector2i(0, 8), Vector2i(0, 9)) and m.pecas.all(func(q: Peca) -> bool: return q.falta == ""), "a fábrica do começo já vem ligada")
+	# receptor > máquina > embaladora, com os dois canos lado a lado
+	var r: Peca = m.colocar("receptor", Vector2i(20, 20), 0)      # SAÍDA em (20, 19)
+	var q: Peca = m.colocar("maquina", Vector2i(24, 10), 0)       # ENTRADA em (24, 13), SAÍDA em (24, 9)
+	var e: Peca = m.colocar("embaladora", Vector2i(30, 20), 2)    # ENTRADA em (31, 19)
+	var bocais := {}
+	for p: Peca in [r, q, e]:
+		for b in p.encaixes():
+			bocais[[p, b.sai]] = b.fora
+	var sr: Vector2i = bocais[[r, true]]
+	var eq: Vector2i = bocais[[q, false]]
+	var sq: Vector2i = bocais[[q, true]]
+	var ee: Vector2i = bocais[[e, false]]
+	var t := Traco.new(m, "tubo")
+	t.mirar(sr, 0)
+	t.comecar()
+	t.mirar(Vector2i(sr.x, eq.y), 0)
+	ok(t.construir() and not t.chegou(), "um trecho que ainda não chegou em nada continua")
+	t.mirar(eq + Vector2i(0, -1), 0)      # em cima da máquina
+	ok(t.cels[-1] == eq and t.cabe(), "mirando na máquina, o cano para na frente da ENTRADA")
+	ok(t.construir() and t.chegou() and q.fontes == ([r] as Array[Peca]), "e a construção termina quando encaixa")
+	# o cano de whey passa colado no de leite
+	var lado := Vector2i(sr.x + 1, eq.y + 1)
+	ok(_reta("tubo", lado, lado + Vector2i(0, 3), 0), "um cano passa colado em outro")
+	ok(not ligado.call(lado, lado + Vector2i(-1, 0)) and m._rede_de[lado] != m._rede_de[sr], "e eles não se juntam")
+	ok(m.canos[lado]._forma[0][1] == 0 and m.canos[lado + Vector2i(-1, 0)]._forma[0][0] == 0, "nem no desenho")
+	# sem sentido
+	var w := Traco.new(m, "tubo")
+	w.mirar(sq, 0)
+	w.comecar()
+	w.mirar(sq + Vector2i(3, 0), 0)
+	w.construir()
+	var saldo := Partida.saldo
+	var n: int = m.canos.size()
+	w.mirar(sr + Vector2i(0, -3), 0)
+	ok(not w.cabe() and not w.construir() and "whey" in avisos[-1] and "leite do receptor" in avisos[-1] and m.canos.size() == n and Partida.saldo == saldo, "whey não liga no cano de leite, e nada é cobrado (%s)" % avisos[-1])
+	w.mirar(ee, 0)
+	ok(w.construir() and w.chegou() and e.fontes == ([q] as Array[Peca]), "mas liga na embaladora")
+	ok(m.o_que_liga(m.canos[sr]) == "leva leite do receptor para a máquina" and m.o_que_liga(m.canos[ee]) == "leva whey da máquina para a embaladora", "cada cano leva um produto só")
+	# ramo e ponta com ponta
+	var q2: Peca = m.colocar("maquina", Vector2i(16, 10), 0)
+	var eq2: Vector2i = q2.encaixes().filter(func(b: Dictionary) -> bool: return not b.sai)[0].fora
+	var ramo := Traco.new(m, "tubo")
+	ramo.mirar(eq2, 0)
+	ramo.comecar()
+	ramo.mirar(Vector2i(sr.x, eq2.y), 0)
+	ok(ramo.cabe() and ramo.novas().size() == sr.x - eq2.x and ramo.construir() and ramo.chegou() and q2.fontes == ([r] as Array[Peca]), "clicando no cano, o ramo liga nele")
+	_reta("tubo", Vector2i(-30, 30), Vector2i(-27, 30), 0)
+	_reta("tubo", Vector2i(-26, 30), Vector2i(-24, 30), 0)
+	ok(ligado.call(Vector2i(-27, 30), Vector2i(-26, 30)), "ponta de frente para ponta: continua o mesmo cano")
+	_reta("tubo", Vector2i(-30, 31), Vector2i(-24, 31), 0)
+	ok(range(-30, -23).all(func(x: int) -> bool: return not ligado.call(Vector2i(x, 30), Vector2i(x, 31))), "dois canos em paralelo, sete metros: nenhuma ligação")
+	saldo = Partida.saldo
+	ok(_reta("tubo", Vector2i(-24, 30), Vector2i(-24, 31), 0) and ligado.call(Vector2i(-24, 30), Vector2i(-24, 31)) and Partida.saldo == saldo, "de um cano para o vizinho: liga sem gastar tubo")
+	# mover
+	var p: Peca = m.canos[Vector2i(-28, 30)]
+	m.retirar(p)
+	ok(m._rede_de[Vector2i(-29, 30)] != m._rede_de[Vector2i(-27, 30)] and m.canos[Vector2i(-29, 30)]._forma[0][0] == 0, "tirar um pedaço abre o cano")
+	m.fixar(p, Vector2i(-28, 30), 1)
+	ok(p.ramos == 3 and m._rede_de[Vector2i(-29, 30)] == m._rede_de[Vector2i(-27, 30)] and not ligado.call(Vector2i(-28, 30), Vector2i(-28, 31)), "no mesmo lugar, liga como antes")
+	m.retirar(p)
+	m.fixar(p, Vector2i(-35, 30), 1)
+	m.retirar(p)
+	m.fixar(p, Vector2i(-28, 30), 1)
+	ok(p.ramos == 3, "vindo de outro lugar, tapa o buraco e não liga no de baixo")
+	var meio: Peca = m.canos[eq + Vector2i(-1, 0)]      # um pedaço do cano de leite
+	_reta("tubo", sq + Vector2i(1, 0), sq + Vector2i(1, -4), 0)
+	m.retirar(meio)
+	var livre := sq + Vector2i(1, -5)
+	m.fixar(meio, livre, 0)
+	ok(ligado.call(livre, livre + Vector2i(0, 1)), "um pedaço posto na ponta solta emenda nela")
+	m.retirar(meio)
+	m.fixar(meio, eq + Vector2i(-1, 0), 0)
+	ok(q.fontes == ([r] as Array[Peca]), "e de volta ao buraco, a máquina volta a receber leite")
+	# salvar e visitar
+	var ramos := {}
+	for c: Vector2i in m.canos:
+		ramos[c] = m.canos[c].ramos
+	var foto := Salvo.fotografar(m)
+	var planta: Array = m.planta()
+	_reabrir()
+	ok(ramos.keys().all(func(c: Vector2i) -> bool: return m.canos[c].ramos == ramos[c]), "salvar e abrir mantém as ligações")
+	m.aplicar_fazenda({"skills": [], "fat": 0.0, "missao": 0, "planta": planta, "vacas": []})
+	ok(ramos.keys().all(func(c: Vector2i) -> bool: return m.canos[c].ramos == ramos[c]), "e quem visita vê os canos iguais")
+	var onde2 := Vector2i(16, 10)
+	# partida de antes do 0.16.7: os paralelos se soltam e nenhuma máquina para
+	await novo_mundo()
+	for x: Dictionary in foto.pecas:
+		x.erase("ramos")
+	Salvo.guardar(foto, true)
+	_reabrir(false)
+	ok(range(-30, -23).all(func(x: int) -> bool: return not ligado.call(Vector2i(x, 30), Vector2i(x, 31))) and ligado.call(Vector2i(-30, 30), Vector2i(-29, 30)), "partida antiga: os canos em paralelo se soltam")
+	var parou: Array = m.pecas.filter(func(k: Peca) -> bool: return k.falta != "" and not (k.tipo == "receptor" and "ENTRADA" in k.falta) and k.celula != onde2)
+	ok(m.pecas.any(func(k: Peca) -> bool: return k.celula == onde2 and "SAÍDA" in k.falta) and parou.is_empty(), "e nenhuma máquina para " + str(parou.map(func(k: Peca) -> String: return k.tipo + ": " + k.falta)))
+
+	# partida antiga em que o leite só passava pela lateral, em uma volta em U: aqui a ligação fica
+	await novo_mundo()
+	var r3: Peca = m.colocar("receptor", Vector2i(20, 30), 0)
+	var q3: Peca = m.colocar("maquina", Vector2i(18, 34), 2)
+	var de: Vector2i = r3.encaixes().filter(func(b: Dictionary) -> bool: return b.sai)[0].fora
+	var ate: Vector2i = q3.encaixes().filter(func(b: Dictionary) -> bool: return not b.sai)[0].fora
+	for z in range(de.y - 5, de.y + 1):
+		m.por_peca("tubo", Vector2i(de.x, z), 0)
+	for z in range(de.y - 5, ate.y + 1):
+		if m.pode_colocar("tubo", Vector2i(ate.x, z), 0):
+			m.por_peca("tubo", Vector2i(ate.x, z), 2)
+	m.recalcular()
+	ok(q3.fontes == ([r3] as Array[Peca]), "preparo: a volta em U liga")
+	var velha := Salvo.fotografar(m)
+	for x: Dictionary in velha.pecas:
+		x.erase("ramos")
+	Salvo.guardar(velha, true)
+	_reabrir(false)
+	var q4: Peca = m.pecas.filter(func(k: Peca) -> bool: return k.celula == Vector2i(18, 34))[0]
+	ok(q4.fontes.size() == 1, "a máquina que dependia da lateral não para")
+
+
+## Um trecho de esteira ou tubo, como o jogador faz.
+func _reta(tipo: String, a: Vector2i, b: Vector2i, giro: int) -> bool:
+	var t := Traco.new(m, tipo)
+	t.mirar(a, giro)
+	if not t.comecar():
+		return false
+	t.mirar(b, giro)
+	return t.construir()
+
+
 ## Esquerdo compra e segura; soltar coloca; direito cancela.
 func _mouse() -> void:
 	print("Botões do mouse")
@@ -317,6 +452,9 @@ func _mouse() -> void:
 		j.rotation.y = atan2(o.x - x, o.z - z)
 		j.camera.rotation.x = atan2(-o.y, Vector2(x - o.x, z - o.z).length())
 		j._mostrar_molde()
+	var clique := func() -> void:
+		j._botao_esquerdo(true)
+		j._botao_esquerdo(false)
 	j.global_position = Vector3(20, 0.0, 24)
 	await passos(0.2)
 	# comprar
@@ -342,14 +480,34 @@ func _mouse() -> void:
 	j._botao_esquerdo(true)
 	olhar.call(22.5, 20.5)
 	j._botao_esquerdo(false)
-	ok(m.chao.has(Vector2i(22, 23)) and m.chao.has(Vector2i(22, 20)) and Partida.metros_gratis == 16 and j.construindo == "", "esteira: segura o esquerdo, arrasta e solta")
+	ok(m.chao.has(Vector2i(22, 23)) and m.chao.has(Vector2i(22, 20)) and Partida.metros_gratis == 16 and j.construindo == "esteira", "esteira: segura o esquerdo, arrasta e solta. Ela continua na mão")
+	olhar.call(24.5, 20.5)
+	clique.call()
+	ok(m.chao.has(Vector2i(24, 20)) and m.chao[Vector2i(22, 20)].giro == 1 and Partida.metros_gratis == 14, "e o próximo clique continua da ponta, que vira para o lado novo")
+	j._botao_direito(true)
+	ok(j.construindo == "" and m.chao.has(Vector2i(24, 20)), "o direito termina, e o que foi construído fica")
 	j.por_na_mao("esteira")
 	olhar.call(17.5, 23.5)
 	j._botao_esquerdo(true)
 	olhar.call(17.5, 21.5)
 	j._botao_direito(true)
 	j._botao_esquerdo(false)
-	ok(j.construindo == "" and Partida.metros_gratis == 16 and not m.chao.has(Vector2i(17, 23)), "esteira: o direito cancela no meio do arrasto")
+	ok(j.construindo == "" and Partida.metros_gratis == 14 and not m.chao.has(Vector2i(17, 23)), "esteira: o direito cancela no meio do arrasto")
+	j.por_na_mao("esteira")
+	olhar.call(17.5, 23.5)
+	clique.call()
+	ok(j.construindo == "esteira" and not m.chao.has(Vector2i(17, 23)), "o primeiro clique só marca o começo, sem cobrar")
+	olhar.call(18.5, 23.5)
+	olhar.call(18.5, 21.5)
+	ok(j._molde2.visible and j._traco.cels.size() == 4 and j._traco.cels[1] == Vector2i(18, 23), "o molde faz a esquina, para o lado em que a mira saiu")
+	j._girar()
+	j._mostrar_molde()
+	ok(j._traco.cels[1] == Vector2i(17, 22), "R troca o lado da esquina")
+	clique.call()
+	ok(m.chao.has(Vector2i(17, 21)) and m.chao.has(Vector2i(18, 21)) and m.chao[Vector2i(17, 23)].giro == 0 and m.chao[Vector2i(17, 21)].giro == 1 and Partida.metros_gratis == 10, "um clique constrói os dois lados da esquina")
+	j.cancelar()
+	for c: Vector2i in [Vector2i(17, 23), Vector2i(17, 22), Vector2i(17, 21), Vector2i(18, 21)]:
+		m.retirar(m.chao[c])
 	# mover
 	avisos.clear()
 	olhar.call(20.0, 21.5)
@@ -418,9 +576,9 @@ func _linha_automatica() -> void:
 	ok(emb.fontes.size() == 1 and m.pecas[2].falta == "", "o tubo leva o whey da máquina até ela")
 	var s := emb.saida()
 	var cel := Vector2i(floori(s.x), floori(s.z))
-	ok(m.construir_reta("esteira", cel, cel + Vector2i(3, 0), 0), "esteira criada arrastando")
+	ok(_reta("esteira", cel, cel + Vector2i(3, 0), 0), "esteira criada arrastando")
 	ok(Partida.metros_gratis == 16, "usa os metros grátis primeiro")
-	ok(m.construir_reta("esteira", cel + Vector2i(4, 0), Vector2i(cel.x + 4, -7), 0), "e vira a esquina até a rua")
+	ok(_reta("esteira", cel + Vector2i(4, 0), Vector2i(cel.x + 4, -7), 0), "e vira a esquina até a rua")
 	ok(m.docas.is_empty(), "longe do caminhão, a esteira não entrega")
 	m.colocar("vaga", Vector2i(cel.x + 3, -19), 2)
 	ok(m.docas.is_empty(), "nem do outro lado da rua")
@@ -449,7 +607,7 @@ func _linha_automatica() -> void:
 	var r2: Peca = m.colocar("receptor", Vector2i(20, 20), 1)
 	var m2: Peca = m.colocar("maquina", Vector2i(28, 20), 1)
 	ok(m2.fontes.is_empty(), "peças longe não se ligam")
-	m.construir_reta("tubo", Vector2i(22, 20), Vector2i(27, 20), 0)
+	_reta("tubo", Vector2i(22, 20), Vector2i(27, 20), 0)
 	ok(m2.fontes == ([r2] as Array[Peca]), "tubo liga receptor e máquina")
 	var t0: Peca = m.canos[Vector2i(22, 20)]
 	ok(t0.descricao() == "Tubo: leva leite do receptor para a máquina", "a tela diz o que o tubo leva (%s)" % t0.descricao())
@@ -465,10 +623,10 @@ func _linha_automatica() -> void:
 	m.fixar(coleta, Vector2i(-9, 6), 1)
 	m.colocar("esteira", Vector2i(-6, 6), 0)
 	m.prender_vaca(m.vacas[0], m.colocar("cercado", Vector2i(-5, 5), 0))
-	m.construir_reta("tubo", Vector2i(-4, 4), Vector2i(-10, 4), 0)      # da saída da plataforma, dando a volta, até a entrada do posto
-	m.construir_reta("tubo", Vector2i(-10, 5), Vector2i(-10, 6), 0)
+	_reta("tubo", Vector2i(-4, 4), Vector2i(-10, 4), 0)      # da saída da plataforma, dando a volta, até a entrada do posto
+	_reta("tubo", Vector2i(-10, 4), Vector2i(-10, 6), 0)
 	ok(m.canos[Vector2i(-6, 4)].descricao().begins_with("Tubo: leva leite da plataforma de ordenha para o posto"), "o tubo diz que leva o leite da plataforma")
-	ok(m.construir_reta("tubo", Vector2i(-7, 6), Vector2i(0, 6), 0), "tubo passa sob a esteira e o cercado")
+	ok(_reta("tubo", Vector2i(-7, 6), Vector2i(0, 6), 0), "tubo passa sob a esteira e o cercado")
 	var tubos := range(-7, 1).map(func(x: int) -> Peca: return m.canos[Vector2i(x, 6)])
 	ok(tubos.map(func(q: Peca) -> bool: return q._forma[1]) == [false, false, true, true, true, false, false, false], "e vai por baixo da terra só no cercado")
 	ok(tubos.map(func(q: Peca) -> int: return q.collision_layer) == [1, 8, 8, 8, 8, 1, 1, 1], "onde ele aparece, é sólido")
@@ -975,7 +1133,7 @@ func _salvamento() -> void:
 	await _fabrica()
 	_aprender(["pasto", "coleta"])
 	m.construir("cercado", Vector2i(20, 30), 1)
-	m.construir_reta("tubo", Vector2i(30, 30), Vector2i(34, 30), 0)
+	_reta("tubo", Vector2i(30, 30), Vector2i(34, 30), 0)
 	await passos(100)
 	ok(m.caminhao.potes > 0, "preparo: a esteira carregou o caminhão")
 	m.caminhao.despachar()
@@ -1239,15 +1397,15 @@ func _rapida() -> void:
 	await novo_mundo()
 	Partida.saldo = 1e6
 	perto(Partida.preco_metros("rapida", 10), 3000, 0, "custa $ 300 por metro, sem usar os metros grátis")
-	m.construir_reta("esteira", Vector2i(20, 20), Vector2i(29, 20), 0)
+	_reta("esteira", Vector2i(20, 20), Vector2i(29, 20), 0)
 	var antes := Partida.saldo
 	var n: int = m.pecas.size()
-	ok(m.construir_reta("rapida", Vector2i(22, 20), Vector2i(26, 20), 0), "arrastar por cima troca a esteira normal")
+	ok(_reta("rapida", Vector2i(22, 20), Vector2i(26, 20), 0), "arrastar por cima troca a esteira normal")
 	perto(antes - Partida.saldo, 1500, 0, "a troca custa o preço cheio")
 	ok(m.pecas.size() == n and m.chao[Vector2i(22, 20)].tipo == "rapida" and m.chao[Vector2i(21, 20)].tipo == "esteira" and Partida.metros_gratis == 10, "a antiga sai, sem devolução")
-	m.construir_reta("rapida", Vector2i(28, 20), Vector2i(28, 20), 0)
+	_reta("rapida", Vector2i(28, 20), Vector2i(28, 20), 0)
 	ok(m.chao[Vector2i(28, 20)].giro == 1, "trocar 1 metro só mantém o sentido")
-	ok(not m.construir_reta("esteira", Vector2i(22, 20), Vector2i(23, 20), 0) and not m.construir_reta("rapida", Vector2i(0, 1), Vector2i(1, 1), 0), "não ocupa o lugar de outra peça")
+	ok(not _reta("esteira", Vector2i(22, 20), Vector2i(23, 20), 0) and not _reta("rapida", Vector2i(0, 1), Vector2i(1, 1), 0), "não ocupa o lugar de outra peça")
 	m.jogador.mover_peca(m.chao[Vector2i(28, 20)])
 	ok(not m.pode_colocar("rapida", Vector2i(20, 20), 0), "mover uma rápida para cima de outra esteira não apaga nada")
 	m.jogador.cancelar()
@@ -1809,11 +1967,11 @@ func _missoes() -> void:
 	Partida.vender(1)
 	m._missao_espera = 0.0
 	await _cumpriu(1, "primeira venda")
-	m.construir_reta("esteira", Vector2i(10, 0), Vector2i(10, -6), 0)
+	_reta("esteira", Vector2i(10, 0), Vector2i(10, -6), 0)
 	await passos(1)
 	ok(Partida.missao == 2, "esteira longe da embaladora não vale")
-	m.construir_reta("esteira", Vector2i(0, -2), Vector2i(0, -7), 0)
-	m.construir_reta("esteira", Vector2i(1, -2), Vector2i(1, -7), 0)
+	_reta("esteira", Vector2i(0, -2), Vector2i(0, -7), 0)
+	_reta("esteira", Vector2i(1, -2), Vector2i(1, -7), 0)
 	await _cumpriu(2, "esteira da embaladora até o caminhão")
 	await passos(1)
 	ok(Partida.missao == 3, "a quarta espera uma skill")

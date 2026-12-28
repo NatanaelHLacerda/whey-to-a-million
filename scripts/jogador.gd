@@ -24,11 +24,13 @@ var movendo: Peca = null         # peça já existente sendo mudada de lugar
 var giro := 0
 var ultima_compra := ""
 var celula := Vector2i.ZERO
-var _arrasto = null              # célula onde começou o arrasto da esteira
+var _traco: Traco = null         # esteira ou tubo em construção
+var _apertou := {}               # onde e quando o botão desceu, na construção de esteira e tubo
 var _orig := [Vector2i.ZERO, 0]
 var _pega := Vector2i.ZERO       # célula mirada quando a peça foi pega
 
 var _molde := MeshInstance3D.new()
+var _molde2 := MeshInstance3D.new()      # o pedaço antes da esquina
 var _seta: MeshInstance3D
 var _raio: MeshInstance3D
 var _modelos := {}
@@ -63,6 +65,10 @@ func _ready() -> void:
 	_molde.mesh = BoxMesh.new()
 	_molde.top_level = true
 	add_child(_molde)
+	_molde2.mesh = BoxMesh.new()
+	_molde2.top_level = true
+	_molde2.visible = false
+	add_child(_molde2)
 	var p := PrismMesh.new()
 	p.size = Vector3(0.7, 0.9, 0.08)
 	_seta = Malhas.por(_molde, p, Vector3.ZERO, Color("ffc46b"), Vector3(-90, 0, 0))
@@ -172,7 +178,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.physical_keycode:
 			KEY_1: trocar(1)
 			KEY_2: trocar(2)
-			KEY_R: giro = (giro + 1) % 4
+			KEY_R: _girar()
 			KEY_E: interagir()
 			KEY_SHIFT: repetir_compra()
 
@@ -182,13 +188,14 @@ func _botao_esquerdo(apertou: bool) -> void:
 		largar()
 		if movendo:
 			fixar()
-		elif _arrasto != null:
-			if mundo.construir_reta(construindo, _arrasto, celula, giro):
-				construindo = ""
-			_arrasto = null
+		elif _traco and _apertou:
+			_soltou_traco()
 		return
-	if construindo in Dados.POR_METRO:
-		_arrasto = celula
+	if _traco:
+		_mostrar_molde()
+		var novo: bool = _traco.inicio == null
+		if not novo or _traco.comecar():
+			_apertou = {"novo": novo, "quando": Time.get_ticks_msec()}
 		return
 	if construindo != "":
 		fixar()
@@ -276,6 +283,8 @@ func por_na_mao(tipo: String) -> void:
 	trocar(1)
 	construindo = tipo
 	ultima_compra = tipo
+	if tipo in Dados.POR_METRO:
+		_traco = Traco.new(mundo, tipo)
 
 
 func repetir_compra() -> void:
@@ -298,6 +307,25 @@ func mover_peca(p: Peca) -> void:
 	mundo.retirar(p)
 
 
+func _girar() -> void:
+	if _traco and _traco.inicio != null and _traco.tem_esquina():
+		_traco.virar()
+	else:
+		giro = (giro + 1) % 4
+
+
+## O primeiro clique só marca o começo. Os seguintes, ou segurar e arrastar, constroem o trecho, e a peça continua na mão.
+func _soltou_traco() -> void:
+	var d: Vector2i = (celula - _traco.inicio).abs()
+	var marcou: bool = _apertou.novo and (d == Vector2i.ZERO or (maxi(d.x, d.y) == 1 and Time.get_ticks_msec() - _apertou.quando < 250))
+	_apertou = {}
+	if marcou:
+		return
+	_traco.mirar(celula, giro)
+	if _traco.construir() and _traco.chegou():
+		cancelar()
+
+
 ## Compra: põe a peça da mão. Mudança: a peça solta fica aqui ou, se não couber, volta para onde estava.
 func fixar() -> void:
 	if movendo:
@@ -318,7 +346,10 @@ func cancelar() -> void:
 		mundo.fixar(movendo, _orig[0], _orig[1])
 		movendo = null
 	construindo = ""
-	_arrasto = null
+	_apertou = {}
+	if _traco and _traco.tipo == "tubo" and _traco.feito.size() > int(_traco.de_outra) and mundo.o_que_liga(mundo.canos[_traco.feito[-1]]).begins_with("não"):
+		Partida.aviso.emit("O tubo ainda não liga nada: leve de uma SAÍDA até uma ENTRADA")
+	_traco = null
 
 
 func _mirar_celula() -> void:
@@ -348,6 +379,7 @@ func _preco_vaca() -> float:
 
 func _mostrar_molde() -> void:
 	_molde.visible = construindo != ""
+	_molde2.visible = false
 	if construindo == "":
 		return
 	_mirar_celula()
@@ -358,17 +390,17 @@ func _mostrar_molde() -> void:
 		giro = _orig[1]
 	var cels: Array[Vector2i] = [celula]
 	var g := giro
-	if _arrasto != null:
-		cels = mundo.reta(_arrasto, celula)
-	if construindo in Dados.POR_METRO and not movendo:
-		g = mundo.giro_da_esteira(construindo, cels[0], celula, giro)
+	if _traco:
+		_traco.mirar(celula, giro)
+		_mostrar_traco()
+		return
 	var lugar: Peca = mundo.com_lugar(construindo, celula) if construindo in Dados.RACAS else null
 	if lugar:      # só a vaca, na plataforma que já existe
 		cels = [lugar.celula]
 		g = lugar.giro
 	var ok := lugar != null or cels.all(func(c: Vector2i) -> bool: return mundo.pode_colocar(_peca(), c, g, not movendo))
 	if not movendo:
-		var valor := Partida.preco_metros(construindo, cels.size()) if construindo in Dados.POR_METRO else _preco_vaca() if construindo in Dados.RACAS else Partida.preco(construindo)
+		var valor := _preco_vaca() if construindo in Dados.RACAS else Partida.preco(construindo)
 		ok = ok and Partida.pode_pagar(valor)
 	var t: Vector2i = Dados.PECAS[_peca()].tam
 	var fundo := t.y * cels.size()
@@ -379,10 +411,45 @@ func _mostrar_molde() -> void:
 	var m := (a + b) / 2.0
 	_molde.global_position = Vector3(m.x, alt / 2.0, m.y)
 	_molde.rotation = Vector3(0, -g * PI / 2.0, 0)
-	_molde.material_override = Malhas.material(Color(0.2, 0.8, 0.5, 0.45) if ok else Color(0.9, 0.25, 0.2, 0.45), 0.0, true)
+	_molde.material_override = _cor_do_molde(ok)
+	_seta.visible = true
 	_seta.position = Vector3(0, alt / 2.0 + 0.1, -fundo / 2.0 + 0.2)
 	if _peca() in Dados.ENCAIXES:      # no chão, em frente à saída
 		_seta.position = Vector3(Peca.coluna(_peca()), -alt / 2.0 + 0.15, -fundo / 2.0 - 0.4)
+
+
+func _cor_do_molde(ok: bool) -> Material:
+	return Malhas.material(Color(0.2, 0.8, 0.5, 0.45) if ok else Color(0.9, 0.25, 0.2, 0.45), 0.0, true)
+
+
+## O trecho mirado: uma caixa, ou duas quando há esquina.
+func _mostrar_traco() -> void:
+	var l := _traco.cels
+	var largo := 0.36 if construindo == "tubo" else 1.0
+	var cor := _cor_do_molde(_traco.cabe() and Partida.pode_pagar(Partida.preco_metros(construindo, _traco.novas().size())))
+	var quina := l.size() - 1      # onde começa o último pedaço reto
+	while quina > 0 and _traco.giros[quina - 1] == _traco.giros[-1]:
+		quina -= 1
+	var antes := 0.5 if _traco.ponta and l.size() > 1 else -0.5      # a ponta já existe: o molde começa depois dela
+	if quina > 0:
+		_molde2.visible = true
+		_por_caixa(_molde2, l[0], l[quina], _traco.giros[0], antes, largo / 2.0, largo, cor)
+		antes = largo / 2.0
+	var fundo := _por_caixa(_molde, l[quina], l[-1], _traco.giros[-1], antes, 0.5, largo, cor)
+	_seta.visible = construindo != "tubo"      # tubo não tem lado
+	_seta.position = Vector3(0, Peca.ALTURA[construindo] / 2.0 + 0.1, -fundo / 2.0 + 0.2)
+
+
+func _por_caixa(caixa: MeshInstance3D, de: Vector2i, ate: Vector2i, g: int, antes: float, depois: float, largo: float, cor: Material) -> float:
+	var f := Vector2(Traco.frente(g))
+	var a := Vector2(de) + Vector2(0.5, 0.5) + f * antes
+	var b := Vector2(ate) + Vector2(0.5, 0.5) + f * depois
+	var alt: float = Peca.ALTURA[construindo]
+	(caixa.mesh as BoxMesh).size = Vector3(largo, alt, a.distance_to(b))
+	caixa.global_position = Vector3((a.x + b.x) / 2.0, alt / 2.0, (a.y + b.y) / 2.0)
+	caixa.rotation = Vector3(0, -g * PI / 2.0, 0)
+	caixa.material_override = cor
+	return a.distance_to(b)
 
 
 # ------------------------------------------------------------------ a cada passo
@@ -465,13 +532,15 @@ func mirar() -> Object:
 
 func dica() -> String:
 	if construindo != "":
-		var n := 1
-		if _arrasto != null:
-			n = mundo.reta(_arrasto, celula).size()
 		if movendo:
 			return "Solte para colocar aqui   •   [R] gira%s   •   botão direito cancela" % (": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else "")
-		if construindo in Dados.POR_METRO:
-			return "%s: %d m por %s   •   segure o botão esquerdo e arraste   •   direito cancela" % [Dados.PECAS[construindo].nome, n, Dados.dinheiro(Partida.preco_metros(construindo, n))]
+		if _traco:
+			var nome: String = Dados.PECAS[construindo].nome
+			if _traco.inicio == null:
+				return "%s   •   clique onde começa   •   direito cancela" % nome
+			if _traco.motivo != "":
+				return _traco.motivo
+			return "%s: %d m por %s   •   clique constrói%s   •   direito termina" % [nome, _traco.novas().size(), Dados.dinheiro(Partida.preco_metros(construindo, _traco.novas().size())), "   •   [R] troca a esquina" if _traco.tem_esquina() else ""]
 		if construindo in Dados.RACAS:
 			var lugar: Peca = mundo.com_lugar(construindo, celula)
 			return "%s%s por %s   •   botão esquerdo coloca%s   •   direito cancela" % ["2 × " if mundo.faltam_vacas(construindo, lugar) == 2 else "", Dados.RACAS[construindo].nome + (" nesta plataforma" if lugar else " com plataforma"), Dados.dinheiro(_preco_vaca()), "" if lugar else "   •   [R] gira: a seta é a SAÍDA"]

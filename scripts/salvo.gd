@@ -7,8 +7,8 @@ const FORMATO := 2
 const SELO := "4b4fc1669edb040790f885f576f4c51faed7243d4274da3447b5d927356742ec"
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
 const PARTIDA := ["saldo", "faturamento", "tempo", "inicio", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao", "consertos"]
-const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "lote", "_ativo"]
-const PECA_SIMPLES := ["tipo", "celula", "giro"]      # esteira e tubo não guardam mais nada
+const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "lote", "_ativo", "ramos"]
+const PECA_SIMPLES := ["tipo", "celula", "giro", "ramos"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
 const PRODUTO := ["giro_esteira", "queda", "pulo", "caindo"]
 const CAMINHAO := ["potes", "fora", "relogio", "position", "rotation"]
@@ -20,7 +20,7 @@ const FORA := {
 	"vaca": ["cercado", "segurado", "postos", "_anima"],
 	"produto": ["segurado", "espera"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
-	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_arrasto", "_orig", "_pega", "_molde", "_seta", "_raio", "_modelos", "vista", "corpo", "_fora"],
+	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "vista", "corpo", "_fora"],
 }
 
 static var arquivo := "user://partida.save"
@@ -195,6 +195,9 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 		for z in [8, 9]:
 			if mundo.pode_colocar("tubo", Vector2i(0, z), 0):
 				mundo.por_peca("tubo", Vector2i(0, z), 0)
+	mundo.casar_ramos()
+	if d.pecas.any(func(q: Dictionary) -> bool: return not q.has("ramos")):
+		mundo.separar_canos()
 	mundo.recalcular()
 	_por_caminhao(mundo.caminhao, d.caminhao)
 	for i in sobraram:      # em pé, perto da cerca
