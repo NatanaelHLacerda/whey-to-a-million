@@ -3,11 +3,11 @@ class_name Missoes
 ## A ordem segue a simulação (ferramentas/simulador/missoes.py): nenhuma pede uma compra antes da hora dela.
 
 const LISTA := [
-	{"nome": "Primeira ordenha", "como": "Segure a vaca com o botão esquerdo e solte na plataforma de ordenha.", "premio": "Canteiros de flores"},
+	{"nome": "Primeiro pote", "como": "A vaca já dá leite. Siga o tubo até a embaladora e segure um pote com o botão esquerdo.", "premio": "Canteiros de flores"},
 	{"nome": "Primeira venda", "como": "Leve potes até o caminhão e aperte E nele. O frete é de $ 100 por viagem: junte vários.", "premio": "Espantalho"},
 	{"nome": "Esteira até o caminhão", "como": "Leve uma esteira da saída da embaladora até o caminhão. Os primeiros metros são grátis: aperte B, aba Transporte.", "premio": "Bandeira da fazenda"},
 	{"nome": "Primeira skill", "como": "Fature $ 5.000, aperte K e escolha uma skill.", "premio": "Poço de pedra"},
-	{"nome": "Segunda vaca", "como": "Tenha 2 vacas em plataformas de ordenha. Cada plataforma precisa de tubo até um posto.", "premio": "Fardos de feno"},
+	{"nome": "Segunda vaca", "como": "Compre outra vaca: aperte B, aba Vacas. Ela já vem na plataforma. Ligue a SAÍDA a um posto.", "premio": "Fardos de feno"},
 	{"nome": "Raça nova", "como": "Ponha para ordenhar uma vaca de outra raça. Compare o leite de cada uma na loja.", "premio": "Horta"},
 	{"nome": "Caminhão cheio", "como": "Venda 100 potes ao todo. Com 100 potes na carga, o caminhão sai sozinho.", "premio": "Trator"},
 	{"nome": "Sem gargalo", "como": "Produza 10 potes por minuto. O GARGALO, no alto da tela, diz o que está segurando a fábrica.", "premio": "Pomar"},
@@ -25,7 +25,7 @@ const LISTA := [
 ## Quanto já foi feito e quanto falta fazer da missão i.
 static func progresso(m: Node3D, i: int) -> Array:
 	match i:
-		0: return [_ordenhando(m), 1]
+		0: return [int(m.jogador.segurando is Produto or Partida.potes_vendidos > 0), 1]
 		1: return [Partida.potes_vendidos, 1]
 		2: return [int(_linha_ate_caminhao(m)), 1]
 		3: return [Partida.skills.size(), 1]

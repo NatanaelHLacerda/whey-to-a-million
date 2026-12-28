@@ -217,13 +217,15 @@ func lancar() -> void:
 
 # ------------------------------------------------------------------ construir
 
+## O que aparece na mão: a vaca vem com a plataforma dela.
+func _peca() -> String:
+	return "cercado" if construindo in Dados.RACAS else construindo
+
+
 ## A peça comprada já aparece na mão; o dinheiro sai quando ela é fixada.
 func por_na_mao(tipo: String) -> void:
 	trocar(1)
-	if tipo in Dados.RACAS:
-		mundo.comprar_vaca(tipo)
-	else:
-		construindo = tipo
+	construindo = tipo
 	ultima_compra = tipo
 
 
@@ -233,9 +235,6 @@ func repetir_compra() -> void:
 
 
 func mover_peca(p: Peca) -> void:
-	if p.tipo == "cercado" and not p.vacas.is_empty():
-		Partida.aviso.emit("Tire a vaca antes de mover a plataforma")
-		return
 	if p.caminhao and (p.caminhao.fora or p.caminhao.potes > 0):
 		Partida.aviso.emit("Só dá para mover o caminhão parado e vazio")
 		return
@@ -261,7 +260,7 @@ func fixar() -> void:
 		else:
 			cancelar()
 			Partida.aviso.emit("Não cabe aqui: a peça voltou para o lugar")
-	elif mundo.construir(construindo, celula, giro):
+	elif mundo.construir_vaca(construindo, celula, giro) if construindo in Dados.RACAS else mundo.construir(construindo, celula, giro):
 		construindo = ""
 
 
@@ -277,7 +276,7 @@ func _mirar_celula() -> void:
 	var o := camera.global_position
 	var d := -camera.global_basis.z
 	var plano := Vector3(d.x, 0, d.z).normalized()
-	var t: Vector2i = Peca.tamanho(construindo, giro)
+	var t: Vector2i = Peca.tamanho(_peca(), giro)
 	var maximo := alcance() + maxi(t.x, t.y) / 2.0
 	var dist := maximo
 	if d.y < -0.05:
@@ -291,6 +290,11 @@ func _mirar_celula() -> void:
 		celula = Vector2i(roundi(p.x - 1.5), z if absf(p.z - z - 4.0) < 8.0 else roundi(p.z - 4.0))
 		return
 	celula = Vector2i(roundi(p.x - t.x / 2.0), roundi(p.z - t.y / 2.0))
+
+
+func _preco_vaca() -> float:
+	var lugar: Peca = mundo.com_lugar(construindo, celula)
+	return Partida.preco_vaca(construindo, mundo.faltam_vacas(construindo, lugar), lugar == null)
 
 
 func _mostrar_molde() -> void:
@@ -309,23 +313,27 @@ func _mostrar_molde() -> void:
 		cels = mundo.reta(_arrasto, celula)
 	if construindo in Dados.POR_METRO and not movendo:
 		g = mundo.giro_da_esteira(construindo, cels[0], celula, giro)
-	var ok := cels.all(func(c: Vector2i) -> bool: return mundo.pode_colocar(construindo, c, g, not movendo))
+	var lugar: Peca = mundo.com_lugar(construindo, celula) if construindo in Dados.RACAS else null
+	if lugar:      # só a vaca, na plataforma que já existe
+		cels = [lugar.celula]
+		g = lugar.giro
+	var ok := lugar != null or cels.all(func(c: Vector2i) -> bool: return mundo.pode_colocar(_peca(), c, g, not movendo))
 	if not movendo:
-		var valor := Partida.preco_metros(construindo, cels.size()) if construindo in Dados.POR_METRO else Partida.preco(construindo)
+		var valor := Partida.preco_metros(construindo, cels.size()) if construindo in Dados.POR_METRO else _preco_vaca() if construindo in Dados.RACAS else Partida.preco(construindo)
 		ok = ok and Partida.pode_pagar(valor)
-	var t: Vector2i = Dados.PECAS[construindo].tam
+	var t: Vector2i = Dados.PECAS[_peca()].tam
 	var fundo := t.y * cels.size()
-	var alt: float = Peca.ALTURA[construindo]
+	var alt: float = Peca.ALTURA[_peca()]
 	(_molde.mesh as BoxMesh).size = Vector3(0.36 if construindo == "tubo" else float(t.x), alt, fundo)
-	var a := Vector2(cels[0]) + Vector2(Peca.tamanho(construindo, g)) / 2.0
-	var b := Vector2(cels[-1]) + Vector2(Peca.tamanho(construindo, g)) / 2.0
+	var a := Vector2(cels[0]) + Vector2(Peca.tamanho(_peca(), g)) / 2.0
+	var b := Vector2(cels[-1]) + Vector2(Peca.tamanho(_peca(), g)) / 2.0
 	var m := (a + b) / 2.0
 	_molde.global_position = Vector3(m.x, alt / 2.0, m.y)
 	_molde.rotation = Vector3(0, -g * PI / 2.0, 0)
 	_molde.material_override = Malhas.material(Color(0.2, 0.8, 0.5, 0.45) if ok else Color(0.9, 0.25, 0.2, 0.45), 0.0, true)
 	_seta.position = Vector3(0, alt / 2.0 + 0.1, -fundo / 2.0 + 0.2)
-	if construindo in Dados.ENCAIXES:      # no chão, em frente à saída
-		_seta.position = Vector3(Peca.coluna(construindo), -alt / 2.0 + 0.15, -fundo / 2.0 - 0.4)
+	if _peca() in Dados.ENCAIXES:      # no chão, em frente à saída
+		_seta.position = Vector3(Peca.coluna(_peca()), -alt / 2.0 + 0.15, -fundo / 2.0 - 0.4)
 
 
 # ------------------------------------------------------------------ a cada passo
@@ -411,6 +419,9 @@ func dica() -> String:
 			return "Solte para colocar aqui   •   [R] gira%s   •   botão direito cancela" % (": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else "")
 		if construindo in Dados.POR_METRO:
 			return "%s: %d m por %s   •   segure o botão esquerdo e arraste   •   direito cancela" % [Dados.PECAS[construindo].nome, n, Dados.dinheiro(Partida.preco_metros(construindo, n))]
+		if construindo in Dados.RACAS:
+			var lugar: Peca = mundo.com_lugar(construindo, celula)
+			return "%s%s por %s   •   botão esquerdo coloca%s   •   direito cancela" % ["2 × " if mundo.faltam_vacas(construindo, lugar) == 2 else "", Dados.RACAS[construindo].nome + (" nesta plataforma" if lugar else " com plataforma"), Dados.dinheiro(_preco_vaca()), "" if lugar else "   •   [R] gira: a seta é a SAÍDA"]
 		if construindo == "vaga":
 			return "Caminhão extra por %s   •   encoste na rua   •   botão esquerdo coloca   •   direito cancela" % Dados.dinheiro(Partida.preco(construindo))
 		return "%s por %s   •   botão esquerdo coloca   •   [R] gira%s   •   direito cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo)), ": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else ""]

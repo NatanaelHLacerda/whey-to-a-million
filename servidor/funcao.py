@@ -208,22 +208,24 @@ def planta_certa(p):
 
 # ------------------------------------------------------------------ andamento da partida
 
-def conferir(par, d, versao, tempo, fat, ms):
+def conferir(par, versao, crono, tempo, fat, ms):
     """Compara o que o jogo diz com o que o servidor já sabia. Devolve a partida atualizada; `motivo`, se
-    houver, tira a partida do ranking de vez."""
-    p = dict(par) if par else {"versao": versao, "tempo": 0, "fat": 0, "visto": ms, "fora_ms": 0, "lento": 0, "potes": 0, "motivo": "", "pts": 0, "sk_n": 0}
+    houver, tira a partida do ranking de vez.
+    crono: o cronômetro do ranking, que não para na pausa nem com o jogo fechado. O início dele fica marcado aqui, no
+    primeiro sinal, e dali em diante vale o relógio do servidor.
+    tempo: segundos com a fazenda andando. Serve para conferir o faturamento e o tempo jogado sem internet."""
+    p = dict(par) if par else {"versao": versao, "tempo": 0, "fat": 0, "visto": ms, "fora_ms": 0, "potes": 0, "motivo": "", "pts": 0, "sk_n": 0}
     andou = tempo - int(p["tempo"])
     real = ms - int(p["visto"])
     motivo = p["motivo"]
-    lento, fora = int(p["lento"]), int(p["fora_ms"])
+    fora = int(p["fora_ms"])
+    inicio = int(p.get("inicio", ms - max(crono, tempo)))
     if par:
-        if not d.get("salto"):       # salto: o jogo acabou de abrir, então o tempo parado é normal
-            lento += max(0, real - inteiro(d, "pausado", 0, 10 ** 12) - andou)
         if versao != p["versao"]:
             motivo = motivo or "versao"
         elif andou < -VOLTA_MS:
             motivo = motivo or "voltou"
-        elif andou > real + ADIANTE_MS or lento > 300_000 + tempo // 5:
+        elif andou > real + ADIANTE_MS:
             motivo = motivo or "relogio"
     if andou > TRECHO_MS:
         fora += andou
@@ -232,7 +234,9 @@ def conferir(par, d, versao, tempo, fat, ms):
     potes = int(p["potes"]) + ppm_maximo(CAPITAL + max(fat, int(p["fat"]))) * max(0, andou) // 60       # em milésimos de pote
     if fat > POTE * (potes / 1000 + 40):
         motivo = motivo or "faturamento"
-    p.update(tempo=max(tempo, int(p["tempo"])), fat=max(fat, int(p["fat"])), visto=ms, fora_ms=fora, lento=lento, potes=potes, motivo=motivo)
+    # sem internet no fim, o tempo que o jogo diz só vale até onde dá para conferir: o último sinal mais o que foi jogado depois
+    crono = min(ms - inicio, max(crono, int(p["visto"]) - inicio + max(0, andou) - ADIANTE_MS if par else tempo))
+    p.update(inicio=inicio, crono=crono, tempo=max(tempo, int(p["tempo"])), fat=max(fat, int(p["fat"])), visto=ms, fora_ms=fora, potes=potes, motivo=motivo)
     return p
 
 
@@ -249,13 +253,14 @@ def gravar_partida(jog, partida, antes, depois):
 
 def andamento(d, terminar=None):
     jog, partida, versao = quem(d), texto(d, "partida", PARTIDA), texto(d, "versao", VERSAO)
-    tempo, fat = inteiro(d, "tempo", 0, 30 * DIA * 1000), inteiro(d, "fat", 0, 10 ** 9)
+    crono, fat = inteiro(d, "tempo", 0, 10 ** 12), inteiro(d, "fat", 0, 10 ** 9)
+    tempo = inteiro(d, "jogo", 0, 10 ** 11) if "jogo" in d else crono      # antes da 0.15 os dois eram o mesmo
     for _ in range(4):
         antes = pegar("JOG#" + jog, "PAR#" + partida)
         if antes and antes.get("fim"):
             return jog, partida, antes, False
         ms = int(agora() * 1000)
-        p = conferir(antes, d, versao, tempo, fat, ms)
+        p = conferir(antes, versao, crono, tempo, fat, ms)
         soma_a, soma_b = medir(p, d, antes)
         listar = bool(soma_a or soma_b) and not p.get("listada")      # dá para aceitar as métricas no meio da partida
         if listar:
@@ -302,7 +307,7 @@ def medir(p, d, antes):
 
 def sinal(d):
     _, _, p, _ = andamento(d)
-    return {"vale": not p["motivo"], "motivo": p["motivo"]}
+    return {"vale": not p["motivo"], "motivo": p["motivo"], "tempo": int(p["visto"]) - int(p["inicio"])}
 
 
 def fim(d):
@@ -313,7 +318,7 @@ def fim(d):
     def terminar(p, soma):
         if p["fat"] < META:
             raise Erro(400, "a meta ainda não foi batida")
-        p["fim"] = p["tempo"]
+        p["fim"] = min(p["crono"], 10 ** 10 - 1)      # cabe nos 10 algarismos da ordem do ranking
         p["quando"] = int(agora() * 1000)
         if p.get("metrica"):
             soma["terminou"], soma["t_final"] = 1, p["tempo"] // 1000

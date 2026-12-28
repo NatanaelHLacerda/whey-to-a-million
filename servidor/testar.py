@@ -36,25 +36,25 @@ class Jogo:
 
     def __init__(s, minutos=150, chave=None, metrica=None):
         s.chave, s.partida, s.dura = chave or secrets.token_hex(32), secrets.token_hex(16), minutos * 60.0
-        s.t, s.metrica, s.pausado, s.versao, s.r = 0.0, metrica, 0, "0.2.0", None
+        s.t, s.crono, s.metrica, s.versao, s.r = 0.0, 0.0, metrica, "0.2.0", None      # t: fazenda andando; crono: tempo de verdade
 
     def fat(s):
         return min(1e6, 1e6 * (s.t / s.dura) ** 3) // 130 * 130 + (130 if s.t >= s.dura else 0)
 
     def corpo(s, **k):
-        d = dict(chave=s.chave, partida=s.partida, versao=s.versao, tempo=round(s.t * 1000), fat=s.fat(), pausado=round(s.pausado * 1000), salto=False)
+        d = dict(chave=s.chave, partida=s.partida, versao=s.versao, tempo=round(s.crono * 1000), jogo=round(s.t * 1000), fat=s.fat())
         if s.metrica is not None:
             d["metrica"] = {"gargalo": "leite", "fps": 58.5, "produtos": 120, "skills": SK[:sum(s.fat() >= p for p in f.PONTOS_EM)], **s.metrica}
         return {**d, **k}
 
     def sinal(s, **k):
         c, s.r = pedir("/sinal", s.corpo(**k))
-        s.pausado = 0
         return s.r
 
     def andar(s, seg, real=None):
         s.t += seg
         T[0] += seg if real is None else real
+        s.crono += seg if real is None else real
 
     def ate(s, seg):
         while s.t < seg:
@@ -115,10 +115,10 @@ def falsos():
     limpar()
     j = Jogo().ate(3600)
     j.t -= 9
-    ok(j.sinal(salto=True)["vale"], "queda de luz (9 s atrás) continua valendo")
+    ok(j.sinal()["vale"], "queda de luz (9 s atrás) continua valendo")
     j.andar(60)
     j.t -= 95
-    ok(j.sinal(salto=True) == {"vale": False, "motivo": "voltou"}, "arquivo antigo copiado de volta sai do ranking")
+    ok(j.sinal()["motivo"] == "voltou", "arquivo antigo copiado de volta sai do ranking")
     j.ate(j.dura - 1)
     j.andar(1)
     ok(j.fim()[1] == {"vale": False, "motivo": "voltou"}, "e não volta a valer no fim")
@@ -134,16 +134,12 @@ def falsos():
     j.t = 700
     ok(j.sinal()["motivo"] == "internet", "partida que só aparece depois de 10 minutos não vale")
     j = Jogo().ate(3600)
-    for _ in range(60):
-        j.andar(30, 60)
-        j.sinal()
-    ok(j.r["motivo"] == "relogio", "jogo em câmera lenta não vale")
-    j = Jogo().ate(3600)
-    j.andar(0, 7200)
-    j.pausado = 7200
-    ok(j.sinal()["vale"], "duas horas em pausa não contam contra")
     j.andar(0, 86400)
-    ok(j.sinal(salto=True)["vale"], "fechar o jogo e voltar no dia seguinte também não")
+    ok(j.sinal() == {"vale": True, "motivo": "", "tempo": 90_000_000}, "pausar ou fechar por um dia vale, mas o cronômetro anda o dia inteiro")
+    j.crono = 3600
+    j.andar(60)
+    ok(j.sinal()["tempo"] == 90_060_000, "relógio do computador atrasado não engana: o servidor diz o tempo certo")
+    j = Jogo().ate(3600)
     j.andar(300, 10)
     ok(j.sinal()["motivo"] == "relogio", "tempo que anda mais que o relógio não vale")
     j = Jogo().ate(1200)
@@ -156,6 +152,23 @@ def falsos():
     ok(j.sinal()["motivo"] == "versao", "trocar de versão no meio não vale")
     j = Jogo().ate(600)
     ok(j.fim()[0] == 400, "terminar sem bater a meta é recusado")
+
+    def acaba(antes, depois, diz=None):
+        """Para por `antes` segundos no meio, e o fim só chega `depois` segundos após a meta."""
+        j = Jogo()
+        j.nome("J" + secrets.token_hex(4))
+        j.sinal()
+        j.ate(4000)
+        j.andar(0, antes)
+        j.sinal()
+        j.ate(j.dura - 60)
+        j.andar(60)
+        T[0] += depois
+        return j.fim(**({"tempo": diz} if diz is not None else {}))[1]
+    ok(acaba(7200, 0)["tempo"] == 16_200_000, "2h30 jogando com 2 horas de pausa no meio: o ranking marca 4h30")
+    ok(acaba(0, 7200)["tempo"] == 9_000_000, "a meta batida sem internet vale pelo tempo dela, mesmo chegando 2 horas depois")
+    ok(acaba(7200, 0, 9_000_000)["tempo"] == 16_170_000, "dizer só o tempo jogado não esconde a pausa")
+    ok(acaba(0, 0, 10 ** 12)["tempo"] == 9_000_000, "nem o tempo passa do relógio do servidor")
     b = Jogo().corpo(skills=SK, planta=PLANTA)
     ruins = [{"chave": "x"}, {"partida": "../a"}, {"versao": "1"}, {"tempo": -1}, {"tempo": True}, {"fat": "1"}]
     ok(all(pedir("/sinal", {**b, **r})[0] == 400 for r in ruins), "campos inválidos são recusados")

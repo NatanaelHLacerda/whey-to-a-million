@@ -44,7 +44,6 @@ var mundo: Node3D
 var _antes := 0.0
 var _espera := 0.0         # até o próximo sinal
 var _espera_envio := 0.0
-var _pausado := 0.0        # tempo parado desde o último sinal que chegou
 var _salto := true         # o jogo acabou de abrir
 var _ocupado := false
 var _enviando := false
@@ -168,7 +167,6 @@ func apagar_dados() -> String:
 func abriu(m: Node3D, salva: bool) -> void:
 	mundo = m
 	_salto = salva
-	_pausado = 0.0
 	_espera = 0.0
 	_caiu = false
 	_espera_mapa = clampf(mapa_em + Dados.MAPA_S - relogio.call(), Dados.MAPA_PRIMEIRO_S, Dados.MAPA_S)
@@ -207,7 +205,6 @@ func _process(_dt: float) -> void:
 		if _espera_mapa <= 0.0:
 			_tirar_mapa()
 	if not Partida.jogando or d > 5.0:       # em pausa, ou o computador dormiu
-		_pausado += d
 		return
 	_quadros += 1
 	_quadros_s += d
@@ -248,7 +245,7 @@ func _tirar_mapa() -> void:
 
 
 func _corpo() -> Dictionary:
-	var c := {"chave": chave, "partida": Partida.numero, "versao": Partida.versao, "tempo": roundi(Partida.tempo * 1000.0), "fat": roundi(Partida.faturamento), "pausado": roundi(_pausado * 1000.0), "salto": _salto}
+	var c := {"chave": chave, "partida": Partida.numero, "versao": Partida.versao, "tempo": roundi(Partida.cronometro() * 1000.0), "jogo": roundi(Partida.tempo * 1000.0), "fat": roundi(Partida.faturamento), "salto": true}      # salto: só o servidor de antes da 0.15 lê
 	# partida de outra versão: o 1º sinal só apresenta a partida, para não contar pontos antigos como se fossem de agora
 	if metrica and not (_salto and Partida.mudou_versao):
 		c.metrica = {"gargalo": mundo.gargalo(), "produtos": mundo.produtos.size(), "skills": Partida.skills.duplicate()}
@@ -260,14 +257,14 @@ func _corpo() -> Dictionary:
 func _sinal() -> void:
 	_ocupado = true
 	var c := _corpo()
-	var parado := _pausado
 	var r := await _pedir("/sinal", c)
 	_ocupado = false
 	if c.partida != Partida.numero:
 		return
 	_espera = Dados.SINAL_S if r.codigo == 200 else Dados.SINAL_DE_NOVO_S
 	if r.codigo == 200:
-		_pausado -= parado
+		if r.dados.has("tempo") and Partida.tempo_final <= 0.0:      # quem manda no cronômetro é o relógio do servidor
+			Partida.inicio = relogio.call() - r.dados.tempo / 1000.0
 		_salto = false
 		_quadros = 0
 		_quadros_s = 0.0
@@ -290,13 +287,12 @@ func _venceu() -> void:
 	if not _envia() or Partida.mudou_versao:
 		return
 	var c := _corpo()
-	c.tempo = roundi(Partida.tempo_final * 1000.0)
 	c.merge({"skills": Partida.skills.duplicate(), "planta": mundo.planta()})
 	# guardado primeiro, e assinado: se a internet cair agora, segue depois
 	DirAccess.make_dir_recursive_absolute(pasta)
 	var f := FileAccess.open(pasta.path_join(Partida.numero), FileAccess.WRITE)
 	if f:
-		f.store_buffer(Salvo.selar(c.merged({"salto": true}, true)))
+		f.store_buffer(Salvo.selar(c))
 		f.close()
 	if Partida.fora == "" and nome != "":
 		resultado = "Enviando o seu tempo para o ranking mundial..."
@@ -343,9 +339,9 @@ func _texto_resultado(r: Dictionary, motivo: String) -> String:
 
 # ------------------------------------------------------------------ consulta
 
-## Os 100 melhores desta versão. Vazio se não deu para abrir.
+## Os 100 melhores com as regras de agora. Vazio se não deu para abrir.
 func ranking() -> Dictionary:
-	var r := await _pedir("/ranking?versao=%s&jogador=%s" % [ProjectSettings.get_setting("application/config/version"), jogador()])
+	var r := await _pedir("/ranking?versao=%s&jogador=%s" % [Dados.REGRAS, jogador()])
 	return r.dados if r.codigo == 200 else {}
 
 

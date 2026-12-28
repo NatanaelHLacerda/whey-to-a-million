@@ -12,6 +12,8 @@ var _fat: Label
 var _barra: ProgressBar
 var _saldo: Label
 var _dia: Label
+var _crono: Label             # o cronômetro da corrida até a meta
+var _crono_t: Label
 var _de_quanto: Label
 var _custos := {}             # nome do custo -> linha no quadro do saldo
 var _prox: Control            # quadro da próxima skill
@@ -41,6 +43,7 @@ var _pontos: Label
 var _tela: Control
 var _t_titulo: Label
 var _t_texto: Label
+var _t_crono: Label           # nas telas paradas ele aparece andando: a corrida não para
 var _t_botao: Button
 var _t_nova: Button
 var _t_dados: Button
@@ -119,7 +122,7 @@ func _ready() -> void:
 	if Partida.tempo > 0.0:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
-		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey, fature $ 1.000.000 e suba de patente. A cada patente, a fazenda muda de cara.", "Começar")
+		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey e fature $ 1.000.000 no menor tempo que puder.\n\nO cronômetro começa agora e não para mais: nem na pausa, nem com o jogo fechado.", "Começar")
 	if Rede.voltou and Partida.tempo > 0.0:
 		continuar()
 		avisar("De volta à sua fazenda")
@@ -137,13 +140,12 @@ func nota_inicial(t: String) -> void:
 
 
 func _resumo() -> String:
-	var fim := Partida.tempo_final > 0.0
-	return "%s %s   •   faturamento %s" % ["meta batida em" if fim else "tempo", Dados.relogio(Partida.tempo_final if fim else Partida.tempo), Dados.dinheiro(Partida.faturamento)] + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
+	return "faturamento " + Dados.dinheiro(Partida.faturamento) + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
 const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Pausar"]]
 const PASSOS := [
-	"Segure a vaca e solte na plataforma de ordenha.",
+	"Aperte B e compre vacas. Cada uma já vem na plataforma de ordenha dela.",
 	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo.",
 	"Leve os potes ao caminhão, na mão ou por esteira. Com 100 ele sai sozinho.",
 	"Faturando, você ganha pontos de skill. Aperte K e escolha a melhoria.",
@@ -218,8 +220,13 @@ func _montar_jogo() -> void:
 	_saldo = _linha(b, "SALDO", 22)
 	for c: String in ["Ordenha", "Ração", "No caminhão"]:
 		_custos[c] = _linha(b, c, 14, Color("ffb3a6") if c != "No caminhão" else Color("a8e39a"))
-	var e := _painel(_jogo, Control.PRESET_CENTER_TOP, Vector2(-95, 18), Vector2(190, 0))
-	_dia = _rotulo(e, "", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	var e := _painel(_jogo, Control.PRESET_CENTER_TOP, Vector2(-120, 18), Vector2(240, 0))
+	_crono_t = _rotulo(e, "", 13, CLARO, HORIZONTAL_ALIGNMENT_CENTER)
+	_crono = _rotulo(e, "", 30, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER)
+	_crono.add_theme_font_override("font", Estilo.forte())
+	_crono_t.visible = not mundo.visitando
+	_crono.visible = not mundo.visitando
+	_dia = _rotulo(e, "", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	var d := _painel(_jogo, Control.PRESET_TOP_RIGHT, Vector2(-288, 18), Vector2(270, 0))
 	_prod = _linha(d, "PRODUÇÃO", 20)
 	_garg = _linha(d, "GARGALO", 16, Color("ffc46b"))
@@ -414,7 +421,7 @@ func _montar_missao() -> void:
 	var c := CenterContainer.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.anchor_right = 1.0
-	c.offset_top = 82
+	c.offset_top = 138
 	_jogo.add_child(c)
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -460,7 +467,7 @@ func _montar_chamada() -> void:
 	var c := CenterContainer.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.anchor_right = 1.0
-	c.offset_top = 82
+	c.offset_top = 138
 	_jogo.add_child(c)
 	c.grow_vertical = Control.GROW_DIRECTION_END
 	var p := PanelContainer.new()
@@ -524,7 +531,7 @@ func _montar_loja() -> void:
 	for a: String in Dados.ABAS:
 		for id: String in Dados.ABAS[a]:
 			_cartao(id)
-	Estilo.texto(j[1], "Cada compra do mesmo item encarece 5% a próxima. Esteira e tubo têm preço fixo por metro.", 14, Estilo.TINTA_2)
+	Estilo.texto(j[1], "A vaca já vem na plataforma de ordenha, e o preço é a soma das duas. Cada compra do mesmo item encarece 5% a próxima. Esteira e tubo têm preço fixo por metro.", 14, Estilo.TINTA_2)
 	_trocar_aba(_aba)
 	_loja.visible = false
 
@@ -575,7 +582,9 @@ func _pintar_loja() -> void:
 	Estilo.pintar(_loja_saldo, Color("a63a28") if Partida.saldo < 0 else Estilo.MADEIRA)
 	for id: String in Dados.ABAS[_aba]:
 		var c: Dictionary = _botoes[id]
-		var preco := Partida.preco(id)
+		if id == "cercado":      # a plataforma vem com a vaca. Sozinha, só para quem tem vaca sem lugar
+			c.b.visible = mundo.falta_plataforma()
+		var preco := Partida.preco_vaca(id, Dados.RACAS[id].por_cercado) if Dados.RACAS.has(id) else Partida.preco(id)
 		var gratis: bool = id in Dados.COM_METROS_GRATIS and Partida.metros_gratis > 0
 		var pode: bool = gratis or Partida.pode_pagar(preco)
 		c.b.disabled = not pode
@@ -796,6 +805,7 @@ func _montar_tela() -> void:
 	_t_medalha = Medalha.criar(v, 150)
 	_t_titulo = _rotulo(v, "", 46, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER)
 	_t_titulo.add_theme_font_override("font", Estilo.forte())
+	_t_crono = _rotulo(v, "", 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_t_texto = _rotulo(v, "", 18, Color("e4eef2"), HORIZONTAL_ALIGNMENT_CENTER)
 	_t_texto.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var vao := Control.new()
@@ -904,6 +914,8 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_falas.visible = false
 	_ranking.visible = false
 	_ajuda.visible = titulo in ["PAUSA", "WHEY TO A MILLION"]
+	_t_crono.visible = titulo in ["PAUSA", "WHEY TO A MILLION", "NOVA PARTIDA?"] and Partida.tempo > 0.0
+	_pintar_crono()
 	_t_titulo.text = titulo
 	_t_texto.text = texto
 	_t_botao.text = botao
@@ -934,7 +946,7 @@ func pausar(extra := "") -> void:
 		_t_dados.visible = false
 		return
 	var salvou: bool = mundo.salvar()
-	mostrar_tela("PAUSA", "Tempo de jogo: %s\n%s%s" % [Dados.relogio(Partida.tempo), "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
+	mostrar_tela("PAUSA", "%s%s" % ["O cronômetro continua andando. Partida salva" if salvou and Partida.tempo_final <= 0.0 else "Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
 
 
 func continuar() -> void:
@@ -960,13 +972,15 @@ func _pintar_vitoria() -> void:
 	if not _na_vitoria or not _antes.is_empty() or _premio == 0:
 		return
 	var x: Dictionary = Dados.PATENTES[_premio]
-	var t := "Você faturou %s!\nPrêmio: %s." % [Dados.dinheiro(x.meta), x.premio]
+	var t := "Você faturou %s%s!\nPrêmio: %s." % [Dados.dinheiro(x.meta), " em " + Dados.relogio(Partida.tempo_final) if _premio == 1 else "", x.premio]
 	if _premio == 1:      # só o primeiro milhão conta para o ranking
 		if Partida.fora != "" and Rede.nome != "":
 			t += "\n\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "")
 		elif Rede.resultado != "":
 			t += "\n\n" + Rede.resultado
-	if _premio + 1 < Dados.PATENTES.size():
+	if _premio == 1:
+		t += "\n\nA corrida acabou, a fazenda não: continue jogando à vontade."
+	elif _premio + 1 < Dados.PATENTES.size():
 		t += "\n\nPróxima patente: %s, com %s." % [Dados.PATENTES[_premio + 1].nome, Dados.dinheiro(Dados.PATENTES[_premio + 1].meta)]
 	else:
 		t += "\n\nEsta é a patente mais alta. A partida continua."
@@ -1114,6 +1128,7 @@ func avisar(t: String) -> void:
 
 func _process(dt: float) -> void:
 	_prefs.passar()
+	_pintar_crono()
 	if not _jogo.visible:
 		return
 	_pintar_voz()
@@ -1139,7 +1154,7 @@ func _process(dt: float) -> void:
 	_barra.value = Partida.faturamento - de if ate > de else 1.0
 	_saldo.text = Dados.dinheiro(Partida.saldo)
 	_saldo.add_theme_color_override("font_color", Color("ff9c8f") if Partida.saldo < 0 else Color.WHITE)
-	_de_quanto.text = "%s com %s" % [Dados.PATENTES[n + 1].nome, Dados.dinheiro(ate)] if ate > de else "Patente máxima"
+	_de_quanto.text = "Meta: " + Dados.dinheiro(ate) if n == 0 else "%s com %s" % [Dados.PATENTES[n + 1].nome, Dados.dinheiro(ate)] if ate > de else "Patente máxima"
 	for c: String in ["Ordenha", "Ração"]:
 		_custos[c].text = "−%s por min" % Dados.dinheiro(Partida.custo_min(c))
 	var carga: int = mundo.caminhoes.reduce(func(n: int, c: Caminhao) -> int: return n + c.potes, 0)
@@ -1172,6 +1187,14 @@ func _process(dt: float) -> void:
 	_aviso.visible = _aviso_t > 0.0
 	if _loja.visible:
 		_pintar_loja()
+
+
+func _pintar_crono() -> void:
+	var fim := Partida.tempo_final > 0.0
+	var t := Dados.relogio(Partida.cronometro())
+	_crono_t.text = "META BATIDA EM" if fim else "TEMPO ATÉ $ 1 MILHÃO"
+	_crono.text = t
+	_t_crono.text = "Meta batida em " + t if fim else "Cronômetro: " + t
 
 
 func _pintar_dia() -> void:

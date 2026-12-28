@@ -3,6 +3,9 @@ class_name Dados
 ## Para mudar o balanceamento, altere só este arquivo.
 
 const META := 1_000_000.0        # a meta do ranking, que é também a da Prata
+## Versão em que os preços ou as regras mudaram pela última vez. O ranking e as partidas seguem este número, e não o
+## da versão do jogo: assim, uma atualização que só conserta algo não zera a lista nem tira ninguém no meio da corrida.
+const REGRAS := "0.15.0"
 ## Patentes (ficha 06). Tempo de um jogador médio, simulado: Prata 2h35, Ouro 3h35, Diamante 5h27.
 const PATENTES := [
 	{"nome": "Bronze", "meta": 0.0, "cor": Color("b8743a"), "premio": "Fazenda com cerca de madeira"},
@@ -94,7 +97,7 @@ const CONSERTO_S := 3.0          # tempo segurando a chave inglesa
 const RACAS := {
 	"gir": {"nome": "Gir Leiteiro", "lps": 5.0, "preco": 800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("a65a35"), "mancha": Color("7d3f22"), "nota": "A mais barata"},
 	"girolando": {"nome": "Girolando", "lps": 7.5, "preco": 1900.0, "racao": 1.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("3b2f2a"), "mancha": Color("1f1815"), "nota": "Come metade"},
-	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("c98d55"), "mancha": Color("a56c38"), "nota": "Cabem 2 por plataforma"},
+	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("c98d55"), "mancha": Color("a56c38"), "nota": "Vêm 2 na mesma plataforma"},
 	"pardo": {"nome": "Pardo-Suíço", "lps": 12.5, "preco": 4800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 600.0, "cor": Color("8d7a6b"), "mancha": Color("64554a"), "nota": "10 min com cocho vazio"},
 	"holandesa": {"nome": "Holandesa", "lps": 15.0, "preco": 6200.0, "racao": 3.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("f2f2ee"), "mancha": Color("26262a"), "nota": "A que dá mais leite"},
 }
@@ -151,7 +154,7 @@ const ABAS := {
 	"TRANSPORTE": ["esteira", "rapida", "tubo", "vaga"],
 }
 const PARA_QUE := {
-	"cercado": "Onde a vaca fica para dar leite",
+	"cercado": "Para uma vaca que ficou sem lugar",
 	"posto": "Tira o leite das vacas sozinho",
 	"alimentador": "Enche os cochos em volta sozinho",
 	"receptor": "Guarda o leite e manda para as máquinas",

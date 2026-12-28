@@ -1,7 +1,7 @@
 extends Node3D
 ## Monta a fazenda, guarda o mapa da fábrica e faz tudo andar em ritmo fixo.
 
-const ENTRADA := Vector3(15, 0.2, 44)      # onde chegam as vacas e os objetos perdidos
+const ENTRADA := Vector3(15, 0.2, 44)      # para onde voltam os objetos perdidos
 const EMPURRA := 0.25                       # m/s por passo, só na emenda das curvas
 const ALTURA_PULO := 3.2                    # o produto que cai cercado de peças passa por cima delas
 const VIA := Rect2i(-4, -11, 54, 4)        # rua do caminhão: não dá para construir
@@ -59,7 +59,8 @@ func _ready() -> void:
 		_montar_inicio()
 	jogador = Jogador.new()
 	jogador.mundo = self
-	jogador.position = Vector3(16.5, 0.1, 48.2)
+	jogador.position = Vector3(16.5, 0.1, 48.2) if visitando else Vector3(7, 0.1, 17)      # em casa, já ao lado da fábrica
+	jogador.rotation.y = 0.0 if visitando else 0.5
 	add_child(jogador)
 	if not salvo.is_empty():
 		Salvo.restaurar(self, salvo)
@@ -140,16 +141,16 @@ func aplicar_fazenda(d: Dictionary) -> void:
 	recalcular()
 
 
-## Começo manual: tudo igual para todos os jogadores.
+## Começo manual: tudo igual para todos os jogadores. A primeira vaca já está na plataforma.
 func _montar_inicio() -> void:
-	colocar("cercado", Vector2i(-1, 10), 0)
+	var c := colocar("cercado", Vector2i(-1, 10), 0)
 	colocar("receptor", Vector2i(0, 4), 0)
 	colocar("maquina", Vector2i(0, 1), 0)
 	colocar("embaladora", Vector2i(0, -1), 0)
 	colocar("posto", Vector2i(0, 6), 0)
 	for z in [8, 9]:
 		colocar("tubo", Vector2i(0, z), 0)
-	chegar_vaca("gir")
+	prender_vaca(chegar_vaca("gir"), c)
 
 
 func _physics_process(dt: float) -> void:
@@ -394,11 +395,36 @@ func _recolher_perdidos() -> void:
 
 # ------------------------------------------------------------------ vacas
 
-func comprar_vaca(raca: String) -> bool:
-	if not Partida.comprar(raca):
-		return false
-	chegar_vaca(raca)
-	return true
+## Vaca e plataforma, compradas e postas juntas. Mirando uma plataforma com lugar, vem só a vaca.
+func construir_vaca(raca: String, cel: Vector2i, giro: int) -> Peca:
+	var c := com_lugar(raca, cel)
+	if not c and not pode_colocar("cercado", cel, giro):
+		Partida.aviso.emit("Não cabe aqui")
+		return null
+	var n := faltam_vacas(raca, c)
+	if not Partida.comprar_vaca(raca, n, c == null):
+		return null
+	if not c:
+		c = colocar("cercado", cel, giro)
+	for i in n:
+		prender_vaca(chegar_vaca(raca), c)
+	return c
+
+
+## A plataforma no meio da mira que ainda aceita esta raça.
+func com_lugar(raca: String, cel: Vector2i) -> Peca:
+	var c: Peca = chao.get(cel + Vector2i.ONE)
+	return c if c and c.tipo == "cercado" and (c.vacas.is_empty() or c.vagas_para(raca) > 0) else null
+
+
+static func faltam_vacas(raca: String, c: Peca) -> int:
+	return Dados.RACAS[raca].por_cercado - (c.vacas.size() if c else 0)
+
+
+## Vaca solta sem plataforma livre: só em partidas antigas, ou se o jogador trocar as vacas de lugar.
+func falta_plataforma() -> bool:
+	var soltas := vacas.filter(func(v: Vaca) -> bool: return v.cercado == null).size()
+	return soltas > pecas.filter(func(p: Peca) -> bool: return p.tipo == "cercado" and p.vacas.is_empty()).size()
 
 
 func chegar_vaca(raca: String) -> Vaca:
@@ -551,6 +577,11 @@ func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
 
 func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 	p.posicionar(cel, giro)
+	for v in p.vacas:
+		v.segurado = false
+		v.visible = true
+		v.collision_layer = 4
+	_arrumar_cercado(p)
 	p.visible = true
 	p.collision_layer = p.camada()
 	if p.caminhao:
@@ -566,8 +597,12 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 	recalcular()
 
 
-## Tira a peça do mapa enquanto o jogador a carrega. Ela para de produzir.
+## Tira a peça do mapa enquanto o jogador a carrega. Ela para de produzir, e as vacas vão junto.
 func retirar(p: Peca) -> void:
+	for v in p.vacas:
+		v.segurado = true
+		v.visible = false
+		v.collision_layer = 0
 	_tirar_do_mapa(p)
 	recalcular()
 

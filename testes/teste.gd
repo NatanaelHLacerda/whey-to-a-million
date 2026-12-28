@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, missoes, ranking, visitas, voz
+## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, missoes, ranking, visitas, voz
 ## Os grupos ranking, visitas e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "vip": _vip}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "vip": _vip}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -45,12 +45,16 @@ func passos(seg: float) -> void:
 		await get_tree().physics_frame
 
 
-func novo_mundo() -> void:
+## sem_leite: a vaca do começo sai da plataforma, para a fábrica ficar parada enquanto se testa outra coisa.
+func novo_mundo(sem_leite := false) -> void:
 	if is_instance_valid(m):
 		m.free()
 	Salvo.apagar()
 	_abrir_jogo()
 	m.hud.continuar()
+	if sem_leite:
+		m.soltar_vaca(m.vacas[0])
+		m.vacas[0].position = m.ENTRADA
 	await passos(0.1)
 
 
@@ -92,6 +96,8 @@ func _economia() -> void:
 func _primeira_venda() -> void:
 	print("Começo manual")
 	await novo_mundo()
+	ok(m.vacas[0].cercado == m.pecas[0], "a primeira vaca já começa na plataforma")
+	await novo_mundo(true)
 	var v: Vaca = m.vacas[0]
 	await passos(3)
 	perto(v.leite, 0, 0, "vaca fora do cercado não dá leite")
@@ -301,7 +307,7 @@ func _lotes() -> void:
 ## Esquerdo compra e segura; soltar coloca; direito cancela.
 func _mouse() -> void:
 	print("Botões do mouse")
-	await novo_mundo()
+	await novo_mundo(true)
 	var avisos: Array[String] = []
 	Partida.aviso.connect(func(t: String) -> void: avisos.append(t))
 	Partida.saldo = 100000
@@ -542,10 +548,106 @@ func _falhas_e_meta() -> void:
 		m.jogador.usar(1.0 / 60.0)
 	ok(not q[0].quebrada, "chave inglesa conserta")
 	Partida.tempo = 7500.0
+	Rede.relogio = _relogio
+	Partida.inicio = _relogio() - 9000.0
 	Partida.vender(7400)
-	ok(Partida.faturamento >= Dados.META and is_equal_approx(Partida.tempo_final, 7500.0), "cronômetro para em $ 1.000.000")
-	ok(get_tree().paused, "tela de vitória aparece")
-	get_tree().paused = false
+	perto(Partida.tempo_final, 9000.0, 0.1, "cronômetro para em $ 1.000.000, com o tempo de verdade e não o de fazenda andando")
+	ok(get_tree().paused and "2:30:00" in m.hud._t_texto.text, "tela de vitória aparece com o tempo")
+	m.hud.continuar()
+	_pulo += 500.0
+	var antes := Partida.faturamento
+	await passos(2)
+	Partida.vender(10)
+	ok(Partida.jogando and Partida.faturamento > antes and is_equal_approx(Partida.cronometro(), Partida.tempo_final) and m.hud._crono_t.text == "META BATIDA EM", "a partida continua, com o tempo da meta parado na tela")
+
+
+## O cronômetro da corrida: nem pausar nem fechar o jogo segura.
+func _cronometro() -> void:
+	print("Cronômetro")
+	Rede.relogio = _relogio
+	await novo_mundo()
+	await passos(3)
+	perto(Partida.cronometro(), Partida.tempo, 0.1, "jogando, anda junto com a fazenda")
+	m.hud.pausar()
+	var fazenda := Partida.tempo
+	var na_tela: String = m.hud._t_crono.text
+	_pulo += 600.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	perto(Partida.cronometro() - fazenda, 600.0, 0.2, "na pausa ele continua")
+	ok(Partida.tempo == fazenda and m.hud._t_crono.is_visible_in_tree() and m.hud._t_crono.text != na_tela and "0:10:0" in m.hud._t_crono.text, "e aparece andando na tela de pausa; a fazenda espera")
+	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	m.free()
+	_pulo += 86400.0
+	_abrir_jogo()
+	perto(Partida.cronometro() - fazenda, 87000.0, 0.5, "fechar o jogo por um dia conta o dia inteiro")
+	m.hud.continuar()
+	await passos(1)
+	perto(Partida.tempo - fazenda, 1.0, 0.1, "e a fazenda segue de onde parou")
+	var d := Salvo.fotografar(m)
+	d.partida.erase("inicio")
+	d.partida.tempo = 5000.0
+	Salvo.guardar(d, true)
+	_reabrir(false)
+	perto(Partida.cronometro(), 5000.0, 0.5, "partida de antes do cronômetro ao vivo: ele segue do tempo que ela tinha")
+	await novo_mundo()
+	ok(Partida.cronometro() < 1.0, "partida nova começa do zero")
+
+
+## Vaca e plataforma compradas juntas.
+func _compra() -> void:
+	print("Vaca com plataforma")
+	await novo_mundo()
+	Partida.saldo = 100000.0
+	perto(Partida.preco_vaca("holandesa", 1), 6200 + 2300, 0, "o preço é a soma da vaca e da plataforma")
+	perto(Partida.preco_vaca("jersey", 2), 4600 + 4830 + 2300, 0, "Jersey: a plataforma e as duas vacas dela")
+	var c: Peca = m.construir_vaca("holandesa", Vector2i(20, 20), 1)
+	ok(c.tipo == "cercado" and c.giro == 1 and c.vacas.size() == 1 and c.vacas[0].raca == "holandesa" and Partida.saldo == 91500.0, "as duas chegam juntas, no lugar escolhido")
+	perto(Partida.preco_vaca("holandesa", 1), 6510 + 2415, 0, "a próxima custa 5% a mais, a vaca e a plataforma")
+	ok(m.construir_vaca("gir", Vector2i(21, 21), 0) == null and Partida.saldo == 91500.0, "onde não cabe, não cobra")
+	var antes := Partida.saldo
+	c = m.construir_vaca("jersey", Vector2i(30, 20), 0)
+	ok(c.vacas.size() == 2 and antes - Partida.saldo == 4600.0 + 4830.0 + 2415.0, "a Jersey vem com as duas")
+	var vazia: Peca = m.colocar("cercado", Vector2i(20, 30), 0)
+	antes = Partida.saldo
+	ok(m.construir_vaca("gir", Vector2i(20, 30), 0) == vazia and vazia.vacas.size() == 1 and antes - Partida.saldo == 800.0, "mirando uma plataforma vazia, vem só a vaca")
+	Partida.saldo = 3000.0
+	var quantas: int = m.pecas.size()
+	ok(m.construir_vaca("gir", Vector2i(35, 30), 0) == null and m.pecas.size() == quantas and Partida.saldo == 3000.0, "sem dinheiro para as duas, não vem nenhuma")
+	# pela mão do jogador
+	Partida.saldo = 50000.0
+	var j: Jogador = m.jogador
+	j.por_na_mao("girolando")
+	j.celula = Vector2i(-20, 20)
+	ok("Girolando com plataforma por $ 4.436" in j.dica(), "a dica diz o preço das duas (%s)" % j.dica())
+	j.fixar()
+	var g: Peca = m.pecas[-1]
+	ok(g.vacas.size() == 1 and j.construindo == "", "o clique coloca")
+	# mudar de lugar com a vaca dentro
+	var v: Vaca = g.vacas[0]
+	j.mover_peca(g)
+	ok(j.movendo == g and not v.visible and not v.produzindo(), "a plataforma sai do lugar com a vaca")
+	var d := Salvo.fotografar(m)
+	ok(d.pecas[-1].vacas.size() == 1 and d.pecas[-1].celula == Vector2i(-20, 20), "fechar o jogo nessa hora não perde a vaca")
+	j.celula = Vector2i(-30, 30)
+	j.fixar()
+	ok(v.cercado == g and v.visible and not v.segurado and v.collision_layer == 4 and v.global_position.distance_to(g.global_position) < 0.6 and g.celula == Vector2i(-30, 30), "e chega ao lugar novo com ela")
+	j.mover_peca(g)
+	j.cancelar()
+	ok(v.visible and g.celula == Vector2i(-30, 30), "cancelar devolve as duas")
+	# loja
+	m.hud.abrir_loja(true)
+	m.hud._trocar_aba("ORDENHA")
+	m.hud._pintar_loja()
+	ok(not m.hud._botoes["cercado"].b.visible, "a loja não vende a plataforma sozinha")
+	m.hud._trocar_aba("VACAS")
+	m.hud._pintar_loja()
+	ok(m.hud._botoes["pardo"].preco.text == Dados.dinheiro(Partida.preco_vaca("pardo", 1)), "e o cartão da vaca mostra a soma")
+	m.chegar_vaca("gir")
+	m.hud._trocar_aba("ORDENHA")
+	m.hud._pintar_loja()
+	ok(m.hud._botoes["cercado"].b.visible, "vaca solta de partida antiga: a plataforma aparece para ela")
+	m.hud.abrir_loja(false)
 
 
 func _aprender(ids: Array) -> void:
@@ -634,7 +736,7 @@ func _skills() -> void:
 	ok(m.produtos.size() == antes_de + 1, "120 L fazem exatamente 1 pote na fábrica")
 	ok(Partida.nota("maquina") == "15,6 potes/min", "a loja mostra a capacidade nova: " + Partida.nota("maquina"))
 	# tela
-	await novo_mundo()
+	await novo_mundo(true)
 	Partida.pontos_ganhos = 1
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -782,7 +884,7 @@ func _quedas() -> void:
 
 ## Uma esteira com curva até o caminhão, alimentada no ritmo pedido. Devolve quantos potes foram ao chão.
 func _alimentar(tipo: String, por_min: int, seg: float) -> int:
-	await novo_mundo()
+	await novo_mundo(true)
 	_aprender(["coleta", "firme"])
 	for x in range(-14, -2):
 		m.por_peca(tipo, Vector2i(x, -4), 1)
@@ -979,8 +1081,11 @@ func _salvamento() -> void:
 	var v: String = ProjectSettings.get_setting("application/config/version")
 	ProjectSettings.set_setting("application/config/version", "9.9.9")
 	_reabrir()
-	ok(Partida.mudou_versao and Partida.versao == v and "atualizado" in m.hud._t_texto.text, "versão nova: abre, mas fica marcada fora do ranking")
+	ok(not Partida.mudou_versao, "versão nova do jogo com as mesmas regras: continua valendo")
 	ProjectSettings.set_setting("application/config/version", v)
+	Partida.versao = "0.1.0"
+	_reabrir()
+	ok(Partida.mudou_versao and Partida.versao == "0.1.0" and "atualizado" in m.hud._t_texto.text, "regras novas: abre, mas fica marcada fora do ranking")
 	_reabrir()
 	ok(Partida.mudou_versao, "a marca não sai mais")
 
@@ -1026,7 +1131,7 @@ func _reabrir_e_produzir() -> void:
 	perto(potes[1], potes[0], 1, "fechar e abrir 8 vezes não muda a produção")
 	perto(saldos[1], saldos[0], 10, "nem o dinheiro")
 	# partida da versão 0.5, com encaixotadoras e caixas
-	await novo_mundo()
+	await novo_mundo(true)
 	Partida.saldo = 500.0
 	var velha := Salvo.fotografar(m)
 	var pote := {"giro_esteira": -1, "queda": Vector3.ZERO, "pulo": Vector3.INF, "caindo": false, "onde": Transform3D(Basis(), Vector3(25, 0.3, 25)), "vel": Vector3.ZERO, "vel_giro": Vector3.ZERO, "da_mao": false}
@@ -1199,7 +1304,7 @@ func _rapida() -> void:
 
 func _caminhoes() -> void:
 	print("Caminhão extra")
-	await novo_mundo()
+	await novo_mundo(true)
 	Partida.saldo = 1e6
 	perto(Partida.preco("vaga"), 15000, 0, "custa $ 15.000")
 	ok(not m.pode_colocar("vaga", Vector2i(20, 5), 0) and not m.pode_colocar("vaga", Vector2i(20, -7), 2) and not m.pode_colocar("vaga", Vector2i(20, -6), 0), "só cabe encostado na rua e de frente para ela")
@@ -1511,6 +1616,7 @@ func _ranking_com_servidor(porta: int) -> void:
 	var fabrica: Array = m.planta()
 	Partida.vender(1)
 	var final := Partida.tempo_final
+	perto(final, 8400.0 + 10200.0, 60.0, "o tempo final inclui as 2h50 com o jogo fechado")
 	ok(m.hud._tela.visible and "Enviando" in m.hud._t_texto.text, "ao bater a meta, avisa que está enviando")
 	while Rede._enviando or "Enviando" in Rede.resultado:
 		await get_tree().process_frame
@@ -1685,13 +1791,15 @@ func _cumpriu(i: int, o_que: String) -> void:
 
 func _missoes() -> void:
 	print("Missões")
-	await novo_mundo()
+	await novo_mundo(true)
 	var saldo := Partida.saldo
 	await passos(1.2)
-	ok(Partida.missao == 0 and "1 DE 16" in m.hud._mi_num.text and m.hud._mi_nome.text == "Primeira ordenha", "começa na missão 1, mostrada na tela")
+	ok(Partida.missao == 0 and "1 DE 16" in m.hud._mi_num.text and m.hud._mi_nome.text == "Primeiro pote", "começa na missão 1, mostrada na tela")
 	m.prender_vaca(m.vacas[0], m.pecas[0])
+	m.jogador.pegar(m.criar_produto(Vector3(7, 1, 15)))
 	m._missao_espera = 0.0
-	await _cumpriu(0, "vaca na plataforma")
+	await _cumpriu(0, "um pote na mão")
+	m.jogador.largar()
 	await get_tree().process_frame
 	ok(m.hud._feita.visible and "Canteiros" in m.hud._feita_premio.text, "o aviso diz o prêmio")
 	ok(Partida.saldo <= saldo, "missão não dá dinheiro")

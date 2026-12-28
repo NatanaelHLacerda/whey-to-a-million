@@ -6,7 +6,7 @@ const FORMATO := 2
 # Assinatura: um arquivo alterado por fora não abre. Só atrapalha: quem desmontar o jogo acha a chave.
 const SELO := "4b4fc1669edb040790f885f576f4c51faed7243d4274da3447b5d927356742ec"
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
-const PARTIDA := ["saldo", "faturamento", "tempo", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao", "consertos"]
+const PARTIDA := ["saldo", "faturamento", "tempo", "inicio", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao", "consertos"]
 const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "lote", "_ativo"]
 const PECA_SIMPLES := ["tipo", "celula", "giro"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
@@ -149,7 +149,7 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 	d.vacas = []
 	for v: Vaca in mundo.vacas:
 		ordem[v] = d.vacas.size()
-		d.vacas.append(_campos(v, VACA).merged(_corpo(v)).merged({"na_mao": v.segurado}))
+		d.vacas.append(_campos(v, VACA).merged(_corpo(v)).merged({"na_mao": v.segurado and v.cercado == null}))
 	d.pecas = []
 	for p: Peca in mundo.pecas + ([j.movendo] if j.movendo else []):
 		var q := _campos(p, PECA_SIMPLES if p.tipo in Dados.POR_METRO else PECA)
@@ -169,6 +169,8 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 	var sobraram := _tirar_caixas(d)
 	var versao_atual := Partida.versao
 	_por(Partida, PARTIDA, d.partida)
+	if Partida.inicio <= 0.0:      # partida de quando o cronômetro parava na pausa: segue de onde estava
+		Partida.inicio = Rede.relogio.call() - Partida.tempo
 	Partida.mudou_versao = Partida.mudou_versao or Partida.versao != versao_atual
 	for q: Dictionary in d.produtos:
 		var o: Produto = mundo.criar_produto(q.onde.origin)
@@ -195,7 +197,7 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 				mundo.por_peca("tubo", Vector2i(0, z), 0)
 	mundo.recalcular()
 	_por_caminhao(mundo.caminhao, d.caminhao)
-	for i in sobraram:      # em pé, ao lado da porteira por onde chegam as vacas
+	for i in sobraram:      # em pé, perto da cerca
 		mundo.criar_produto(mundo.ENTRADA + Vector3(-6.0 + (i % 24) * 0.5, 0.02 + (i / 96) * 0.43, 2.5 + (i / 24 % 4) * 0.5))
 	_por(mundo.jogador, JOGADOR, d.jogador)
 	mundo.jogador.trocar(mini(mundo.jogador.ferramenta, 2))

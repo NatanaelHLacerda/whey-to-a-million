@@ -58,7 +58,6 @@ func _chao() -> void:
 	Malhas.caixa(self, Vector3(54, 0.03, 4), Vector3(23, 0.005, -9), Color("a99b84"))
 	var terra := Color("c7a877")
 	Malhas.caixa(self, Vector3(200, 0.04, 6), Vector3(150, -0.06, -9), terra)
-	Malhas.caixa(self, Vector3(6, 0.04, 40), Vector3(15, -0.06, 70), terra)
 	Malhas.caixa(self, Vector3(300, 0.04, 6), Vector3(100, -0.055, 92), terra)
 	Malhas.caixa(self, Vector3(6, 0.04, 102), Vector3(248, -0.05, 42), terra)
 
@@ -122,7 +121,7 @@ func _em(p: Vector3, esc := 1.0, giro := 0.0) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, giro).scaled(Vector3.ONE * esc), p)
 
 
-## Cerca de 1,5 m com dois portões: vacas (sul) e caminhão (leste). Começa de madeira; a moderna é o prêmio do $ 1.000.000.
+## Cerca de 1,5 m com um portão, o do caminhão (leste). Começa de madeira; a moderna é o prêmio do $ 1.000.000.
 func _cerca() -> void:
 	var antiga := _da_cerca
 	_da_cerca = Node3D.new()
@@ -137,14 +136,14 @@ func _cerca() -> void:
 			var a := -50.0 + i * 2.5
 			var meio := b * Vector3(a + 1.25, 0, -50.3)
 			var pe := b * Vector3(a, 0, -50.3)
-			if moderna and (absf(pe.x - 15.0) < 2.9 and pe.z > 0 or absf(pe.z + 9.0) < 4.1 and pe.x > 0):
+			if moderna and absf(pe.z + 9.0) < 4.1 and pe.x > 0:
 				pass      # no portão moderno, só as colunas dele
 			else:
 				postes.append(Transform3D(b, pe))
 			if i % 4 == 0 and not postes.is_empty() and postes[-1].origin.is_equal_approx(pe):
 				altos.append(postes[-1])
 				luzes.append(_em(b * Vector3(a, 3.0 if moderna else 1.72, -50.3), 1.7 if moderna else 1.0))
-			var portao := absf(meio.x - 15.0) < 3.0 and meio.z > 0 or absf(meio.z + 9.0) < 3.6 and meio.x > 0
+			var portao := absf(meio.z + 9.0) < 3.6 and meio.x > 0
 			if not portao:
 				vaos.append(Transform3D(b, meio))
 	if moderna:
@@ -161,7 +160,6 @@ func _cerca() -> void:
 			_parte(Vector3(2.5, 0.16, 0.06), y, Color("a87549"), vaos)
 	_lampadas = _multi(_bola(0.13), Color("ffe08a"), luzes)
 	_lampadas.reparent(_da_cerca)
-	_portao(Vector3(15, 0, 50.3), 0.0, 5.0, "VACAS")
 	_portao(Vector3(50.3, 0, -9), 90.0, 7.5, "CAMINHÃO")
 	if antiga:
 		antiga.queue_free()
@@ -396,7 +394,6 @@ func _asfaltar() -> void:
 	Malhas.caixa(_estrada, Vector3(200, 0.06, 7), Vector3(150, -0.05, -9), asfalto)
 	Malhas.caixa(_estrada, Vector3(7, 0.06, 109), Vector3(248, -0.04, 42), asfalto)
 	Malhas.caixa(_estrada, Vector3(306, 0.06, 7), Vector3(98, -0.045, 92), asfalto)
-	Malhas.caixa(_estrada, Vector3(7, 0.06, 38), Vector3(15, -0.05, 70), asfalto)
 	var faixas: Array[Transform3D] = []
 	for i in 56:
 		faixas.append(_em(Vector3(-2.0 + i * 4.4, 0.028 if i < 12 else -0.01, -9)))

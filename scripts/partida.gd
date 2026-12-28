@@ -12,8 +12,9 @@ signal mudou          # compra, skill ou venda: hora de salvar
 
 var saldo: float
 var faturamento: float
-var tempo: float
-var tempo_final: float
+var tempo: float                   # segundos com a fazenda andando: dia e noite, vacas e potes por minuto
+var inicio: float                  # a hora do mundo em que a partida começou. O cronômetro sai daqui e nunca para
+var tempo_final: float             # o cronômetro ao bater a meta, ou 0
 var jogando: bool
 var visitando := false             # fazenda de outro jogador: as máquinas andam, mas nada conta
 var compradas: Dictionary          # quantas unidades de cada tipo já foram compradas
@@ -42,6 +43,7 @@ func reiniciar() -> void:
 	saldo = Dados.SALDO_INICIAL
 	faturamento = 0.0
 	tempo = 0.0
+	inicio = 0.0
 	tempo_final = 0.0
 	jogando = false
 	compradas = {"posto": 1}         # o do começo conta no aumento de 5%
@@ -52,7 +54,7 @@ func reiniciar() -> void:
 	missao = 0
 	consertos = 0
 	curvas = 0
-	versao = ProjectSettings.get_setting("application/config/version")
+	versao = Dados.REGRAS
 	mudou_versao = false
 	numero = Crypto.new().generate_random_bytes(16).hex_encode()
 	fora = ""
@@ -61,7 +63,16 @@ func reiniciar() -> void:
 	_gasto_t = 0.0
 
 
+## O cronômetro da corrida até a meta: conta na pausa e com o jogo fechado. O servidor confere pelo relógio dele.
+func cronometro() -> float:
+	if tempo_final > 0.0:
+		return tempo_final
+	return maxf(tempo, Rede.relogio.call() - inicio) if inicio > 0.0 else tempo
+
+
 func passo(dt: float) -> void:
+	if inicio <= 0.0:
+		inicio = Rede.relogio.call() - tempo
 	tempo += dt
 	_gasto_t += dt
 	if _gasto_t >= GASTO_S:
@@ -82,12 +93,39 @@ func hora() -> float:
 	return fmod(Dados.HORA_INICIAL + tempo / Dados.SEGUNDOS_POR_HORA, 24.0)
 
 
-func preco(tipo: String) -> float:
+func preco(tipo: String, depois := 0) -> float:
 	var base: float = Dados.RACAS[tipo].preco if Dados.RACAS.has(tipo) else Dados.PECAS[tipo].preco
 	base *= _desconto(tipo)
 	if tipo in Dados.POR_METRO:
 		return base
-	return roundf(base * pow(Dados.AUMENTO, compradas.get(tipo, 0)))
+	return roundf(base * pow(Dados.AUMENTO, compradas.get(tipo, 0) + depois))
+
+
+## A vaca já vem na plataforma: o preço é a soma das duas. As raças que dividem a plataforma vêm completas.
+func preco_vaca(raca: String, n: int, com_plataforma := true) -> float:
+	var total := preco("cercado") if com_plataforma else 0.0
+	for i in n:
+		total += preco(raca, i)
+	return total
+
+
+func comprar_vaca(raca: String, n: int, com_plataforma := true) -> bool:
+	var valor := preco_vaca(raca, n, com_plataforma)
+	if not _cobrar(valor):
+		return false
+	compradas[raca] = compradas.get(raca, 0) + n
+	if com_plataforma:
+		compradas["cercado"] = compradas.get("cercado", 0) + 1
+	mudou.emit()
+	return true
+
+
+func _cobrar(valor: float) -> bool:
+	if not pode_pagar(valor):
+		aviso.emit("Saldo negativo: compras bloqueadas" if saldo < 0 else "Falta dinheiro: custa " + Dados.dinheiro(valor))
+		return false
+	saldo -= valor
+	return true
 
 
 ## Custo de construir n metros, já descontando os metros grátis do início.
@@ -107,10 +145,8 @@ func pode_pagar(valor: float) -> bool:
 func comprar(tipo: String, n := 1) -> bool:
 	var metro := tipo in Dados.POR_METRO
 	var valor := preco_metros(tipo, n) if metro else preco(tipo)
-	if not pode_pagar(valor):
-		aviso.emit("Saldo negativo: compras bloqueadas" if saldo < 0 else "Falta dinheiro: custa " + Dados.dinheiro(valor))
+	if not _cobrar(valor):
 		return false
-	saldo -= valor
 	if metro:
 		metros_gratis -= mini(n, _gratis(tipo))
 	else:
@@ -155,7 +191,7 @@ func vender(potes: int) -> void:
 	for i in range(int(antes / cada) + 1, int(faturamento / cada) + 1):
 		quebrou.emit(i)
 	if antes < Dados.META and faturamento >= Dados.META:
-		tempo_final = tempo
+		tempo_final = cronometro()
 		venceu.emit()
 	for i in range(1, Dados.PATENTES.size()):
 		if antes < Dados.PATENTES[i].meta and faturamento >= Dados.PATENTES[i].meta:
