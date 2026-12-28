@@ -123,6 +123,10 @@ func _ready() -> void:
 	if Rede.voltou and Partida.tempo > 0.0:
 		continuar()
 		avisar("De volta à sua fazenda")
+	elif Rede.ligada() and Rede.respondeu and not Rede.soube_mapa:      # quem já jogava antes dos mapas fica sabendo aqui
+		nota_inicial("Novidade: o mapa da sua fazenda passa a ser enviado, sem o seu nome, para o futuro mentor do jogo aprender. Para desligar: tecla O.")
+		Rede.soube_mapa = true
+		Rede.gravar()
 	Rede.voltou = false
 	if Rede.ligada() and not Rede.respondeu:
 		_jogador.abrir()

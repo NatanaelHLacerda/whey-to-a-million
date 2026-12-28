@@ -66,6 +66,14 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 - **Limite do dia:** `VOZ_POR_DIA` em `funcao.py`, 300 mil mensagens, ou umas 8 horas de fala para um ouvinte. São no máximo uns 55 centavos de dólar por dia. Ao chegar nele, a voz para até as 21 h de Brasília e as visitas continuam.
 - **Menores de idade:** a Lei 15.211/2025 (ECA Digital), no artigo 21, pede que a conversa entre jogadores venha limitada por padrão. Por isso o jogo pergunta antes de ligar.
 
+## Mapas para o mentor (ficha 08)
+
+- **Como funciona:** a cada 5 minutos de jogo, o mapa da fazenda vem para cá, por padrão. O servidor conta as peças, calcula o que cada etapa aguenta e mede os potes por minuto.
+- **Sem nome:** o mapa fica guardado com um número sorteado. Só o registro do próprio jogador sabe qual é o número, para atualizar e apagar.
+- **Comparar:** `/parecidas` devolve a fazenda de quem pergunta e até 3 parecidas que rendem mais. Nada no jogo usa isso ainda; é para o rádio.
+- **Quantos chegaram:** aparece na página de métricas.
+- **Apagar:** some quando o jogador desliga (tecla O), apaga os dados ou passa 180 dias sem enviar.
+
 ## Bom saber
 
 - O aviso de gasto olha a conta inteira da AWS, não só o jogo. Ele avisa, mas não desliga nada, e pode levar algumas horas.

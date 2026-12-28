@@ -4,6 +4,7 @@ extends ColorRect
 
 const CONVITE := "Escolha um nome para entrar no ranking mundial e visitar as fazendas dos outros.\nNo ranking, todos verão o seu nome, o seu tempo, as skills e a planta da sua fábrica.\nNão pedimos e-mail nem senha, e recomendamos não usar o seu nome completo."
 const DADOS := "Aceito enviar também dados de jogo: gargalo, skills escolhidas e velocidade do jogo no meu computador.\nEles são somados aos de todos os jogadores, sem o meu nome, e servem para melhorar o jogo."
+const MAPA := "O mapa da sua fazenda também é enviado, sem o seu nome, para o futuro mentor do jogo aprender. Para desligar: tecla O."
 
 var hud: Hud
 var _nome := LineEdit.new()
@@ -55,6 +56,7 @@ func _ready() -> void:
 	_aceito.add_theme_icon_override("checked", _caixa(true))
 	_aceito.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(_aceito)
+	hud._rotulo(v, MAPA, 15, Color("cfe6ee"), HORIZONTAL_ALIGNMENT_CENTER)
 	_erro = hud._rotulo(v, "", 16, Color("ffc46b"), HORIZONTAL_ALIGNMENT_CENTER)
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -88,7 +90,7 @@ func abrir() -> void:
 	_entrar.text = "Guardar" if Rede.nome != "" else "Entrar no ranking"
 	_sem.text = "Voltar" if Rede.nome != "" else "Jogar sem ranking"
 	_apagar.text = "Apagar meus dados"
-	_apagar.visible = Rede.nome != "" or Rede.metrica
+	_apagar.visible = Rede.nome != "" or Rede.metrica or (Rede.respondeu and Rede.mapa)
 	visible = true
 
 
@@ -114,7 +116,7 @@ func _apagar_dados() -> void:
 	if not _certeza:
 		_certeza = true
 		_apagar.text = "Clique de novo"
-		_erro.text = "Apaga o seu nome, todos os seus tempos do ranking, a sua fazenda aberta e o VIP deste computador. Não dá para desfazer."
+		_erro.text = "Apaga o seu nome, todos os seus tempos do ranking, a sua fazenda aberta, o mapa dela e o VIP deste computador. Não dá para desfazer."
 		return
 	_erro.text = "Um momento..."
 	var e := await Rede.apagar_dados()

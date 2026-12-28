@@ -395,6 +395,51 @@ def juntos():
     ok(sorted(r) == [200] + [409] * 7, "8 pessoas pedindo o mesmo nome: só uma leva")
 
 
+def mapas():
+    print("Mapas para o mentor")
+    limpar()
+    def fabrica(n):
+        return [x for i in range(n) for x in (0, i, 0, 0, 2, i, 5, 0, 4, i, 10, 0, 5, i, 15, 0)]
+    def manda(j, n=1, passou=300, vendeu=0, **k):
+        T[0] += passou
+        j.t += passou
+        j.v = getattr(j, "v", 0) + vendeu * 130
+        d = {"chave": j.chave, "partida": j.partida, "versao": "0.14.0", "tempo": j.t * 1000, "fat": j.v, "missao": 2, "gargalo": "leite", "planta": fabrica(n), "vacas": [x for i in range(n) for x in (i * 4, 4)], "skills": ["pasto"]}
+        return pedir("/mapa", {**d, **k})
+    acha = lambda j: pedir("/parecidas", {"chave": j.chave})
+    ana, bia, caio, longe = Jogo(), Jogo(), Jogo(), Jogo()
+    ana.nome("Ana do Leite")
+    ok(acha(ana)[0] == 404 and manda(ana, 4)[1] == {"guardado": True}, "o mapa chega sem precisar abrir a fazenda")
+    r = acha(ana)[1]
+    ok(r["eu"]["cabe"] == {"leite": 28.8, "coleta": 40.0, "maquinas": 40.0, "embaladoras": 60.0} and r["eu"]["teto"] == 28.8 and r["eu"]["ppm"] is None and r["melhores"] == [], "ficha: o que cada etapa aguenta, e o ritmo ainda sem medida")
+    manda(ana, 4, vendeu=50)
+    ok(acha(ana)[1]["eu"]["ppm"] == 10.0, "50 potes em 5 minutos: 10 por minuto")
+    ok(manda(ana, 4, passou=10)[1] == {"guardado": False}, "mapa repetido em menos de 1 minuto não é gravado")
+    manda(ana, 4, passou=90, vendeu=15)
+    ok(acha(ana)[1]["eu"]["ppm"] == 10.0, "trecho curto não mede: vale a medida anterior")
+    for j, n, v in ((bia, 5, 125), (caio, 4, 9000), (longe, 40, 1500)):
+        manda(j, n)
+        manda(j, n, vendeu=v)
+    r = acha(ana)[1]
+    ok([x["ppm"] for x in r["melhores"]] == [28.8, 25.0], "acha as parecidas que rendem mais, e o ritmo não passa do que a fábrica aguenta")
+    ok(all(not set(x) & {"planta", "vacas", "nome", "jogador", "mapa"} for x in r["melhores"]) and r["melhores"][0]["fat"] == 1_000_000, "a resposta não tem nome nem planta, e o faturamento vem arredondado")
+    ok(acha(caio)[1]["melhores"] == [], "quem já é o melhor não recebe comparação pior")
+    ida = f.quem({"chave": ana.chave})
+    soltos = [i for i in f.tabela.scan()["Items"] if i["pk"].startswith("MAPA")]
+    ok(len(soltos) == 8 and not any(ida in repr(i) or "Ana" in repr(i) for i in soltos), "as fichas e as plantas ficam sem o jogador")
+    ok(pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["mapas"] == 4, "o painel conta os mapas")
+    manda(ana, 20)
+    ok(len([i for i in f.tabela.scan()["Items"] if i["pk"].startswith("MAPAS#")]) == 4, "a fazenda que cresce muda de faixa sem ficar repetida")
+    manda(ana, 4, partida=secrets.token_hex(16), tempo=1000, fat=0)
+    ok(acha(ana)[1]["eu"]["ppm"] is None, "nova partida começa sem medida")
+    ok([manda(bia, **k)[0] for k in ({"planta": [99, 0, 0, 0]}, {"vacas": [1, 0]}, {"skills": ["x"]}, {"gargalo": "x"}, {"fat": -1})] == [400] * 5, "mapa inválido é recusado")
+    ok(manda(bia, 1, planta=[4, 0, 0, 0], vacas=[], vendeu=9)[0] == 200, "fazenda sem vacas também vale")
+    ok(pedir("/mapa", {"chave": bia.chave, "tirar": True})[1] == {"tirado": True} and acha(bia)[0] == 404 and pedir("/mapa", {"chave": bia.chave, "tirar": True})[0] == 200, "desligar apaga o mapa")
+    for j in (ana, caio, longe):
+        pedir("/apagar", {"chave": j.chave})
+    ok(not [i for i in f.tabela.scan()["Items"] if "MAPA" in i["pk"] + i["sk"]], "apagar os dados apaga o mapa também")
+
+
 def iguais_ao_jogo():
     print("Mesmos números do jogo")
     g = open("../scripts/dados.gd", encoding="utf-8").read()
@@ -408,10 +453,12 @@ def iguais_ao_jogo():
     d = lambda n: int(re.search(rf"^const {n} := (\d+)", g, re.M)[1])
     conta = lambda n: len(re.findall(r'^\t"', re.search(rf"^const {n} := \[\n(.*?)^\]", g, re.S | re.M)[1], re.M))
     ok((len(re.findall(r'^\t"\w+": \{"nome"', re.search(r"^const RACAS := \{\n(.*?)^\}", g, re.S | re.M)[1], re.M)), conta("FALAS"), d("PERSONAGENS"), open("../scripts/missoes.gd", encoding="utf-8").read().count('"premio":')) == (f.RACAS_VACA, f.FALAS, f.PERSONAGENS, f.MISSOES), "raças, falas, personagens e missões")
+    ok([float(x) for x in re.findall(r'"lps": ([\d.]+)', g)] == f.LEITE and [float(re.search(rf'"{p}": \{{.*?"ppm": ([\d.]+)', g)[1]) for p in ("posto", "maquina", "embaladora")] == [10, 10, 15], "leite das raças e potes por minuto das máquinas")
+    ok([re.search(rf"^const {n} := ([\d.]+)", g, re.M)[1] for n in ("SK_LEITE", "SK_CAPACIDADE", "SK_LITROS", "LITROS_POTE")] == ["1.2", "1.25", "120.0", "150.0"], "skills que mudam o leite e a capacidade")
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, voz, vip, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, voz, vip, mapas, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

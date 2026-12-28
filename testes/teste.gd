@@ -1344,6 +1344,47 @@ func _relogio() -> float:
 
 
 ## Anda a partida em saltos de 4 segundos, esperando cada sinal chegar.
+func _mapa_agora() -> void:
+	Rede._espera_mapa = 0.0
+	for i in 3:
+		await get_tree().process_frame
+	while Rede._mapa_indo:
+		await get_tree().process_frame
+
+
+func _mapas_do_mentor() -> void:
+	var quantos := func() -> int: return int((await Rede._pedir("/painel/dados", {"senha": "senha-de-teste"})).dados.mapas)
+	await _mapa_agora()
+	var r := await Rede._pedir("/parecidas", {"chave": Rede.chave})
+	ok(await quantos.call() == 1 and r.codigo == 200 and r.dados.eu.gargalo == m.gargalo() and int(r.dados.eu.pecas.maquina) == m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina").size(), "o mapa chega ao servidor com a fábrica certa")
+	perto(Rede._espera_mapa, Dados.MAPA_S, 5.0, "o próximo vai em 5 minutos")
+	m.hud.abrir_preferencias(true)
+	ok(m.hud._prefs._mapa.text == "LIGADO", "Preferências mostra o mapa ligado")
+	m.hud._prefs._mapa.pressed.emit()
+	await _mapa_agora()
+	ok(m.hud._prefs._mapa.text == "DESLIGADO" and await quantos.call() == 0 and not Rede.tirar_mapa, "desligar apaga o mapa do servidor")
+	await _mapa_agora()
+	ok(await quantos.call() == 0, "e ele não volta sozinho")
+	m.hud._prefs._mapa.pressed.emit()
+	m.hud.abrir_preferencias(false)
+	await _mapa_agora()
+	ok(await quantos.call() == 1, "ligar manda de novo")
+	var certo := Rede.servidor
+	Rede.servidor = "http://127.0.0.1:1"
+	Rede.definir_mapa(false)
+	await _mapa_agora()
+	Rede.carregar()
+	ok(Rede.tirar_mapa and not Rede.mapa, "sem internet, o pedido de apagar fica guardado")
+	Rede.servidor = certo
+	await _mapa_agora()
+	ok(not Rede.tirar_mapa and await quantos.call() == 0, "e é feito quando ela volta")
+	Rede.definir_mapa(true)
+	Rede.soube_mapa = false
+	await _mapa_agora()
+	ok(await quantos.call() == 0, "quem já jogava antes só envia depois de ser avisado")
+	Rede.soube_mapa = true
+
+
 func _avancar(seg: float, por_s := 0.0) -> void:
 	var ate := Partida.tempo + seg
 	while Partida.tempo < ate:
@@ -1444,8 +1485,11 @@ func _ranking_com_servidor(porta: int) -> void:
 	Rede.carregar()
 	ok(Rede.nome == "Zé do Whey" and Rede.respondeu and Rede.chave.length() == 64, "nome e chave ficam no computador, fora da partida")
 
+	ok(Rede.mapa and Rede.soube_mapa and "sem o seu nome" in TelaJogador.MAPA, "o mapa vai por padrão, e a primeira tela conta isso")
+
 	# partida inteira: 2h20, com skills e uma fábrica de verdade
 	await _fabrica()
+	await _mapas_do_mentor()
 	ok(not m.hud._jogador.visible, "na segunda vez, não pergunta mais")
 	_aprender([])
 	var ordem := ["pasto", "reguladas", "coleta", "lote"]

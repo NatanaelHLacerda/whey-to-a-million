@@ -1,4 +1,5 @@
 [
+ {"versao": "0.14.0", "data": "2026-12-28", "itens": ["O mapa da sua fazenda passa a ser enviado, sem o seu nome, para o futuro mentor do jogo aprender.", "Para desligar e apagar o mapa: tecla O, Mapa da fazenda."]},
  {"versao": "0.13.0", "data": "2026-12-28", "itens": ["Site do jogo e lançador, que mantém o jogo sempre na versão nova.", "Fazenda VIP: nome dourado com coroa e moldura na lista. É só aparência.", "O ícone do jogo agora é uma vaquinha."]},
  {"versao": "0.12.0", "data": "2026-12-28", "itens": ["Voz nas visitas: quem está a até 10 metros se ouve, sem apertar nada.", "Preferências (tecla O): desligue a voz geral, o seu microfone ou só uma pessoa.", "A tecla N liga e desliga o microfone."]},
  {"versao": "0.11.0", "data": "2026-12-28", "itens": ["Visite as fazendas dos outros jogadores pela tecla V.", "Quem está na mesma fazenda se vê como personagem, ao vivo.", "Escolha entre 20 personagens e use falas prontas pela tecla C."]},

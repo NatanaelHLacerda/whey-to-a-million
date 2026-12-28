@@ -201,7 +201,7 @@ def termos():
 def privacidade():
     contato = os.environ.get("CONTATO", "")
     return pagina("Privacidade", f"""<section class="folha texto"><h1>Privacidade</h1><p>O jogo e o site guardam o mínimo para funcionar.</p>
-<h2>No jogo</h2><ul><li>O nome que você escolheu, os seus tempos no ranking e, se você abrir a fazenda, o que os visitantes veem nela.</li><li>Dados de jogo somados aos de todos, sem o seu nome, só se você aceitar.</li><li>A voz passa pelo servidor na hora e não é gravada.</li></ul>
+<h2>No jogo</h2><ul><li>O nome que você escolheu, os seus tempos no ranking e, se você abrir a fazenda, o que os visitantes veem nela.</li><li>Dados de jogo somados aos de todos, sem o seu nome, só se você aceitar.</li><li>O mapa da sua fazenda: peças, vacas, skills, faturamento e ritmo de produção. Vai por padrão, para o futuro mentor do jogo aprender e comparar fazendas. Fica guardado com um número, sem o seu nome, por até 180 dias depois do último envio. Para desligar e apagar: tecla O, Mapa da fazenda.</li><li>A voz passa pelo servidor na hora e não é gravada.</li></ul>
 <h2>No site</h2><ul><li>Um cookie que mantém você conectado por 1 dia. Não há cookies de propaganda nem de rastreio.</li><li>Dos seus pedidos: o valor, as datas e a situação. Ficam guardados pelo prazo das regras de impostos.</li></ul>
 <h2>No pagamento</h2><p>O nome e o CPF que você digita vão direto para o Asaas, que recebe o Pix e guarda esses dados conforme as regras dele. O site não guarda nenhum dos dois.</p>
 <h2>Onde fica</h2><p>Os servidores são da Amazon Web Services, em São Paulo.</p>

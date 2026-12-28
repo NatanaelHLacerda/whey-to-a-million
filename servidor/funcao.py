@@ -19,6 +19,9 @@ O que fica na tabela (pk / sk):
   VOZ           / <dia>          quantas mensagens de voz passaram no dia. A voz em si nunca é guardada
   ENTRA#<código>/ A              código de uso único para entrar no site, embaralhado. Vale 15 minutos
   SITE          / A              o endereço do site
+  JOG#<jogador> / MAPA           o número do mapa deste jogador. Serve para atualizar e para apagar
+  MAPAS#<faixa> / <número>       a ficha da fazenda, sem nome, que o mentor compara (ficha 08)
+  MAPA#<número> / A              a planta inteira, também sem nome
 
 O VIP é o campo `vip` em JOG#<jogador> / A: a hora em que ele acaba. Quem escreve é o site (pasta site), que
 também guarda aqui SESSAO#, PEDIDO# e JOG#<jogador> / PED#.
@@ -27,6 +30,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -64,6 +68,9 @@ LOTACAO = 12                 # pessoas em uma fazenda, com o dono
 VOZ_CM = 1200                # a voz vai a quem está a até 12 m. O jogo corta em 10: a folga é para quem está andando
 VOZ_LETRAS = 4000            # 0,2 segundo de voz tem perto de 2.200
 VOZ_POR_DIA = 300_000        # mensagens por dia em todas as fazendas: perto de 50 centavos de dólar
+LEITE = [5, 7.5, 10, 12.5, 15]          # litros por segundo de cada raça, na ordem de RACAS em dados.gd
+MAPA_CADA = 60               # segundos entre dois mapas do mesmo jogador
+MAPA_JANELA = 240            # segundos de jogo para medir os potes por minuto
 RACAS_VACA, FALAS, PERSONAGENS, MISSOES = 5, 9, 20, 16
 
 
@@ -621,6 +628,9 @@ def apagar(d):
     jog = quem(d)
     fechar(jog)
     itens = tudo_de("JOG#" + jog)
+    for i in itens:
+        if i["sk"] == "MAPA":
+            tirar_mapa(i)
     with tabela.batch_writer() as lote:
         for i in itens:
             if i["sk"].startswith("MEL#"):
@@ -630,6 +640,99 @@ def apagar(d):
                 lote.delete_item(Key={"pk": "NOME#" + i["miolo"], "sk": "A"})
             lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
     return {"apagados": len(itens)}
+
+
+# ------------------------------------------------------------------ mapas para o mentor
+
+def ficha(planta, vacas, sk):
+    """O resumo da fazenda. Aqui as contas são exatas: o mentor só explica, não calcula."""
+    n = dict.fromkeys(PECAS, 0)
+    for tipo in planta[::4]:
+        n[PECAS[tipo]] += 1
+    racas = [vacas[1::2].count(r) for r in range(RACAS_VACA)]
+    vezes = 1.25 ** (("reguladas" in sk) + ("maxima" in sk))
+    leite = sum(q * l for q, l in zip(racas, LEITE)) * 1.2 ** (("pasto" in sk) + ("rebanho" in sk)) * 60 / (120 if "concentrado" in sk else 150)
+    cabe = {"leite": leite, "coleta": n["posto"] * 10 * vezes, "maquinas": n["maquina"] * 10 * vezes, "embaladoras": n["embaladora"] * 15 * vezes}
+    return {"pecas": n, "racas": racas, "skills": sk, "cabe": {k: round(v, 1) for k, v in cabe.items()}, "teto": round(min(cabe.values()), 1)}
+
+
+def faixa(f):
+    """Fazendas de tamanho parecido ficam juntas: cada faixa tem o dobro do leite da anterior."""
+    return int(math.log2(f["cabe"]["leite"] + 1))
+
+
+def tirar_mapa(velho):
+    with tabela.batch_writer() as lote:
+        lote.delete_item(Key={"pk": f"MAPAS#{int(velho['faixa'])}", "sk": velho["mapa"]})
+        lote.delete_item(Key={"pk": "MAPA#" + velho["mapa"], "sk": "A"})
+
+
+def mapa(d):
+    jog = quem(d)
+    velho = pegar("JOG#" + jog, "MAPA")
+    if d.get("tirar") is True:
+        if velho:
+            tirar_mapa(velho)
+            tabela.delete_item(Key={"pk": "JOG#" + jog, "sk": "MAPA"})
+        return {"tirado": True}
+    partida, versao, planta, sk = texto(d, "partida", PARTIDA), texto(d, "versao", VERSAO), d.get("planta"), d.get("skills")
+    tempo, fat, missao = inteiro(d, "tempo", 0, 10 ** 12) // 1000, inteiro(d, "fat", 0, 10 ** 12), inteiro(d, "missao", 0, MISSOES)
+    if not planta_certa(planta) or not skills_certas(sk) or d.get("gargalo") not in GARGALOS:
+        raise Erro(400, "campo inválido: planta, skills ou gargalo")
+    vacas, hora = vacas_certas(d, planta), int(agora())
+    if velho and hora - int(velho["hora"]) < MAPA_CADA:
+        return {"guardado": False}
+    f = {**ficha(planta, vacas, sk), "fat": fat, "missao": missao, "gargalo": d["gargalo"], "versao": versao, "ppm": None}
+    marco = {"partida": partida, "tempo": tempo, "fat": fat}
+    if velho and velho["partida"] == partida:
+        andou, ganhou = tempo - int(velho["tempo"]), fat - int(velho["fat"])
+        if andou >= MAPA_JANELA and ganhou >= 0:        # o ritmo de verdade, e nunca mais do que a fábrica aguenta
+            f["ppm"] = round(min(ganhou / POTE * 60 / andou, f["teto"]), 1)
+        elif 0 <= andou < MAPA_JANELA and ganhou >= 0:  # ainda é cedo para medir: vale a medida anterior
+            marco = {k: velho[k] for k in marco}
+            f["ppm"] = json.loads(velho["ficha"])["ppm"]
+            if f["ppm"] is not None:
+                f["ppm"] = min(f["ppm"], f["teto"])
+    num, onde, expira = velho["mapa"] if velho else secrets.token_hex(12), faixa(f), hora + 180 * DIA
+    resumo = json.dumps(f, separators=(",", ":"), ensure_ascii=False)
+    tudo = zlib.compress(json.dumps({"planta": planta, "vacas": vacas}, separators=(",", ":")).encode(), 9)
+    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "MAPA", "mapa": num, "faixa": onde, "hora": hora, "expira": expira, "ficha": resumo, **marco},
+                      "ConditionExpression": Attr("hora").eq(velho["hora"]) if velho else Attr("pk").not_exists()}),
+             ("Put", {"Item": {"pk": f"MAPAS#{onde}", "sk": num, "expira": expira, "ficha": resumo}}),
+             ("Put", {"Item": {"pk": "MAPA#" + num, "sk": "A", "expira": expira, "tudo": tudo}})]
+    if velho and int(velho["faixa"]) != onde:
+        acoes.append(("Delete", {"Key": {"pk": f"MAPAS#{int(velho['faixa'])}", "sk": num}}))
+    if not juntas(*acoes):
+        raise Erro(503, "tente de novo")
+    return {"guardado": True}
+
+
+def distancia(a, b):
+    """Zero é igual. Conta o tamanho de cada etapa, os caminhões e as skills."""
+    d = sum(abs(math.log((a["cabe"][k] + 1) / (b["cabe"][k] + 1))) for k in a["cabe"])
+    d += abs(math.log((a["pecas"]["vaga"] + 1) / (b["pecas"]["vaga"] + 1)))
+    return d + 0.15 * len(set(a["skills"]) ^ set(b["skills"]))
+
+
+def parecidas(d):
+    """A minha fazenda e até 3 parecidas que rendem mais. Sem nome, sem planta e com o faturamento arredondado."""
+    eu = pegar("JOG#" + quem(d), "MAPA")
+    if not eu:
+        raise Erro(404, "a sua fazenda ainda não chegou ao servidor")
+    minha, onde, achei = json.loads(eu["ficha"]), int(eu["faixa"]), []
+    for n in (onde - 1, onde, onde + 1):      # os números são sorteados: 100 de cada faixa já são uma boa amostra
+        for i in tabela.query(KeyConditionExpression=Key("pk").eq(f"MAPAS#{n}") & Key("sk").gte(secrets.token_hex(12)), Limit=100)["Items"] + \
+                tabela.query(KeyConditionExpression=Key("pk").eq(f"MAPAS#{n}"), Limit=100)["Items"]:
+            if i["sk"] != eu["mapa"]:
+                achei.append((i["sk"], json.loads(i["ficha"])))
+    achei = [f for f in dict(achei).values() if f["ppm"] is not None]
+    longe = lambda f: distancia(minha, f)
+    boas = sorted((f for f in achei if f["ppm"] > (minha["ppm"] or 0) * 1.1 and longe(f) < 3), key=longe)[:3]
+    return {"eu": minha, "comparadas": len(achei), "melhores": [{**f, "fat": int(float(f"{f['fat']:.1g}"))} for f in boas]}
+
+
+def quantos_mapas():
+    return sum(tabela.query(KeyConditionExpression=Key("pk").eq(f"MAPAS#{n}"), Select="COUNT")["Count"] for n in range(18))
 
 
 # ------------------------------------------------------------------ VIP e site
@@ -698,7 +801,7 @@ def entrar(d, ip, campo):
 
 
 def painel_dados(d):
-    r = {"pontos": [int(x) for x in PONTOS_EM], "versoes": [], "fazendas": fazendas({})["lista"]}
+    r = {"pontos": [int(x) for x in PONTOS_EM], "versoes": [], "fazendas": fazendas({})["lista"], "mapas": quantos_mapas()}
     versoes = (pegar("VERSOES") or {}).get("v", set())
     for v in sorted(versoes, key=lambda x: [int(n) for n in x.split(".")], reverse=True)[:10]:
         soma = {}
@@ -751,7 +854,7 @@ def atender(metodo, caminho, q, corpo, ip):
         if caminho == "/site":
             return site()
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/vip": vip, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/mapa": mapa, "/parecidas": parecidas, "/vip": vip, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
     if metodo != "POST" or not acao:
         raise Erro(404, "não existe")
     if len(corpo) > 700_000:

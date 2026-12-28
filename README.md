@@ -60,8 +60,11 @@ Este é o **protótipo 0.13**: as formas são simples de propósito, para testar
 - VIP (Esc, VIP): nome dourado com coroa e moldura na lista de fazendas. Só aparência; é pago por Pix no site
 - Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. O servidor fica na AWS
 
+- Mapa da fazenda enviado por padrão, sem o nome, para o futuro mentor aprender (ficha 08). Desliga na tecla O
+
 ## O que ainda falta
 
+- Rádio do Hermes, etapas 2 e 3 da ficha 08, já aprovada: `docs/fichas/08_radio_do_hermes.html`
 - Ranking por patente e faturamento, e as etapas 2 a 5 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
 - Do VIP: placa na entrada, cores e 6 enfeites (ficha 07)
 - Níveis 2 e 3 do manuseio

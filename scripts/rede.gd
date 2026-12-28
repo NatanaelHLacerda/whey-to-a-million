@@ -19,6 +19,9 @@ var pasta := "user://enviar"             # partidas terminadas que ainda não ch
 var chave: String                        # só quem tem esta chave usa o nome
 var nome: String
 var metrica: bool                        # aceitou enviar dados de jogo
+var mapa := true                         # envia o mapa da fazenda, sem o nome, para o mentor aprender (ficha 08)
+var soube_mapa := false                  # já foi avisado disso
+var tirar_mapa := false                  # desligou, e o servidor ainda precisa apagar o mapa
 var respondeu: bool                      # já escolheu entre jogar com ou sem ranking
 var cara := 0                            # o personagem que os outros veem
 var aberta := false                      # a minha fazenda recebe visitas
@@ -46,6 +49,9 @@ var _ocupado := false
 var _enviando := false
 var _caiu := false
 var _metrica_em := 0.0     # quando chegou o último sinal com métricas
+var _espera_mapa := Dados.MAPA_PRIMEIRO_S
+var _mapa_indo := false
+var _sem_mapas := false    # o servidor ainda não conhece os mapas
 var _quadros := 0
 var _quadros_s := 0.0
 
@@ -69,6 +75,9 @@ func carregar() -> void:
 	nome = c.get_value("jogador", "nome", "")
 	metrica = c.get_value("jogador", "metrica", false)
 	respondeu = c.get_value("jogador", "respondeu", false)
+	mapa = c.get_value("jogador", "mapa", true)
+	soube_mapa = c.get_value("jogador", "soube_mapa", false)
+	tirar_mapa = c.get_value("jogador", "tirar_mapa", false)
 	cara = clampi(c.get_value("jogador", "cara", 0), 0, Dados.PERSONAGENS - 1)
 	aberta = c.get_value("jogador", "aberta", false)
 	voz = c.get_value("jogador", "voz", false)
@@ -83,10 +92,18 @@ func carregar() -> void:
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "cara", "aberta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "cara", "aberta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos"]:
 		c.set_value("jogador", k, get(k))
 	c.save(arquivo)
 	mudou.emit()
+
+
+func definir_mapa(liga: bool) -> void:
+	mapa = liga
+	soube_mapa = true
+	tirar_mapa = not liga
+	_espera_mapa = Dados.MAPA_PRIMEIRO_S if liga else 0.0
+	gravar()
 
 
 func definir_voz(liga: bool) -> void:
@@ -109,6 +126,7 @@ func escolher(novo_nome: String, aceita: bool) -> String:
 		nome = r.dados.nome
 	metrica = aceita
 	respondeu = true
+	soube_mapa = true
 	gravar()
 	_espera_envio = 0.0      # um tempo que esperava pelo nome pode ir agora
 	return ""
@@ -117,18 +135,25 @@ func escolher(novo_nome: String, aceita: bool) -> String:
 func sem_ranking(aceita: bool) -> void:
 	metrica = aceita
 	respondeu = true
+	soube_mapa = true
 	gravar()
 
 
 func apagar_dados() -> String:
+	while _mapa_indo:      # senão ele chegaria depois de tudo apagado
+		await get_tree().process_frame
+	_espera_mapa = INF
 	var r := await _pedir("/apagar", {"chave": chave})
 	if r.codigo != 200:
+		_espera_mapa = Dados.MAPA_PRIMEIRO_S
 		return r.dados.get("erro", "Sem internet: não consegui apagar")
 	for f in DirAccess.get_files_at(pasta) if DirAccess.dir_exists_absolute(pasta) else PackedStringArray():
 		DirAccess.remove_absolute(pasta.path_join(f))
 	chave = Crypto.new().generate_random_bytes(32).hex_encode()
 	nome = ""
 	metrica = false
+	mapa = false
+	tirar_mapa = false
 	aberta = false
 	gravar()
 	return ""
@@ -142,6 +167,7 @@ func abriu(m: Node3D, salva: bool) -> void:
 	_pausado = 0.0
 	_espera = 0.0
 	_caiu = false
+	_espera_mapa = minf(_espera_mapa, Dados.MAPA_PRIMEIRO_S)
 	_metrica_em = 0.0
 	resultado = ""
 
@@ -172,6 +198,10 @@ func _process(_dt: float) -> void:
 	if _espera_envio <= 0.0:
 		_espera_envio = Dados.SINAL_S
 		_enviar_guardados()
+	if tirar_mapa and not _mapa_indo:
+		_espera_mapa -= d
+		if _espera_mapa <= 0.0:
+			_tirar_mapa()
 	if not Partida.jogando or d > 5.0:       # em pausa, ou o computador dormiu
 		_pausado += d
 		return
@@ -180,6 +210,35 @@ func _process(_dt: float) -> void:
 	_espera -= d
 	if _espera <= 0.0 and not _ocupado and Partida.tempo_final <= 0.0 and _envia():
 		_sinal()
+	if mapa and soube_mapa and visita.is_empty() and not _mapa_indo and not _sem_mapas:
+		_espera_mapa -= d
+		if _espera_mapa <= 0.0:
+			_mandar_mapa()
+
+
+## O mapa da fazenda, para o mentor comparar com as outras. O servidor guarda sem o nome.
+func _mandar_mapa() -> void:
+	_espera_mapa = Dados.MAPA_PRIMEIRO_S
+	if mundo.pecas.is_empty():
+		return
+	_mapa_indo = true
+	var c: Dictionary = mundo.sala._retrato()
+	c.merge({"chave": chave, "partida": Partida.numero, "versao": ProjectSettings.get_setting("application/config/version"), "tempo": roundi(Partida.tempo * 1000.0), "fat": roundi(Partida.faturamento), "gargalo": mundo.gargalo()})
+	var r := await _pedir("/mapa", c)
+	_mapa_indo = false
+	_sem_mapas = r.codigo == 404
+	if r.codigo == 200 and not tirar_mapa:
+		_espera_mapa = Dados.MAPA_S
+
+
+func _tirar_mapa() -> void:
+	_mapa_indo = true
+	_espera_mapa = Dados.MAPA_PRIMEIRO_S
+	var r := await _pedir("/mapa", {"chave": chave, "tirar": true})
+	_mapa_indo = false
+	if (r.codigo == 200 or r.codigo == 404) and tirar_mapa:
+		tirar_mapa = false
+		gravar()
 
 
 func _corpo() -> Dictionary:

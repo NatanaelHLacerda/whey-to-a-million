@@ -1,11 +1,12 @@
 class_name TelaPreferencias
 extends RefCounted
-## Tecla O, ou pela pausa: a voz geral, o microfone, o volume e quem silenciar.
+## Tecla O, ou pela pausa: a voz geral, o microfone, o volume, quem silenciar e o mapa para o mentor.
 
 var hud: Hud
 var fundo: Control
 var _voz: Button
 var _mic: Button
+var _mapa: Button
 var _volume := HSlider.new()
 var _aparelho := OptionButton.new()
 var _nivel := ProgressBar.new()
@@ -76,6 +77,8 @@ func _init(h: Hud) -> void:
 	_lista.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lista.add_theme_constant_override("separation", 8)
 	r.add_child(_lista)
+	Estilo.texto(dir, "MENTOR (EM BREVE)", 18, Estilo.TINTA, true)
+	_mapa = _chave(dir, "Mapa da fazenda", "Vai sem o seu nome, para ele aprender", func() -> void: Rede.definir_mapa(not Rede.mapa))
 	fundo.visible = false
 
 
@@ -137,6 +140,8 @@ func _pintar() -> void:
 	for x: Array in [[_voz, Rede.voz], [_mic, Rede.microfone]]:
 		x[0].text = "LIGADO" if x[1] and x[0] == _mic else "LIGADA" if x[1] else "DESLIGADO" if x[0] == _mic else "DESLIGADA"
 		Estilo.botao(x[0], Estilo.VERDE if x[1] else Estilo.CINZA, 16)
+	_mapa.text = "LIGADO" if Rede.mapa else "DESLIGADO"
+	Estilo.botao(_mapa, Estilo.VERDE if Rede.mapa else Estilo.CINZA, 16)
 	_feita = _gente()
 	for f in _lista.get_children():
 		f.queue_free()
