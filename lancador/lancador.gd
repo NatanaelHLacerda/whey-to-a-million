@@ -73,7 +73,7 @@ func procurar() -> void:
 		_diz(erro)
 		_botao("Tentar de novo")
 	print("lancador: ", _estado.text)
-	if "--jogar" in _args:
+	if "--jogar" in _args and _instalado():
 		_apertou()
 
 

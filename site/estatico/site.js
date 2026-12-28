@@ -7,6 +7,7 @@
   document.querySelectorAll(".baixe").forEach(function (b) {
     if (!linux) return;
     var l = b.querySelector("[data-sistema=linux]"), w = b.querySelector("[data-sistema=windows]");
+    if (!l || !w) return;      // na capa, os botões são de comprar
     b.insertBefore(l, w); l.classList.remove("claro"); w.classList.add("claro");
   });
 

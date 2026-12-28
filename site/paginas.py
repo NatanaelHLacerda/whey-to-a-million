@@ -73,7 +73,7 @@ def _botoes():
 
 def inicio():
     nova = NOVIDADES[0] if NOVIDADES else None
-    passos = [("Ordenhe", "Prenda a vaca na plataforma. O leite sai pelo tubo."), ("Ligue os tubos", "Cada máquina tem um bocal certo. Sem encaixe, nada anda."),
+    passos = [("Ordenhe", "A vaca já vem com a plataforma. O leite sai pelo tubo."), ("Ligue os tubos", "Cada máquina tem um bocal certo. Sem encaixe, nada anda."),
               ("Faça o whey", "A máquina enche os potes e a embaladora fecha."), ("Despache", "A esteira empilha tudo no caminhão. Ele sai e você recebe.")]
     corpo = f"""{MANCHA}<section class="abre"><div class="diz"><h1>Comece com uma vaca. Fature um milhão.</h1>
 <p>Um jogo de fazenda em primeira pessoa. Você ordenha, liga os tubos, monta a sua fábrica de whey do tamanho que quiser e enche o caminhão.</p>{_compre()}</div>
