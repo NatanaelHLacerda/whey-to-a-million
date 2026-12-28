@@ -58,7 +58,7 @@ func _process(_dt: float) -> void:
 	elif _ws:
 		_desligar()
 	# em pausa, ou com o jogo atrás de outra janela, o microfone fica fechado
-	_usar_mic(Rede.voz and Rede.microfone and (na_voz and Partida.jogando or mundo.hud.testando_mic()))
+	_usar_mic(not Hud.longe and Rede.voz and Rede.microfone and (na_voz and Partida.jogando or mundo.hud.testando_mic()))
 	if _mic:
 		_ouvir_mic()
 

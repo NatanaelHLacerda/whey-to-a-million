@@ -25,7 +25,7 @@ var _publica := 0
 var _publicando := false
 var _ocupada := false
 var _comecou := false
-var _visto := 0                # última vez em que o jogo não estava em pausa
+var _visto := 0                # última vez com o jogador diante do jogo, sem pausa
 var _ouviu := 0                # última resposta do servidor
 var _desvio := 0.0             # hora do servidor menos a deste computador
 var _ida := INF
@@ -61,7 +61,8 @@ func _process(_dt: float) -> void:
 	var t := Time.get_ticks_msec()
 	if Partida.jogando:
 		_comecou = true
-		_visto = t
+		if not Hud.longe:
+			_visto = t
 	if t >= _anota:
 		_anota = t + int(Dados.PASSO_S * 1000.0)
 		_passos.append([t, mundo.jogador.global_position, mundo.jogador.rotation.y])

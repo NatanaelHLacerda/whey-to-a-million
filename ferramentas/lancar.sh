@@ -51,6 +51,7 @@ for s, exe in (("windows", "WheyToAMillion-Lancador.exe"), ("linux", "WheyToAMil
         i.create_system, i.external_attr, i.compress_type = 3, 0o100755 << 16, zipfile.ZIP_DEFLATED
         z.writestr(i, ler(f"{de}/lancador/{exe}"))
         z.writestr("WheyToAMillion/LEIA-ME.txt", leia[s])
+        z.write(f"{raiz}/ferramentas/exportar/LICENCAS.txt", "WheyToAMillion/licencas/godot.txt")      # a licença do Godot manda o aviso ir junto
         for f in ("bowlby-one", "instrument-sans"):
             z.write(f"{raiz}/site/estatico/fontes/LICENCA-{f}.txt", f"WheyToAMillion/licencas/{f}.txt")
     b = ler(f"{para}/{c}")

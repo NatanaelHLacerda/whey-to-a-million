@@ -51,6 +51,8 @@ var _ranking: TelaRanking
 var _jogador: TelaJogador
 var _atualize: TelaAtualizar
 var _na_vitoria := false
+static var longe := false      # minimizado ou atrás de outra janela. A fábrica continua
+var _subiu_longe := 0           # patente ganha nessa hora: a tela espera o jogador voltar
 var _medalha: Medalha
 var _patente: Label
 var _t_medalha: Medalha
@@ -976,10 +978,14 @@ func continuar() -> void:
 	_jogo.visible = true
 	get_tree().paused = false
 	Partida.jogando = true
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if not longe:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _promover(n: int) -> void:
+	if longe:
+		_subiu_longe = n
+		return
 	mostrar_tela("PATENTE " + Dados.PATENTES[n].nome.to_upper(), "", "Ver a fazenda", true)
 	_t_medalha.n = n
 	_premio = n
@@ -1141,8 +1147,42 @@ func _janela_aberta() -> bool:
 
 
 func _notification(o: int) -> void:
-	if o == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not _tela.visible and DisplayServer.get_name() != "headless":
+	if not is_node_ready() or DisplayServer.get_name() == "headless":
+		return
+	if o == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		afastar()
+	elif o == NOTIFICATION_APPLICATION_FOCUS_IN:
+		chegar()
+
+
+## O jogador foi para outra janela. Só a tecla Esc para a fábrica.
+func afastar() -> void:
+	if longe:
+		return
+	longe = true
+	# o sistema segura a imagem de uma janela escondida, e isso atrasaria a fábrica
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 30
+	if _passeio:
 		pausar()
+	elif Partida.jogando:
+		mundo.jogador.largar()
+		mundo.jogador.cancelar()
+		mundo.salvar(false)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func chegar() -> void:
+	if not longe:
+		return
+	longe = false
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+	Engine.max_fps = 0
+	if Partida.jogando and not _janela_aberta():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if _subiu_longe > 0 and not _atualize.visible:
+		_promover(_subiu_longe)
+	_subiu_longe = 0
 
 
 func avisar(t: String) -> void:

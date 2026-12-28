@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -2284,6 +2284,47 @@ func _atualizar_sozinho(t: TelaAtualizar) -> void:
 
 
 # ------------------------------------------------------------------ ver o próprio personagem
+
+func _longe() -> void:
+	print("Minimizado ou atrás de outra janela")
+	await novo_mundo()
+	var j: Jogador = m.jogador
+	await passos(20)
+	var potes: int = m.produtos.size() + m.caminhao.potes
+	var tempo := Partida.tempo
+	m.hud.afastar()
+	ok(Hud.longe and Partida.jogando and not get_tree().paused and not m.hud._tela.visible, "ao minimizar, o jogo não pausa")
+	ok(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not j.livre() and Engine.max_fps == 30, "o mouse fica solto, e o jogo desenha menos")
+	await passos(40)
+	perto(Partida.tempo - tempo, 40.0, 0.1, "o tempo da fábrica anda igual")
+	ok(m.produtos.size() + m.caminhao.potes > potes, "e saem potes novos (de %d para %d)" % [potes, m.produtos.size() + m.caminhao.potes])
+	var visto: int = m.sala._visto
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(m.sala._visto == visto, "longe por 10 minutos, a fazenda fecha para visitas, como na pausa")
+	Partida.faturamento = Dados.PATENTES[1].meta - 130.0
+	Partida.vender(1)
+	ok(Partida.patente() == 1 and Partida.tempo_final > 0.0 and Partida.jogando and not m.hud._tela.visible, "a patente ganha longe não para a fábrica")
+	m.hud.chegar()
+	ok(not Hud.longe and Engine.max_fps == 0 and m.hud._tela.visible and "PRATA" in m.hud._t_titulo.text, "e a tela dela espera o jogador voltar")
+	m.hud.continuar()
+	ok(Partida.jogando, "depois dela, o jogo segue")
+	m.hud.afastar()
+	m.hud.chegar()
+	ok(Partida.jogando and not m.hud._tela.visible, "sem prêmio, voltar não mostra nada")
+	m.hud.abrir_loja(true)
+	m.hud.afastar()
+	m.hud.chegar()
+	ok(m.hud._loja.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "com a loja aberta, ela continua aberta e o mouse, solto")
+	m.hud.abrir_loja(false)
+	m.hud.pausar()
+	m.hud.afastar()
+	tempo = Partida.tempo
+	await passos(1)
+	ok(m.hud._tela.visible and Partida.tempo == tempo, "quem pausou com Esc continua em pausa")
+	m.hud.chegar()
+	ok(m.hud._tela.visible and not Partida.jogando, "e assim fica ao voltar")
+
 
 func _vista() -> void:
 	print("Terceira pessoa")
