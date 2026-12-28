@@ -154,12 +154,12 @@ def compra():
     ok("52998224725" not in tudo and "Maria" not in tudo and CPF not in tudo and "1.1.1.1" not in tudo and n.sessao.split("=")[1] not in tudo, "nome, CPF, endereço de internet e sessão não ficam guardados")
     n.manda("/comprar", **PAGA)
     ok(len(banco_asaas.cobrancas) == 1, "clicar duas vezes não cria outro Pix")
-    ok(json.loads(n.ver("/api/pedido")) == {"estado": "aberto"} and "esperando pagamento" in n.ver() and not abre(c["externalReference"]), "antes de pagar, a chave não vale")
-    ok(n.manda("/comprar/simular") == 303 and "O jogo é seu" in n.ver() and loja.bonito(c["externalReference"]) in n.texto, "simular paga e mostra a chave")
+    ok(json.loads(n.ver("/api/pedido")) == {"estado": "aberto"} and "esperando pagamento" in n.ver() and not abre(c["externalReference"]), "antes de pagar, o cupom não vale")
+    ok(n.manda("/comprar/simular") == 303 and "O jogo é seu" in n.ver() and loja.bonito(c["externalReference"]) in n.texto, "simular paga e mostra o cupom")
     ok(json.loads(n.ver("/api/pedido"))["estado"] is None and "Pague R$" not in n.ver("/comprar"), "e a página para de esperar")
-    ok(abre(c["externalReference"]), "o lançador aceita a chave de teste")
+    ok(abre(c["externalReference"]), "o lançador aceita o cupom de teste")
     de_verdade(True)
-    ok(not abre(c["externalReference"]) and "O jogo é seu" not in n.ver(), "na venda de verdade ela não vale mais")
+    ok(not abre(c["externalReference"]) and "O jogo é seu" not in n.ver(), "na venda de verdade ele não vale mais")
     de_verdade(False)
     n, c = pix()
     ok(n.manda("/comprar/cancelar") == 303 and c.get("deleted") and "Gerar Pix" in n.ver("/comprar"), "dá para cancelar o Pix e escolher de novo")
@@ -190,60 +190,61 @@ def venda():
     ts = [threading.Thread(target=aviso, args=(c,)) for _ in range(5)]
     [x.start() for x in ts], [x.join() for x in ts]
     p = loja.pegar("PEDIDO#" + k)
-    ok(p["estado"] == "pago" and "expira" not in p and "qr" not in p and "expira" not in loja.pegar("CHAVE#" + k), "aviso repetido não muda nada, e a chave não vence")
+    ok(p["estado"] == "pago" and "expira" not in p and "qr" not in p and "expira" not in loja.pegar("CHAVE#" + k), "aviso repetido não muda nada, e o cupom não vence")
 
     m = Navegador()
-    ok("Digite a sua chave" in m.ver() and "Baixar para Windows" not in m.texto, "outro navegador não vê a compra")
+    ok("Digite o seu cupom" in m.ver() and "Baixar para Windows" not in m.texto, "outro navegador não vê a compra")
     ok(m.manda("/baixar/codigo", codigo="AAAA") == 400 and "16 letras" in m.texto and m.manda("/baixar/codigo", codigo="A" * 16) == 400 and "não vale" in m.texto, "código errado é recusado")
-    ok(m.manda("/baixar/codigo", codigo=f" {loja.bonito(k).lower()} ") == 303 and "O jogo é seu" in m.ver(), "com a chave, em minúsculas e com traços, ele abre")
+    ok(m.manda("/baixar/codigo", codigo=f" {loja.bonito(k).lower()} ") == 303 and "O jogo é seu" in m.ver(), "com o cupom, em minúsculas e com traços, ele abre")
     m.manda("/baixar/sair")
-    ok("O jogo é seu" not in m.ver() and not m.sessao, "Sair esquece a chave neste navegador")
+    ok("O jogo é seu" not in m.ver() and not m.sessao, "Sair esquece o cupom neste navegador")
     x, d = pix()
     ok(x.manda("/baixar/devolver", n=k, certeza="sim") == 400 and abre(k), "ninguém devolve a compra de outro")
     ok(n.manda("/baixar/devolver", n=k) == 400 and c["status"] == "RECEIVED", "devolver pede confirmação")
-    ok(n.manda("/baixar/devolver", n=k, certeza="sim") == 303 and c["status"] == "REFUNDED" and not abre(k), "desistir devolve o dinheiro e desliga a chave")
+    ok(n.manda("/baixar/devolver", n=k, certeza="sim") == 303 and c["status"] == "REFUNDED" and not abre(k), "desistir devolve o dinheiro e desliga o cupom")
     ok("Dinheiro devolvido" in n.ver() and "O jogo é seu" not in n.texto, "e aparece na lista")
     recebe(d, "CONFIRMED")
     j = d["externalReference"]
     ok(abre(j), "cobrança confirmada também libera")
     recebe(d, "CHARGEBACK_REQUESTED")
-    ok(not abre(j), "compra contestada desliga a chave")
+    ok(not abre(j), "compra contestada desliga o cupom")
     recebe(d)
     ok(abre(j), "se a contestação for negada, ela volta")
     T[0] += 8 * loja.DIA
     ok("Desistir da compra" not in x.ver() and x.manda("/baixar/devolver", n=j, certeza="sim") == 400, "depois de 7 dias não dá para desistir pelo site")
     T[0] += 31 * loja.DIA
-    ok("O jogo é seu" not in x.ver() and abre(j), "o navegador esquece em 30 dias, mas a chave continua valendo")
+    ok("O jogo é seu" not in x.ver() and abre(j), "o navegador esquece em 30 dias, mas o cupom continua valendo")
     loja.tabela.put_item(Item={"pk": "PEDIDO#" + "V" * 16, "sk": "A", "jog": "a", "estado": "aberto", "cobranca": "pay_v", "teste": False})
     ok(aviso({"id": "pay_v", "externalReference": "V" * 16}) == 200, "aviso de um pedido de VIP antigo não quebra nada")
 
 
 def presente():
-    print("Vale-presente")
+    print("Presente")
     n, c = pix("presente")
     v = c["externalReference"]
-    ok("O cupom do vale-presente aparece" in n.ver("/comprar") and Navegador().manda("/baixar/codigo", codigo=v) == 400, "antes de pagar, o cupom não vale")
+    ok("O cupom do presente aparece" in n.ver("/comprar") and Navegador().manda("/baixar/codigo", codigo=v) == 400, "antes de pagar, o cupom não vale")
     recebe(c)
-    ok("Cupom do vale-presente" in n.ver() and loja.bonito(v) in n.texto and "O jogo é seu" not in n.texto and not abre(v), "quem compra recebe o cupom, que não é uma chave")
+    ok("Cupom do presente" in n.ver() and loja.bonito(v) in n.texto and "O jogo é seu" not in n.texto and int(loja.pegar("VALE#" + v)["usos"]) == 0, "quem compra recebe o cupom para mandar, ainda sem uso")
     m = Navegador()
-    ok(m.manda("/baixar/codigo", codigo=v) == 303 and "Vale-presente aceito" in m.ver("/baixar?aviso=vale") and "O jogo é seu" in m.texto, "quem ganhou digita o cupom e baixa sem pagar")
+    ok(m.manda("/baixar/codigo", codigo=v) == 303 and "Cupom aceito" in m.ver("/baixar?aviso=cupom") and "O jogo é seu" in m.texto, "quem ganhou digita o cupom e baixa sem pagar")
     k = re.search(r'value="([A-Z0-9-]{19})"', m.texto)[1]
-    ok(k != loja.bonito(v) and abre(k) and loja.bonito(v) not in m.texto, "e ganha uma chave própria")
-    ok(Navegador().manda("/baixar/codigo", codigo=v) == 400 and "já foi usado" in n.ver() and abre(k), "o cupom serve uma vez só")
-    w = Navegador()
-    ok(w.manda("/baixar/codigo", codigo=v) == 400 and "já foi usado" in w.texto, "e o site explica")
+    ok(k == loja.bonito(v) and abre(k), "o código é o mesmo do começo ao fim, no site e no lançador")
+    ok("já foi usado" in n.ver() and Navegador().manda("/baixar/codigo", codigo=v) == 303, "quem deu vê que foi usado, e quem ganhou instala de novo em outro lugar")
+    ok("As suas compras" not in m.ver(), "quem ganhou não vê a compra")
     ok("Desistir da compra" not in m.ver() and m.manda("/baixar/devolver", n=v, certeza="sim") == 400, "quem ganhou não pede o dinheiro")
-    ok(n.manda("/baixar/devolver", n=v, certeza="sim") == 303 and not abre(k) and "O jogo é seu" not in m.ver(), "se quem deu desiste, a chave do presente deixa de valer")
+    ok(n.manda("/baixar/devolver", n=v, certeza="sim") == 303 and not abre(k) and "O jogo é seu" not in m.ver(), "se quem deu desiste, o cupom do presente deixa de valer")
     n, c = pix("presente")
     recebe(c)
     r = []
     ts = [threading.Thread(target=lambda: r.append(Navegador().manda("/baixar/codigo", codigo=c["externalReference"]))) for _ in range(6)]
     [x.start() for x in ts], [x.join() for x in ts]
-    ok(r.count(303) == 1, "seis pessoas ao mesmo tempo: só uma usa")
+    ok(r.count(303) == 6 and int(loja.pegar("VALE#" + c["externalReference"])["usos"]) == 1 and abre(c["externalReference"]), "seis pedidos ao mesmo tempo não atrapalham o cupom")
     # o caminho dos testadores, para quando o dono do jogo criar os cupons
     loja.tabela.put_item(Item={"pk": "VALE#" + "T" * 16, "sk": "A", "usos": 0, "limite": 2, "ate": int(T[0]) + 60})
     a, b, d = Navegador(), Navegador(), Navegador()
-    ok([x.manda("/baixar/codigo", codigo="T" * 16) for x in (a, b, d)] == [303, 303, 400] and "O jogo é seu" in b.ver(), "um cupom de graça pode servir várias vezes, até o limite")
+    de = lambda i: Navegador().pedir("POST", "/api/baixar", json.dumps({"chave": "T" * 16, "semente": str(i) * 32}), origem="")
+    ok([x.manda("/baixar/codigo", codigo="T" * 16) for x in (a, b, d)] == [303] * 3 and [de(i) for i in (1, 2, 3, 1)] == [200, 200, 403, 200] and "O jogo é seu" in b.ver(), "um cupom de graça serve para várias pessoas, até o limite")
+    ok(Navegador().manda("/baixar/codigo", codigo="T" * 16) == 400, "depois do limite, o site avisa")
 
 
 def problemas():
@@ -264,7 +265,7 @@ def problemas():
     T[0] += 16
     ok(json.loads(n.ver("/api/pedido"))["estado"] == "pago" and abre(c["externalReference"]), "sem nenhum aviso, a página descobre o pagamento sozinha")
     banco_asaas.falhar["/refund"] = (400, "Saldo insuficiente")
-    ok(n.manda("/baixar/devolver", n=c["externalReference"], certeza="sim") == 400 and "oi@exemplo.com" in n.texto and abre(c["externalReference"]), "sem saldo para devolver, a pessoa recebe o contato e não perde a chave")
+    ok(n.manda("/baixar/devolver", n=c["externalReference"], certeza="sim") == 400 and "oi@exemplo.com" in n.texto and abre(c["externalReference"]), "sem saldo para devolver, a pessoa recebe o contato e não perde o cupom")
     banco_asaas.falhar.clear()
     r = [Navegador().pedir("POST", "/comprar", PAGA, ip="9.9.9.9") for _ in range(loja.PEDIDOS_POR_DIA + 1)]
     ok(r[-2:] == [303, 400] and Navegador().pedir("POST", "/comprar", PAGA, ip="8.8.8.8") == 303, f"do mesmo lugar, no máximo {loja.PEDIDOS_POR_DIA} pedidos por dia")
@@ -291,28 +292,46 @@ def baixar():
     app.ARQUIVOS.clear()
     app.ARQUIVOS.update({x["arquivo"]: x, y["arquivo"]: y})
     s = Navegador()
-    ok(s.pedir("GET", "/baixar/windows") == 303 and s.cab["location"] == "/baixar" and "Baixar para Windows" not in s.ver(), "sem chave não há download")
+    ok(s.pedir("GET", "/baixar/windows") == 303 and s.cab["location"] == "/baixar" and "Baixar para Windows" not in s.ver(), "sem cupom não há download")
     ok(all(s.pedir("GET", "/arquivo/" + a) == 404 for a in (x["arquivo"], y["arquivo"], "../app.py", "")), "nem pelo endereço direto do arquivo")
     lanca = lambda chave, arq=x["arquivo"]: (s.pedir("POST", "/api/baixar", json.dumps({"chave": chave, "arquivo": arq}), origem=""), json.loads(s.texto))
     ok(lanca("A" * 16)[0] == 403 and lanca("A" * 16)[1]["chave"] is False and lanca(None)[0] == 403 and s.pedir("POST", "/api/baixar", "[1", origem="") == 400 and s.pedir("POST", "/api/baixar", "[1]", origem="") == 400, "nem pelo lançador")
+    varios = "C" * 16
+    loja.tabela.put_item(Item={"pk": "VALE#" + varios, "sk": "A", "usos": 0, "limite": 2, "criado": 1})
+    cupom = lambda semente, cod=varios, arq=y["arquivo"]: (s.pedir("POST", "/api/baixar", json.dumps({"chave": cod, "arquivo": arq, "semente": semente}), origem=""), json.loads(s.texto))
+    usos = lambda cod=varios: int(loja.pegar("VALE#" + cod)["usos"])
+    m = Navegador()
+    ok(m.manda("/baixar/codigo", codigo=varios) == 303 and loja.bonito(varios) in m.ver() and m.pedir("GET", "/baixar/windows") == 302 and usos() == 0, "cupom de várias pessoas: o site mostra o próprio cupom, entrega o instalador e não gasta o uso")
+    ok(cupom("s" * 32)[0] == 200 and usos() == 1 and cupom("s" * 32)[0] == 200 and usos() == 1, "o primeiro computador gasta um uso, e só um")
+    ok(cupom("t" * 32, arq="versoes/9.9.9/outro")[0] == 409 and usos() == 2 and cupom("t" * 32)[0] == 200 and usos() == 2, "se o arquivo falha, o uso não se perde")
+    e, d = cupom("u" * 32)
+    ok(e == 403 and d["chave"] is False and "já foi usado" in d["erro"] and usos() == 2 and cupom("s" * 32)[0] == 200, "o terceiro não entra, e os dois primeiros continuam")
+    um = "D" * 16
+    loja.tabela.put_item(Item={"pk": "VALE#" + um, "sk": "A", "usos": 0, "limite": 1, "criado": 1})
+    ok(lanca(um, y["arquivo"])[0] == 200 and usos(um) == 1 and lanca(um, y["arquivo"])[0] == 200, "cupom de uma pessoa abre direto no jogo, mesmo no antigo, e continua valendo")
+    m = Navegador()
+    ok(m.manda("/baixar/codigo", codigo=um) == 303 and loja.bonito(um) in m.ver(), "e o mesmo código serve no site")
+    gasto = "E" * 16
+    loja.tabela.put_item(Item={"pk": "VALE#" + gasto, "sk": "A", "usos": 1, "limite": 1, "criado": 1})
+    ok(lanca(gasto, y["arquivo"])[0] == 200, "cupom já trocado por chave no site antigo volta a valer")
     n, c = pix()
     k = c["externalReference"]
     ok(n.pedir("GET", "/baixar/windows") == 303 and lanca(k)[0] == 403, "com o Pix esperando, também não")
     recebe(c)
     ok("Windows 38 MB" in n.ver() and "9.9.9" in n.texto and "abab" in n.texto, "depois de pagar, a página mostra os botões, a versão e a conferência")
     ok(n.pedir("GET", "/baixar/windows") == 302 and n.pedir("GET", n.cab["location"]) == 200 and n.bruto == b"vaca" and "L.zip" in n.cab["content-disposition"], "o botão entrega o arquivo")
-    ok("Baixar para Ubuntu" in n.ver() and n.pedir("GET", "/baixar/outro") == 302 and s.pedir("GET", "/baixar/outro") == 303, "outro Linux também baixa, e só com a chave")
+    ok("Baixar para Ubuntu" in n.ver() and n.pedir("GET", "/baixar/outro") == 302 and s.pedir("GET", "/baixar/outro") == 303, "outro Linux também baixa, e só com o cupom")
     e, d = lanca(k)
     ok(e == 200 and d["url"].startswith("https://site.exemplo/arquivo/") and s.pedir("GET", d["url"][20:]) == 200 and s.bruto == b"vaca", "o lançador também recebe")
     ok(lanca(k, "versoes/9.9.9/outro")[0] == 409 and lanca(k, "../app.py")[0] == 409, "só os arquivos desta versão")
     os.environ["BALDE"] = "balde-do-jogo"
     ok(n.pedir("GET", "/baixar/linux") == 302 and n.cab["location"].startswith("https://balde-do-jogo.s3.") and "X-Amz-Expires=300" in n.cab["location"], "na AWS, um endereço que vale 5 minutos")
-    os.environ["BAIXAR_POR_DIA"] = "5"
+    os.environ["BAIXAR_POR_DIA"] = "6"
     ok(lanca(k)[0] == 200 and lanca(k)[0] == 409 and "tente de novo amanhã" in s.texto and lanca(k, y["arquivo"])[0] == 200, "o limite do dia segura a conta, sem travar as atualizações pequenas")
     del os.environ["BAIXAR_POR_DIA"]
     T[0] += loja.DIA
     r = [lanca(k)[0] for _ in range(loja.BAIXAR_POR_CHAVE)]
-    ok(r[0] == 200 and r[-1] == 409 and "muitas vezes" in s.texto and n.pedir("GET", "/baixar/linux") == 409, "uma chave espalhada para de baixar")
+    ok(r[0] == 200 and r[-1] == 409 and "muitas vezes" in s.texto and n.pedir("GET", "/baixar/linux") == 409, "um cupom espalhado para de baixar")
     T[0] += 32 * loja.DIA
     ok(lanca(k)[0] == 200, "no mês seguinte volta")
     recebe(c, "REFUNDED")

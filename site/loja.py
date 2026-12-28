@@ -1,15 +1,16 @@
-"""A loja do jogo: pedidos, Pix pelo Asaas, chaves e vales-presente.
+"""A loja do jogo: pedidos, Pix pelo Asaas, cupons.
 
 O site usa a mesma tabela do servidor do jogo (veja servidor/funcao.py), mas não enxerga nada dos jogadores. O que ele guarda:
   SESSAO#<código>  / A   as compras e as chaves deste navegador. Vale 30 dias
   PEDIDO#<código>  / A   cada compra: `tipo` é "jogo" ou "presente"
-  CHAVE#<código>   / A   quem tem uma chave baixa o jogo. `pedido`: a compra que a pagou
-  VALE#<código>    / A   um cupom: cada uso cria uma chave. `limite`: quantas vezes serve. Sem `pedido`, é de graça
+  CHAVE#<código>   / A   um cupom que já libera o download. `pedido`: a compra que o pagou. `vale`: o cupom de presente ou de graça de onde veio
+  VALE#<código>    / A   um cupom de presente ou de graça. `limite`: quantas pessoas podem usar. Sem `pedido`, é de graça
   LIMITE#<...>     / A   quantos pedidos vieram do mesmo lugar hoje
 
-O pedido, a chave ou o vale que ele libera e a referência no Asaas têm o mesmo código. Nome e CPF vão direto para o
+Para o jogador só existe um código, o cupom. "Chave" e "vale" são nomes daqui de dentro.
+O pedido, o cupom que ele libera e a referência no Asaas têm o mesmo código. Nome e CPF vão direto para o
 Asaas e não são guardados aqui. Quem decide se um pedido está pago é sempre o Asaas, perguntado na hora: o aviso que
-chega e a página do comprador só servem para fazer a pergunta. A chave só abre o download se o pedido dela está pago agora.
+chega e a página do comprador só servem para fazer a pergunta. O cupom só abre o download se o pedido dele está pago agora.
 """
 import hashlib
 import hmac
@@ -34,7 +35,8 @@ DEVOLVIDO = {"REFUNDED", "REFUND_REQUESTED", "REFUND_IN_PROGRESS", "CHARGEBACK_R
 AVISOS = ["PAYMENT_CONFIRMED", "PAYMENT_RECEIVED", "PAYMENT_REFUNDED", "PAYMENT_REFUND_IN_PROGRESS", "PAYMENT_REFUND_DENIED", "PAYMENT_CHARGEBACK_REQUESTED",
           "PAYMENT_CHARGEBACK_DISPUTE", "PAYMENT_AWAITING_CHARGEBACK_REVERSAL"]
 ARREPENDER = 7 * DIA                  # Código de Defesa do Consumidor, art. 49
-TIPOS = {"jogo": "Whey to a Million", "presente": "Whey to a Million, vale-presente"}
+TIPOS = {"jogo": "Whey to a Million", "presente": "Whey to a Million, presente"}
+TODOS = "Este cupom já foi usado por todas as pessoas que podiam usar."
 PEDIDOS_POR_DIA, PEDIDOS_NO_TOTAL = 10, 500      # por lugar e no site inteiro: contra quem quer encher o Asaas de pedidos
 BAIXAR_POR_CHAVE = 30                 # arquivos grandes por mês. Uma instalação usa 2
 DIAS_SESSAO = 30
@@ -219,27 +221,69 @@ def chave(codigo):
     return {**c, "n": n, "teste": bool(p and p["teste"])} if _paga(c, p) else None
 
 
-def usar(sessao, codigo):
-    """O campo único do site: aceita a chave de quem já comprou ou o cupom de um vale-presente. Devolve (sessão, o que era)."""
+def _vale(n):
+    """O cupom de presente ou de graça, se existe, está pago e não venceu. Pode já ter sido usado."""
+    v = pegar("VALE#" + n) if n else None
+    return v if v and _paga(v, pegar("PEDIDO#" + v["pedido"]) if "pedido" in v else None) and int(v.get("ate", 1 << 40)) >= agora() else None
+
+
+def abrir(codigo, semente):
+    """O que o jogo e o lançador fazem com o cupom digitado. Devolve o que libera o download, ou nada.
+
+    Cupom de uma pessoa: depois do primeiro uso, o mesmo código continua valendo, para ela instalar de novo quando quiser.
+    Cupom de várias pessoas: cada computador gasta um uso. A `semente` diz qual é o computador, e ele não gasta outro ao voltar.
+    """
     n = limpo(codigo)
-    if not n:
-        raise Erro("O código tem 16 letras e números, como ABCD-2345-EFGH-6789. Confira e tente de novo.")
     c = chave(n)
     if c:
-        sessao = _anotar(sessao, chaves=n, **({"pedidos": n} if c.get("pedido") == n else {}))
-        return sessao, "chave"
-    v = pegar("VALE#" + n)
-    if not v or not _paga(v, pegar("PEDIDO#" + v["pedido"]) if "pedido" in v else None) or int(v.get("ate", 1 << 40)) < agora():
-        raise Erro("Este código não vale. Confira as letras. Se for uma compra nova, espere o Pix ser confirmado.")
-    nova = _codigo()
-    item = {"pk": "CHAVE#" + nova, "sk": "A", "criado": int(agora()), "vale": n, **({"pedido": v["pedido"]} if "pedido" in v else {})}
-    if not tudo_ou_nada(("Update", {"Key": {"pk": "VALE#" + n, "sk": "A"}, "UpdateExpression": "SET usos = :novo", "ExpressionAttributeValues": {":novo": int(v["usos"]) + 1},
-                                    "ConditionExpression": Attr("usos").eq(v["usos"]) & Attr("usos").lt(v["limite"])}),
-                        ("Put", {"Item": item, "ConditionExpression": Attr("pk").not_exists()})):
-        if int(v["usos"]) >= int(v["limite"]):
-            raise Erro("Este vale-presente já foi usado. Se foi você, digite a chave que apareceu na hora.")
-        raise Erro("Não consegui usar o vale agora. Tente de novo.")
-    return _anotar(sessao, chaves=nova), "vale"
+        return c
+    v = _vale(n)
+    if not v:
+        return None
+    if int(v["limite"]) == 1:
+        return _estrear(n, v)
+    h = hashlib.sha256(f"{n}/{semente}".encode()).digest()
+    nova = "".join(LETRAS[b % len(LETRAS)] for b in h[:16])
+    if not pegar("CHAVE#" + nova) and not tudo_ou_nada(
+            ("Update", {"Key": {"pk": "VALE#" + n, "sk": "A"}, "UpdateExpression": "SET usos = :novo", "ExpressionAttributeValues": {":novo": int(v["usos"]) + 1},
+                        "ConditionExpression": Attr("usos").eq(v["usos"]) & Attr("usos").lt(v["limite"])}),
+            ("Put", {"Item": _libera(nova, n, v), "ConditionExpression": Attr("pk").not_exists()})):
+        raise Erro(TODOS if int(v["usos"]) >= int(v["limite"]) else "Não consegui usar o cupom agora. Tente de novo.")
+    return chave(nova)
+
+
+def _libera(codigo, n, v):
+    return {"pk": "CHAVE#" + codigo, "sk": "A", "criado": int(agora()), "vale": n, **({"pedido": v["pedido"]} if "pedido" in v else {})}
+
+
+def _estrear(n, v):
+    """Dois ao mesmo tempo não faz mal: o segundo não muda nada, e o código vale do mesmo jeito."""
+    tudo_ou_nada(("Update", {"Key": {"pk": "VALE#" + n, "sk": "A"}, "UpdateExpression": "SET usos = :um", "ExpressionAttributeValues": {":um": 1}, "ConditionExpression": Attr("pk").exists()}),
+                 ("Put", {"Item": _libera(n, n, v), "ConditionExpression": Attr("pk").not_exists()}))
+    return chave(n)
+
+
+def usar(sessao, codigo):
+    """O campo único do site. Devolve a sessão."""
+    n = limpo(codigo)
+    if not n:
+        raise Erro("O cupom tem 16 letras e números, como ABCD-2345-EFGH-6789. Confira e tente de novo.")
+    c = chave(n)
+    if c:
+        # o pedido vem junto só para quem comprou: quem ganhou de presente não vê a compra nem pode desistir dela
+        return _anotar(sessao, chaves=n, **({"pedidos": n} if c.get("pedido") == n and "vale" not in c else {}))
+    v = _vale(n)
+    if not v:
+        raise Erro("Este cupom não vale. Confira as letras. Se for uma compra nova, espere o Pix ser confirmado.")
+    if int(v["limite"]) == 1:
+        _estrear(n, v)
+        return _anotar(sessao, chaves=n)
+    if int(v["usos"]) >= int(v["limite"]):
+        raise Erro(TODOS)
+    # o site só entrega o instalador, que não tem o jogo dentro. Quem gasta o uso é o computador, no lançador
+    passe = _codigo()
+    tabela.put_item(Item={**_libera(passe, n, v), "mostra": n})
+    return _anotar(sessao, chaves=passe)
 
 
 def contar_download(c):
@@ -400,7 +444,7 @@ def pode_devolver(p):
 
 
 def devolver(sessao, n):
-    """Arrependimento em até 7 dias: devolve tudo pelo mesmo Pix. A chave, ou a que saiu do vale, deixa de valer."""
+    """Arrependimento em até 7 dias: devolve tudo pelo mesmo Pix. O cupom deixa de valer."""
     p = next((p for p in meus(sessao)["pedidos"] if p["n"] == n), None)
     if not p:
         raise Erro("Não achei este pedido.")

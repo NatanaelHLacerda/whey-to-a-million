@@ -2247,11 +2247,11 @@ func _atualizar_sozinho(t: TelaAtualizar) -> void:
 	ok(await _ate(func() -> bool: return (await a._pedir(a.site + "/versao.json")).codigo == 200), "site de mentira de pé")
 
 	await t._ir()
-	ok(t._pede.visible and "Cole a sua chave" in t._erro.text and not t._atualizar.disabled, "sem chave, a tela pede a chave da compra")
+	ok(t._pede.visible and "Cole o seu cupom" in t._erro.text and not t._atualizar.disabled, "sem cupom, a tela pede o cupom")
 	t._campo.text = "ABCD"
-	await t._usou_chave()
-	ok("16 letras" in t._erro.text and Rede.compra == "", "chave curta nem sai daqui")
-	ok(a.usar_chave("zzzz-2345-efgh-6789") and await a.atualizar() == Atualizador.SEM_CHAVE and "não vale" in a.recusa and Rede.compra == "", "chave errada é esquecida")
+	await t._usou_cupom()
+	ok("16 letras" in t._erro.text and Rede.compra == "", "cupom curto nem sai daqui")
+	ok(a.usar_cupom("zzzz-2345-efgh-6789") and await a.atualizar() == Atualizador.SEM_CUPOM and "não vale" in a.recusa and Rede.compra == "", "cupom errado é esquecido")
 	ok(tem.call(a.exe) == "motor velh" and tem.call(a.pck()) == "jogo velho" and arquivos.call() == 2, "e nada foi trocado")
 
 	por.call(a.ficha, JSON.stringify({"chave": "ABCD2345EFGH6789"}))
@@ -2262,16 +2262,16 @@ func _atualizar_sozinho(t: TelaAtualizar) -> void:
 	ok(a._trocar([a.pck(), a.exe]) != "" and tem.call(a.exe) == "motor velh" and tem.call(a.pck()) == "jogo velho", "se a troca falha, volta tudo ao que era")
 	var partes := []
 	a.andou.connect(func(_t: String, p: float) -> void: partes.append(p))
-	ok(await a.atualizar() == "" and tem.call(a.exe) == "motor novo" and tem.call(a.pck()) == "jogo novoj" and arquivos.call() == 2, "com a chave que o lançador guardou, troca os dois arquivos")
+	ok(await a.atualizar() == "" and tem.call(a.exe) == "motor novo" and tem.call(a.pck()) == "jogo novoj" and arquivos.call() == 2, "com o cupom que o lançador guardou, troca os dois arquivos")
 	ok(partes[-1] == 1.0 and partes.min() >= 0.0 and partes.max() <= 1.0, "a barra anda até o fim")
 	ok(OS.get_name() != "Linux" or FileAccess.get_unix_permissions(a.exe) & 0x40, "o programa novo pode ser executado")
 	por.call(a.pck(), "jogo velho")
 	DirAccess.remove_absolute(a.ficha)
-	ok(a.usar_chave("abcd-2345-efgh-6789") and await a.atualizar() == "", "a chave digitada também serve")
+	ok(a.usar_cupom("abcd-2345-efgh-6789") and await a.atualizar() == "", "o cupom digitado também serve")
 	ok((await a._pedir(a.site + "/pedidos")).dados.pedidos.slice(-1) == ["jogo.pck"] and (await a._pedir(a.site + "/pedidos")).dados.pedidos.count("motor.gz") == 1, "o que não mudou não é baixado de novo")
 	Rede.compra = ""
 	Rede.carregar()
-	ok(Rede.compra == "ABCD2345EFGH6789", "e ela fica guardada para a próxima")
+	ok(Rede.compra == "ABCD2345EFGH6789", "e ele fica guardado para a próxima")
 	OS.kill(pid)
 	OS.delay_msec(200)
 	ok("internet" in await a.atualizar(), "site fora do ar: avisa e deixa tentar de novo")

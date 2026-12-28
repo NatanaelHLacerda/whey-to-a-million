@@ -1,7 +1,7 @@
 extends Control
 ## O lançador: procura a versão nova no site, baixa, confere e abre o jogo.
 ## O servidor do jogo diz onde fica o site; assim o site pode mudar de endereço sem trocar o lançador.
-## Baixar e atualizar pedem a chave de quem comprou o jogo ou usou um vale-presente. Com versão nova no site, a antiga não abre.
+## Baixar e atualizar pedem o cupom, uma vez. Com versão nova no site, a antiga não abre.
 ## Para testar neste computador: -- --site=http://127.0.0.1:8080 [--jogar]
 
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
@@ -11,15 +11,15 @@ const BRINCO := Color("ffc93c")
 const CINZA := Color("66544c")
 const FICHA := "user://instalado.json"
 const PARTE := "user://baixando.parte"
-const SEM_CHAVE := "chave"
+const SEM_CUPOM := "cupom"
 const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
 
-var tem := {}              # o que está instalado: versao, motor, jogo (as somas), o último site e a chave de quem comprou
+var tem := {}              # o que está instalado: versao, motor, jogo (as somas), o último site e o cupom, com o nome antigo: chave
 var novo := {}             # o que o site oferece
 var sistema := "windows" if OS.get_name() == "Windows" else "linux"
 var ocupado := false
 var _repetir := false       # o botão grande tenta atualizar de novo
-var _recusa := ""           # o que o site disse da última chave
+var _recusa := ""           # o que o site disse do último cupom
 var _args := OS.get_cmdline_user_args()
 var _cartaz: Font = load("res://bowlby-one-latin-400-normal.woff2")
 var _texto: Font = load("res://instrument-sans-latin-400-normal.woff2")
@@ -48,9 +48,23 @@ func _ready() -> void:
 		_somar("motor", _exe())
 		_somar("jogo", _pck())
 	else:
-		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", "")}
+		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", ""), "semente": tem.get("semente", "")}
+	if str(tem.get("chave", "")) == "":
+		tem.chave = _cupom_do_jogo()
 	await get_tree().process_frame
 	procurar()
+
+
+## Quem já digitou o cupom dentro do jogo não digita de novo aqui.
+func _cupom_do_jogo() -> String:
+	var c := ConfigFile.new()
+	c.load(_dados_do_jogo().path_join("jogador.cfg"))
+	var k := str(c.get_value("jogador", "compra", ""))
+	return k if k.length() == 16 else ""
+
+
+func _dados_do_jogo() -> String:
+	return OS.get_data_dir().path_join("Godot" if sistema == "windows" else "godot").path_join("app_userdata/Whey to a Million")
 
 
 ## O jogo também se atualiza por dentro: se o arquivo mudou, vale a soma de agora.
@@ -72,7 +86,7 @@ func procurar() -> void:
 	var erro := await _atualizar()
 	ocupado = false
 	_barra.visible = false
-	_pedir_chave(erro == SEM_CHAVE)
+	_pedir_cupom(erro == SEM_CUPOM)
 	_versao.text = ("beta " + str(tem.versao)) if _instalado() else "beta"
 	_sair.visible = _do_instalador() or _instalado()
 	if erro == "":
@@ -83,8 +97,8 @@ func procurar() -> void:
 	elif _instalado() and not novo.has("versao"):      # sem internet ou com o site fora do ar
 		_diz(erro + " Dá para jogar a versão que você já tem.")
 		_botao("Jogar")
-	elif erro == SEM_CHAVE:
-		_diz(_recusa if _recusa != "" else "Saiu a versão %s. Cole a sua chave para atualizar." % novo.versao if _instalado() else "Cole a chave que apareceu no site quando você comprou o jogo ou usou o vale-presente.")
+	elif erro == SEM_CUPOM:
+		_diz(_recusa if _recusa != "" else "Saiu a versão %s. Cole o seu cupom para atualizar." % novo.versao if _instalado() else "Cole o seu cupom. É o código que apareceu no site quando você comprou, ou que você ganhou de presente.")
 		_botao("Jogar", false)
 		_campo.grab_focus()
 	else:
@@ -115,7 +129,7 @@ func _atualizar() -> String:
 	if tem.get("jogo") != jogo.sha256:
 		falta.append(["jogo", jogo])
 	if falta and str(tem.get("chave", "")) == "":
-		return SEM_CHAVE
+		return SEM_CUPOM
 	var total := 0.0
 	for f: Array in falta:
 		total += float(f[1].get("baixar", f[1].tamanho))
@@ -138,25 +152,28 @@ func _atualizar() -> String:
 	return ""
 
 
-## O site só dá o endereço do arquivo a quem tem uma chave que vale agora.
+## O site só dá o endereço do arquivo a quem tem um cupom que vale agora.
 func _pedir_arquivo(site: String, arquivo: String) -> Dictionary:
 	var h := HTTPRequest.new()
 	h.timeout = 20
 	h.body_size_limit = 1 << 20
 	add_child(h)
+	if str(tem.get("semente", "")) == "":      # diz qual é o computador: um cupom de várias pessoas conta cada um uma vez só
+		tem.semente = Crypto.new().generate_random_bytes(16).hex_encode()
+		_gravar()
 	var r := [HTTPRequest.RESULT_CANT_CONNECT, 0, [], PackedByteArray()]
-	if h.request(site + "/api/baixar", ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify({"chave": tem.chave, "arquivo": arquivo})) == OK:
+	if h.request(site + "/api/baixar", ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify({"chave": tem.chave, "arquivo": arquivo, "semente": tem.semente})) == OK:
 		r = await h.request_completed
 	h.queue_free()
 	var j := JSON.new()
 	var d: Dictionary = j.data if r[0] == HTTPRequest.RESULT_SUCCESS and j.parse((r[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary else {}
 	if r[1] == 200 and str(d.get("url", "")).begins_with("http"):
 		return {"erro": "", "url": str(d.url)}
-	if d.get("chave", true) == false:      # apagada só quando o site diz que ela não vale
+	if d.get("chave", true) == false:      # apagado só quando o site diz que ele não vale
 		tem.chave = ""
 		_gravar()
 		_recusa = str(d.get("erro", ""))
-		return {"erro": SEM_CHAVE}
+		return {"erro": SEM_CUPOM}
 	return {"erro": str(d.get("erro", "O site não respondeu agora."))}
 
 
@@ -270,7 +287,7 @@ func _apertou() -> void:
 	if OS.create_process(ProjectSettings.globalize_path(_exe()), ["--", "--lancador=" + OS.get_executable_path()]) > 0:
 		get_tree().quit()
 	else:
-		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", "")}      # some a ficha para baixar tudo de novo
+		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", ""), "semente": tem.get("semente", "")}      # some a ficha para baixar tudo de novo
 		_gravar()
 		_diz("O jogo não abriu. Clique para instalar de novo.")
 		_botao("Instalar de novo")
@@ -355,7 +372,7 @@ func _desinstalar() -> void:
 		lista.append(meu.path_join(f))
 	if _tudo.button_pressed:
 		lista.append(meu.path_join("instalado.json"))
-		lista.append_array(_dentro(OS.get_data_dir().path_join("Godot" if sistema == "windows" else "godot").path_join("app_userdata/Whey to a Million")))
+		lista.append_array(_dentro(_dados_do_jogo()))
 	lista.append(meu.trim_suffix("/"))      # só sai se ficou vazia
 	var mao := DirAccess.open("user://")
 	if _do_instalador():
@@ -376,7 +393,7 @@ func _desinstalar() -> void:
 	_campo.visible = false
 	_versao.text = ""
 	_titulo.text = "Desinstalado"
-	_lista.text = "O jogo saiu deste computador." + ("" if _tudo.button_pressed else "\nA sua partida e a chave continuam guardadas, para quando você instalar de novo.")
+	_lista.text = "O jogo saiu deste computador." + ("" if _tudo.button_pressed else "\nA sua partida e o cupom continuam guardados, para quando você instalar de novo.")
 	_diz("")
 	_botao("Fechar")
 	_jogar.pressed.disconnect(_apertou)
@@ -413,12 +430,12 @@ func _montar_certeza() -> void:
 		c.reparent(_certeza, false)
 		c.position = Vector2(x, y)
 	por.call(_rotulo("Desinstalar o jogo?", 0, 0, 700, 34, _cartaz, COURO), 80, 96)
-	var l := _rotulo("O jogo sai deste computador. A compra continua sua: com a mesma chave, você instala de novo quando quiser.", 0, 0, 700, 19, _texto, COURO)
+	var l := _rotulo("O jogo sai deste computador. A compra continua sua: com o mesmo cupom, você instala de novo quando quiser.", 0, 0, 700, 19, _texto, COURO)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	por.call(l, 80, 160)
 	l.size = Vector2(700, 60)
 	_tudo = CheckBox.new()
-	_tudo.text = "Apagar também a minha partida e a chave guardada"
+	_tudo.text = "Apagar também a minha partida e o cupom guardado"
 	_tudo.add_theme_font_override("font", _forte)
 	_tudo.add_theme_font_size_override("font_size", 19)
 	for e: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
@@ -478,11 +495,11 @@ func _montar() -> void:
 		c.border_color = Color("2f86c9") if e == "focus" else COURO
 		c.content_margin_left = 12
 		_campo.add_theme_stylebox_override(e, c)
-	_campo.text_submitted.connect(func(_t: String) -> void: _usou_chave())
+	_campo.text_submitted.connect(func(_t: String) -> void: _usou_cupom())
 	_por(_campo, 44, 430, 330, 46)
-	_usar = _novo_botao("Usar chave", 384, 430, 140, 46, 17, PASTO, Color.WHITE)
-	_usar.pressed.connect(_usou_chave)
-	_pedir_chave(false)
+	_usar = _novo_botao("Usar cupom", 384, 430, 140, 46, 17, PASTO, Color.WHITE)
+	_usar.pressed.connect(_usou_cupom)
+	_pedir_cupom(false)
 	_jogar = _novo_botao("Jogar", 566, 398, 250, 64, 26, PASTO, Color.WHITE)
 	_jogar.pressed.connect(_apertou)
 	_site = _novo_botao("Abrir o site", 566, 36, 250, 42, 17, BRINCO, COURO)
@@ -497,24 +514,24 @@ func _montar() -> void:
 	_montar_certeza()
 
 
-## O campo da chave fica no lugar da barra, só quando faz falta.
-func _pedir_chave(sim: bool) -> void:
+## O campo do cupom fica no lugar da barra, só quando faz falta.
+func _pedir_cupom(sim: bool) -> void:
 	_campo.visible = sim
 	_usar.visible = sim
 
 
-func _usou_chave() -> void:
+func _usou_cupom() -> void:
 	var limpa := ""
 	for c in _campo.text.to_upper():
 		if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
 			limpa += c
 	if limpa.length() != 16:
-		_diz("A chave tem 16 letras e números, como ABCD-2345-EFGH-6789.")
+		_diz("O cupom tem 16 letras e números, como ABCD-2345-EFGH-6789.")
 		return
 	tem.chave = limpa
 	_recusa = ""
 	_gravar()
-	_pedir_chave(false)
+	_pedir_cupom(false)
 	procurar()
 
 

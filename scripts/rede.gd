@@ -15,7 +15,7 @@ const MOTIVOS := {
 }
 
 var servidor := Dados.SERVIDOR
-var compra := ""                         # a chave de quem comprou o jogo. Só serve para baixar as versões novas
+var compra := ""                         # o cupom do jogo. Só serve para baixar as versões novas
 var minima := ""                         # a versão que o servidor exige. Fica guardada: desligar a internet não adianta
 var site := ""                           # onde baixar
 var arquivo := "user://jogador.cfg"      # fica fora da partida salva: vale para todas

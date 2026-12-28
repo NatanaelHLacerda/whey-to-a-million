@@ -8,7 +8,7 @@ import loja
 
 VERSAO, NOVIDADES, MARCA = {}, [], {}
 MESES = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
-AVISOS = {"vale": "Vale-presente aceito. O jogo é seu: guarde a chave abaixo e baixe.", "chave": "Chave certa. Já pode baixar.",
+AVISOS = {"cupom": "Cupom aceito. O jogo é seu: já pode baixar.",
           "devolver": "Devolução pedida. O dinheiro volta pela mesma conta que pagou o Pix.", "simular": "Pagamento de teste confirmado."}
 
 
@@ -58,8 +58,8 @@ MANCHA = '<svg width="0" height="0" aria-hidden="true" focusable="false"><clipPa
 
 def _compre():
     if not loja.aberta():
-        return '<p class="nota">A venda ainda não abriu. Já tem uma chave? <a href="/baixar">Baixe aqui</a>.</p>'
-    return f"""<div class="baixe"><a class="botao grande" href="/comprar">Comprar por {reais(loja.preco())}</a><a class="botao grande claro" href="/baixar">Tenho uma chave ou vale</a></div>
+        return '<p class="nota">A venda ainda não abriu. Já tem um cupom? <a href="/baixar">Baixe aqui</a>.</p>'
+    return f"""<div class="baixe"><a class="botao grande" href="/comprar">Comprar por {reais(loja.preco())}</a><a class="botao grande claro" href="/baixar">Tenho um cupom</a></div>
 <p class="nota">Pagamento único, por Pix. Para Windows e Linux. O download abre assim que o pagamento é aprovado.</p>"""
 
 
@@ -83,37 +83,37 @@ def inicio():
 <section class="par"><div>{foto("visita", "Personagens de vários jogadores conversando em uma fazenda")}</div><div><h2>Visite a fazenda dos outros</h2><p>Aperte V e escolha uma fazenda da lista. Vocês se veem como personagens e conversam por voz quando estão a até 10 metros.</p><p>A visita só anda e olha. Ninguém mexe no que é seu.</p></div></section>
 <section class="par vira"><div>{foto("portao", "O portão da fazenda de um milhão, no fim da tarde")}</div><div><h2>Suba de patente e mude a fazenda</h2><p>Bronze, Prata, Ouro e Diamante. No primeiro milhão, a cerca de madeira dá lugar a uma moderna. Depois vêm a sede, o celeiro e a estrada.</p><p>No caminho há 16 missões, e cada uma deixa um enfeite. O cronômetro corre até o milhão, e os mais rápidos entram no ranking mundial.</p></div></section>
 <section class="gente"><h2>Fazendas para visitar</h2><div id="fazendas" data-vazio="Nenhuma fazenda ainda."><p>Procurando fazendas...</p></div></section>
-<section class="chama"><img src="{est('img/vale.svg')}" alt="" width="104" height="91"><div><h2>Dê o jogo de presente</h2><p>Você compra um vale-presente e manda o cupom. Quem recebe digita aqui no site e baixa sem pagar.</p></div><a class="botao" href="/comprar?para=presente">Comprar um vale-presente</a></section>"""
+<section class="chama"><img src="{est('img/vale.svg')}" alt="" width="104" height="91"><div><h2>Dê o jogo de presente</h2><p>Você compra um cupom e manda para quem quiser. A pessoa digita aqui no site e baixa sem pagar.</p></div><a class="botao" href="/comprar?para=presente">Comprar para presente</a></section>"""
     if nova:
         corpo += f'<section class="folha"><h2>O que mudou na {e(nova["versao"])}</h2><ul>{"".join(f"<li>{e(i)}</li>" for i in nova["itens"])}</ul><p><a href="/novidades">Ver todas as versões</a></p></section>'
     return pagina("Whey to a Million: monte a sua fábrica de whey", corpo, "/")
 
 
 def _campo(rotulo):
-    return f"""<form method="post" action="/baixar/codigo" class="linha"><label for="codigo">{rotulo}</label><input id="codigo" name="codigo" required maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345-EFGH-6789"><button class="botao">Usar o código</button></form>"""
+    return f"""<form method="post" action="/baixar/codigo" class="linha"><label for="codigo">{rotulo}</label><input id="codigo" name="codigo" required maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345-EFGH-6789"><button class="botao">Usar cupom</button></form>"""
 
 
 def baixar(meu, aviso="", ruim=False):
-    """Com uma chave que vale, os botões de baixar. Sem ela, o campo para digitar a chave ou o vale."""
+    """Com um cupom que vale, os botões de baixar. Sem ele, o campo para digitar."""
     recado_ = _aviso(aviso if ruim else AVISOS.get(aviso, ""), ruim)
     cs, l = meu["chaves"], VERSAO.get("lancador", {})
     if cs:
         corpo = f"""<section class="folha" id="conta"><div class="conta"><h1>O jogo é seu</h1><form method="post" action="/baixar/sair"><button class="liga">Sair</button></form></div>{recado_}{_botoes()}
-{"".join(_codigo("chave" if len(cs) == 1 else f"chave{i}", "A sua chave", c["n"]) for i, c in enumerate(cs))}
-<p>O lançador pede esta chave na primeira vez. Ela também abre o download em outro computador. <b>Guarde em um lugar seguro e não mostre para ninguém.</b></p></section>
-<section class="duas"><div><h2>No Windows</h2><ol><li>Abra o arquivo baixado e clique em Instalar. Não pede senha.</li><li>Se aparecer “O Windows protegeu o computador”, clique em Mais informações e depois em Executar assim mesmo. O aviso aparece porque o instalador é novo e ainda não tem assinatura digital.</li><li>O lançador abre sozinho. Cole a sua chave e clique em Jogar.</li><li>Depois, é só clicar na vaquinha do menu Iniciar.</li></ol><p><b>Para desinstalar:</b> Configurações, Aplicativos, Whey to a Million. Ou o botão Desinstalar do lançador.</p></div>
-<div><h2>No Ubuntu</h2><ol><li>Abra o arquivo baixado com dois cliques e clique em Instalar. O Ubuntu avisa que o pacote é de terceiros e pede a senha do computador.</li><li>Em Mostrar aplicativos, abra a vaquinha.</li><li>Cole a sua chave e clique em Jogar.</li></ol><p><b>Para desinstalar:</b> o botão Desinstalar do lançador.</p><p>Serve também para Debian e Mint.</p></div></section>"""
+{"".join(_codigo("cupom" if len(cs) == 1 else f"cupom{i}", "O seu cupom", c.get("mostra", c["n"])) for i, c in enumerate(cs))}
+<p>O lançador pede este cupom na primeira vez. Ele também serve para instalar de novo ou em outro computador seu. <b>Guarde em um lugar seguro e não mostre para ninguém.</b></p></section>
+<section class="duas"><div><h2>No Windows</h2><ol><li>Abra o arquivo baixado e clique em Instalar. Não pede senha.</li><li>Se aparecer “O Windows protegeu o computador”, clique em Mais informações e depois em Executar assim mesmo. O aviso aparece porque o instalador é novo e ainda não tem assinatura digital.</li><li>O lançador abre sozinho. Cole o seu cupom e clique em Jogar.</li><li>Depois, é só clicar na vaquinha do menu Iniciar.</li></ol><p><b>Para desinstalar:</b> Configurações, Aplicativos, Whey to a Million. Ou o botão Desinstalar do lançador.</p></div>
+<div><h2>No Ubuntu</h2><ol><li>Abra o arquivo baixado com dois cliques e clique em Instalar. O Ubuntu avisa que o pacote é de terceiros e pede a senha do computador.</li><li>Em Mostrar aplicativos, abra a vaquinha.</li><li>Cole o seu cupom e clique em Jogar.</li></ol><p><b>Para desinstalar:</b> o botão Desinstalar do lançador.</p><p>Serve também para Debian e Mint.</p></div></section>"""
     else:
         espera = any(p["estado"] == "aberto" for p in meu["pedidos"])
         corpo = f"""<section class="folha" id="entrar"><h1>Baixar o jogo</h1>{recado_}{'<p class="aviso">Você tem um Pix esperando pagamento. <a href="/comprar">Ver o Pix</a>.</p>' if espera else ''}
-{_campo("Digite a sua chave ou o cupom do vale-presente")}
-<p class="nota">A chave aparece aqui no site quando o Pix é aprovado. O cupom você recebe de quem deu o presente.</p>
+{_campo("Digite o seu cupom")}
+<p class="nota">Quem compra recebe o cupom aqui no site, assim que o Pix é aprovado. Quem ganhou o jogo recebe o cupom de quem deu o presente.</p>
 <p>Ainda não tem o jogo? <a href="/comprar">Compre por {reais(loja.preco())}</a>.</p></section>"""
     feitos = [p for p in meu["pedidos"] if p["estado"] in ("pago", "devolvido")]
     if feitos:
         corpo += '<section class="folha"><h2>As suas compras</h2>' + "".join(map(_compra, feitos)) + "</section>"
     if cs:
-        corpo += f'<section class="folha"><details><summary>Tenho outra chave ou vale-presente</summary>{_campo("Digite o código")}</details></section>'
+        corpo += f'<section class="folha"><details><summary>Tenho outro cupom</summary>{_campo("Digite o cupom")}</details></section>'
     somas = "".join(f"<dt>{t}</dt><dd><code>{e(l[k]['sha256'])}</code></dd>" for k, t in (("windows", "Windows"), ("linux", "Ubuntu"), ("outro", "Outro Linux")) if k in l)
     corpo += _precisa() + (f'<section class="folha"><details><summary>Conferir o arquivo (SHA-256)</summary><dl>{somas}</dl></details></section>' if somas and cs else "")
     return pagina("Baixar Whey to a Million", corpo, "/baixar")
@@ -148,14 +148,14 @@ def comprar(pedido, antes, erro=""):
     elif loja.aberta():
         corpo += _ficha(antes)
     else:
-        corpo += '<p class="aviso">A venda ainda não abriu.</p><p>Já tem uma chave ou um vale-presente? <a href="/baixar">Use aqui</a>.</p>'
+        corpo += '<p class="aviso">A venda ainda não abriu.</p><p>Já tem um cupom? <a href="/baixar">Use aqui</a>.</p>'
     return pagina("Comprar Whey to a Million", corpo + "</section>" + ("" if pedido else _precisa()), "/comprar")
 
 
 def _ficha(d):
     presente = d.get("tipo") == "presente"
     return f"""<form method="post" action="/comprar" class="ficha"><fieldset class="para"><legend>Para quem é?</legend>
-<label class="caixa"><input type="radio" name="tipo" value="jogo"{"" if presente else " checked"}><span><b>Para mim</b>Você recebe a chave e baixa na hora.</span></label>
+<label class="caixa"><input type="radio" name="tipo" value="jogo"{"" if presente else " checked"}><span><b>Para mim</b>Você recebe o seu cupom e baixa na hora.</span></label>
 <label class="caixa"><input type="radio" name="tipo" value="presente"{" checked" if presente else ""}><span><b>Para presente</b>Você recebe um cupom para mandar a quem quiser. Serve uma vez.</span></label></fieldset>
 <label for="nome">Nome completo de quem vai pagar</label><input id="nome" name="nome" required maxlength="100" autocomplete="name" value="{e(d.get("nome", "")[:100])}">
 <label for="cpf">CPF de quem vai pagar</label><input id="cpf" name="cpf" required maxlength="14" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00">
@@ -165,7 +165,7 @@ def _ficha(d):
 
 
 def _pix(p):
-    return f"""<div class="pix" id="pix"><img src="data:image/png;base64,{e(p["qr"])}" alt="QR Code do Pix" width="240" height="240"><div><h2>Pague {reais(p["valor"])} com Pix</h2><ol><li>Abra o aplicativo do seu banco e escolha pagar com Pix.</li><li>Aponte a câmera para o QR Code ou cole o código abaixo.</li><li>Espere nesta página. {"O cupom do vale-presente" if p["tipo"] == "presente" else "O download"} aparece sozinho quando o pagamento chegar.</li></ol></div></div>
+    return f"""<div class="pix" id="pix"><img src="data:image/png;base64,{e(p["qr"])}" alt="QR Code do Pix" width="240" height="240"><div><h2>Pague {reais(p["valor"])} com Pix</h2><ol><li>Abra o aplicativo do seu banco e escolha pagar com Pix.</li><li>Aponte a câmera para o QR Code ou cole o código abaixo.</li><li>Espere nesta página. {"O cupom do presente" if p["tipo"] == "presente" else "O download"} aparece sozinho quando o pagamento chegar.</li></ol></div></div>
 <label for="copia">Pix copia e cola</label><div class="linha"><textarea id="copia" readonly rows="3">{e(p["copia"])}</textarea><button class="botao" type="button" data-copia="copia">Copiar</button></div>
 <p id="espera" role="status">Esperando o pagamento...</p>""" + ('<form method="post" action="/comprar/simular"><button class="botao claro">Simular o pagamento (modo de teste)</button></form>' if p["teste"] else "") + """
 <form method="post" action="/comprar/cancelar"><button class="liga">Cancelar este Pix e escolher de novo</button></form>"""
@@ -173,12 +173,12 @@ def _pix(p):
 
 def _compra(p):
     presente = p["tipo"] == "presente"
-    c = f'<article class="compra"><p><b>{"Vale-presente" if presente else "Jogo"}, {reais(p["valor"])}</b>, {dia(p["pago_em"])}. {"Dinheiro devolvido." if p["estado"] == "devolvido" else "Pago."}{" Compra de teste." if p["teste"] else ""}</p>'
+    c = f'<article class="compra"><p><b>{"Presente" if presente else "Jogo"}, {reais(p["valor"])}</b>, {dia(p["pago_em"])}. {"Dinheiro devolvido." if p["estado"] == "devolvido" else "Pago."}{" Compra de teste." if p["teste"] else ""}</p>'
     if p["estado"] == "pago":
         if presente:
-            c += "<p>Este vale já foi usado.</p>" if p["usado"] else _codigo("vale" + p["n"][:4], "Cupom do vale-presente", p["n"]) + "<p>Mande este cupom para quem vai ganhar o jogo. A pessoa entra neste site, clica em Baixar e digita o cupom. Guarde uma cópia até ele ser usado.</p>"
+            c += "<p>Este cupom já foi usado. O jogo é de quem ganhou.</p>" if p["usado"] else _codigo("presente" + p["n"][:4], "Cupom do presente", p["n"]) + "<p>Mande este cupom para quem vai ganhar o jogo. A pessoa entra neste site, clica em Baixar e digita o cupom. Guarde uma cópia até ele ser usado.</p>"
         if loja.pode_devolver(p):
-            c += f"""<details><summary>Desistir da compra</summary><form method="post" action="/baixar/devolver"><input type="hidden" name="n" value="{p["n"]}"><p>Você pode desistir até {dia(int(p["pago_em"]) + loja.ARREPENDER, True)}. O valor inteiro volta para a conta que pagou, e {"o vale" if presente else "a chave"} deixa de valer na hora{", mesmo que alguém já tenha usado" if presente else ""}.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Quero o dinheiro de volta.</span></label><button class="botao claro">Devolver o dinheiro</button></form></details>"""
+            c += f"""<details><summary>Desistir da compra</summary><form method="post" action="/baixar/devolver"><input type="hidden" name="n" value="{p["n"]}"><p>Você pode desistir até {dia(int(p["pago_em"]) + loja.ARREPENDER, True)}. O valor inteiro volta para a conta que pagou, e o cupom deixa de valer na hora{", mesmo que alguém já tenha usado" if presente else ""}.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Quero o dinheiro de volta.</span></label><button class="botao claro">Devolver o dinheiro</button></form></details>"""
     return c + "</article>"
 
 
@@ -189,13 +189,13 @@ def ajuda():
     fale = f" Se passar de 1 hora, escreva para {contato} com o comprovante." if contato else ""
     qs = [("Quanto custa?", f"{reais(loja.preco())}, uma vez só, por Pix. As atualizações estão incluídas e não há nada à venda dentro do jogo."),
           ("Paguei e o download não abriu.", "O Pix costuma ser aprovado em segundos. Deixe a página do Pix aberta: ela muda sozinha." + fale),
-          ("Como uso um vale-presente?", "Clique em Baixar, digite o cupom e pronto: aparecem os botões de baixar e a sua chave. O cupom serve uma vez. Depois disso, use a chave."),
-          ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite a sua chave."),
-          ("Perdi a minha chave.", "Ela continua na página Baixar do navegador em que você comprou, por 30 dias." + (f" Se não achar, escreva para {contato} com o comprovante do Pix." if contato else "")),
-          ("Posso desistir da compra?", "Sim, em até 7 dias. Na página Baixar, em As suas compras, escolha Desistir da compra. A chave ou o vale deixa de valer."),
+          ("Como uso um cupom?", "Clique em Baixar, digite o cupom e baixe o instalador. O lançador pede o mesmo cupom uma vez, e depois não pede mais. Se já tem o jogo ou o lançador, cole o cupom direto nele."),
+          ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite o seu cupom."),
+          ("Perdi o meu cupom.", "Ele continua na página Baixar do navegador em que você comprou, por 30 dias." + (f" Se não achar, escreva para {contato} com o comprovante do Pix." if contato else "")),
+          ("Posso desistir da compra?", "Sim, em até 7 dias. Na página Baixar, em As suas compras, escolha Desistir da compra. O cupom deixa de valer."),
           ("Como o jogo se atualiza?", "Quando sai uma versão nova, o jogo salva a sua partida, para e pede para atualizar. Clique em Atualizar agora: ele baixa a versão nova e abre de novo. O lançador também procura versão nova toda vez que você o abre. Você não precisa baixar nada aqui no site outra vez. Não dá para continuar na versão antiga."),
           ("O lançador não consegue atualizar. E agora?", "Feche o jogo, confira a internet e abra o lançador de novo. Sem internet, dá para jogar a versão instalada, a não ser que o jogo já saiba que saiu uma nova."),
-          ("Como desinstalo?", "Abra o lançador e clique em Desinstalar. No Windows, também dá por Configurações, Aplicativos. A sua partida e a chave ficam guardadas no computador, a não ser que você escolha apagar. Desinstalar não cancela a compra: com a mesma chave, você instala de novo quando quiser."),
+          ("Como desinstalo?", "Abra o lançador e clique em Desinstalar. No Windows, também dá por Configurações, Aplicativos. A sua partida e o cupom ficam guardados no computador, a não ser que você escolha apagar. Desinstalar não cancela a compra: com o mesmo cupom, você instala de novo quando quiser."),
           ("Como desligo a voz?", "No jogo, aperte O. Dá para desligar a voz geral, o seu microfone ou silenciar só uma pessoa."),
           ("Alguém está incomodando.", "Aperte O e silencie a pessoa, ou feche a sua fazenda em V, Minha fazenda." + (f" Se for grave, escreva para {contato}." if contato else "")),
           ("Como apago os meus dados?", "No jogo, aperte ESC, clique em Ranking e dados e depois em Apagar meus dados.")]
@@ -208,9 +208,9 @@ def termos():
 <h2>O beta</h2><p>O jogo está em desenvolvimento. Ele pode ter falhas, mudar ou ficar fora do ar. Partidas de uma versão continuam abrindo na seguinte, mas podem sair do ranking.</p>
 <h2>Visitas e voz</h2><p>Trate bem quem joga com você. Não é permitido ofender, ameaçar, discriminar, fazer propaganda ou se passar por outra pessoa. Nomes ofensivos podem ser trocados.</p>
 <h2>A compra</h2><p>O jogo custa {reais(loja.preco())}, em pagamento único por Pix, que passa pelo Asaas. Só maiores de 18 anos podem comprar. Se quem joga é menor, o responsável faz a compra. O download abre quando o pagamento é aprovado.</p>
-<h2>A chave</h2><p>A chave é pessoal: serve para você instalar e atualizar o jogo nos seus computadores. Não a publique nem revenda. Cada chave baixa até {loja.BAIXAR_POR_CHAVE} arquivos grandes por mês, o bastante para umas 15 instalações.</p>
-<h2>Vale-presente</h2><p>O vale custa o mesmo que o jogo, serve uma vez e não tem prazo. Ele vira a chave de quem usar e não pode ser trocado por dinheiro, fora a desistência em 7 dias de quem comprou.</p>
-<h2>Desistência</h2><p>Quem comprou pode desistir em até 7 dias depois do pagamento, sem explicar o motivo, na página Baixar. O valor inteiro volta para a conta que pagou, e a chave ou o vale deixa de valer.</p>
+<h2>O cupom</h2><p>O cupom é pessoal: serve para você instalar e atualizar o jogo nos seus computadores. Não o publique nem revenda. Cada cupom baixa até {loja.BAIXAR_POR_CHAVE} arquivos grandes por mês, o bastante para umas 15 instalações.</p>
+<h2>Presente</h2><p>O cupom de presente custa o mesmo que o jogo, vale para uma pessoa e não tem prazo. Ele é de quem ganhou e não pode ser trocado por dinheiro, fora a desistência em 7 dias de quem comprou.</p>
+<h2>Desistência</h2><p>Quem comprou pode desistir em até 7 dias depois do pagamento, sem explicar o motivo, na página Baixar. O valor inteiro volta para a conta que pagou, e o cupom deixa de valer.</p>
 <h2>Quem vende</h2><p>{e(vendedor) if vendedor else "A loja ainda não vende de verdade. Os dados do vendedor entram aqui antes da abertura."}{f" Contato: {e(contato)}." if contato else ""}</p>
 <p class="nota">Estes termos seguem as leis do Brasil.</p></section>""")
 
@@ -219,7 +219,7 @@ def privacidade():
     contato = os.environ.get("CONTATO", "")
     return pagina("Privacidade", f"""<section class="folha texto"><h1>Privacidade</h1><p>O jogo e o site guardam o mínimo para funcionar.</p>
 <h2>No jogo</h2><ul><li>O nome que você escolheu, os seus tempos no ranking e o que os visitantes veem na sua fazenda. Ela recebe visitas assim que você escolhe um nome.</li><li>Se você puser senha na fazenda, a senha fica embaralhada, e nem nós conseguimos ler. Quem toca a sua campainha aparece para você pelo nome.</li><li>Dados de jogo somados aos de todos, sem o seu nome, só se você aceitar.</li><li>O mapa da sua fazenda: peças, vacas, skills, faturamento e ritmo de produção. Vai por padrão, para o futuro mentor do jogo aprender e comparar fazendas. Fica guardado com um número, sem o seu nome, por até 180 dias depois do último envio. Para desligar e apagar: tecla O, Mapa da fazenda.</li><li>A voz passa pelo servidor na hora e não é gravada.</li></ul>
-<h2>No site</h2><ul><li>Um cookie que lembra as suas compras e chaves por 30 dias neste navegador. Clique em Sair, na página Baixar, para apagar. Não há cookies de propaganda nem de rastreio.</li><li>Das compras: o valor, as datas, a situação e o código. Ficam guardados enquanto a chave valer e pelo prazo das regras de impostos.</li><li>Um número embaralhado do seu endereço de internet, por 2 dias, para impedir pedidos em massa.</li></ul>
+<h2>No site</h2><ul><li>Um cookie que lembra as suas compras e cupons por 30 dias neste navegador. Clique em Sair, na página Baixar, para apagar. Não há cookies de propaganda nem de rastreio.</li><li>Das compras: o valor, as datas, a situação e o código. Ficam guardados enquanto o cupom valer e pelo prazo das regras de impostos.</li><li>Um número embaralhado do seu endereço de internet, por 2 dias, para impedir pedidos em massa.</li></ul>
 <h2>No pagamento</h2><p>O nome e o CPF que você digita vão direto para o Asaas, que recebe o Pix e guarda esses dados conforme as regras dele. O site não guarda nenhum dos dois.</p>
 <h2>Onde fica</h2><p>Os servidores são da Amazon Web Services, em São Paulo.</p>
 <h2>Os seus direitos</h2><p>Pela Lei Geral de Proteção de Dados, você pode ver, corrigir e apagar os seus dados. No jogo: ESC, Ranking e dados, Apagar meus dados.{f" Ou escreva para {e(contato)}." if contato else ""}</p></section>""")

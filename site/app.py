@@ -95,7 +95,7 @@ _passes = {}      # fora da AWS: endereços de uso curto, como os que o S3 dá
 
 
 def liberar(c, chave):
-    """O endereço de um arquivo do jogo, para quem tem uma chave que vale. Dura 5 minutos. Quem recusa explica com loja.Erro."""
+    """O endereço de um arquivo do jogo, para quem tem um cupom que vale. Dura 5 minutos. Quem recusa explica com loja.Erro."""
     global _s3
     a = ARQUIVOS.get(chave)
     if not a:
@@ -104,12 +104,12 @@ def liberar(c, chave):
         raise loja.Erro("Esta compra foi só um teste, sem dinheiro de verdade, e por isso não libera o arquivo. Todo o resto funcionou.")
     if a["tamanho"] > 10_000_000:
         if not loja.contar_download(c):
-            raise loja.Erro("Esta chave já baixou o jogo muitas vezes neste mês. Tente de novo no mês que vem.")
+            raise loja.Erro("Este cupom já baixou o jogo muitas vezes neste mês. Tente de novo no mês que vem.")
         dia = int(loja.agora() // loja.DIA)
         n = loja.tabela.update_item(Key={"pk": "SITE", "sk": f"BAIXAR#{dia}"}, UpdateExpression="ADD n :u SET expira = :e", ReturnValues="ALL_NEW",
                                     ExpressionAttributeValues={":u": 1, ":e": (dia + 60) * loja.DIA})["Attributes"]["n"]
         if n > int(os.environ.get("BAIXAR_POR_DIA") or 1000):
-            raise loja.Erro("O limite de downloads de hoje acabou. A sua chave continua valendo: tente de novo amanhã.")
+            raise loja.Erro("O limite de downloads de hoje acabou. O seu cupom continua valendo: tente de novo amanhã.")
     if not os.environ.get("BALDE"):      # fora da AWS
         passe = secrets.token_urlsafe(24)
         _passes[passe] = (chave, time.time() + 300)
@@ -126,14 +126,22 @@ def arquivo(passe):
         return Resposta(f.read(), tipo="application/octet-stream", content_disposition=f'attachment; filename="{ARQUIVOS[chave]["nome"]}"')
 
 
+def _cupom_errado(motivo):
+    return Resposta(json.dumps({"erro": motivo, "chave": False}, ensure_ascii=False), 403, JSON)
+
+
 def lancador(p):
-    """O lançador mostra a chave e o arquivo que quer. Só com a chave, confere se ela vale."""
+    """O jogo e o lançador mostram o cupom e o arquivo que querem. No pedido, o cupom se chama `chave`: é o nome que os jogos antigos usam."""
+    r = {"chave": True}
     try:
         d = json.loads(p.corpo[:2000])
-        c = loja.chave(d["chave"])
+        semente = d.get("semente") if isinstance(d, dict) else None      # jogo de antes do 0.16.6 não manda: vale o lugar de onde ele fala
+        try:
+            c = loja.abrir(d["chave"], semente if isinstance(semente, str) and 16 <= len(semente) <= 100 else "ip/" + p.de_onde)
+        except loja.Erro as e:
+            return _cupom_errado(str(e))
         if not c:
-            return Resposta(json.dumps({"erro": "Esta chave não vale. Confira as letras.", "chave": False}, ensure_ascii=False), 403, JSON)
-        r = {"chave": True}
+            return _cupom_errado("Este cupom não vale. Confira as letras.")
         if d.get("arquivo"):
             url = liberar(c, d["arquivo"])
             r["url"] = url if url.startswith("https://") else ("https://" if p.https else "http://") + p.cab.get("host", "") + url
@@ -234,8 +242,7 @@ def loja_post(p, c, d):
         return Resposta(paginas.comprar(loja.aberto(p.sessao), d, str(e)), 400)
     try:
         if c == "/baixar/codigo":
-            sessao, era = loja.usar(p.sessao, d.get("codigo", ""))
-            return _com_sessao(p, "/baixar?aviso=" + era, sessao)
+            return _com_sessao(p, "/baixar?aviso=cupom", loja.usar(p.sessao, d.get("codigo", "")))
         if c == "/baixar/devolver":
             if d.get("certeza") != "sim":
                 raise loja.Erro("Marque a caixa para confirmar a devolução.")

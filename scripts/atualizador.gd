@@ -1,19 +1,19 @@
 class_name Atualizador
 extends Node
 ## O jogo se atualiza sozinho: baixa do site, confere a soma, troca os próprios arquivos e abre de novo.
-## O site só entrega o arquivo a quem mostra a chave da compra. Ela é pedida uma vez e fica guardada.
+## O site só entrega o arquivo a quem mostra o cupom. Ele é pedido uma vez e fica guardado.
 ## Para testar neste computador: -- --site=http://127.0.0.1:8080
 
 signal andou(texto: String, parte: float)
 
-const SEM_CHAVE := "chave"
+const SEM_CUPOM := "chave"
 const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
 
 var exe := OS.get_executable_path()      # guardado antes da troca: depois dela, o Linux responde outro nome
 var pode := OS.has_feature("template")   # no editor não há o que trocar
 var site := ""                           # só nos testes: fora deles, quem diz é o servidor do jogo
-var ficha := OS.get_data_dir().path_join("WheyToAMillion/instalado.json")      # onde o lançador guarda a chave
-var recusa := ""                         # o que o site disse da última chave
+var ficha := OS.get_data_dir().path_join("WheyToAMillion/instalado.json")      # onde o lançador guarda o cupom, com o nome antigo: chave
+var recusa := ""                         # o que o site disse do último cupom
 var sistema := "windows" if OS.get_name() == "Windows" else "linux"
 
 
@@ -38,7 +38,7 @@ func limpar() -> void:
 				DirAccess.remove_absolute(c + fim)
 
 
-## Devolve o que deu errado, SEM_CHAVE, ou nada. Depois de dar certo, só resta reabrir: os arquivos já são outros.
+## Devolve o que deu errado, SEM_CUPOM, ou nada. Depois de dar certo, só resta reabrir: os arquivos já são outros.
 func atualizar() -> String:
 	if not pode:
 		return "Esta cópia do jogo não se atualiza sozinha."
@@ -132,7 +132,7 @@ func _conferir(destino: String, x: Dictionary) -> String:
 
 # ------------------------------------------------------------------ site
 
-func _chave() -> String:
+func _cupom() -> String:
 	if Rede.compra != "":
 		return Rede.compra
 	if recusa == "" and FileAccess.file_exists(ficha):
@@ -142,8 +142,8 @@ func _chave() -> String:
 	return ""
 
 
-## Aceita com ou sem traços. Falso se não tem jeito de chave.
-func usar_chave(texto: String) -> bool:
+## Aceita com ou sem traços. Falso se não tem jeito de cupom.
+func usar_cupom(texto: String) -> bool:
 	var limpa := ""
 	for c in texto.to_upper():
 		if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789":
@@ -157,17 +157,18 @@ func usar_chave(texto: String) -> bool:
 
 
 func _endereco(s: String, arquivo: String) -> Dictionary:
-	var k := _chave()
+	var k := _cupom()
 	if k == "":
-		return {"erro": SEM_CHAVE}
-	var r := await _pedir(s + "/api/baixar", {"chave": k, "arquivo": arquivo})
+		return {"erro": SEM_CUPOM}
+	# A semente diz qual é o computador: um cupom de várias pessoas conta cada um uma vez só.
+	var r := await _pedir(s + "/api/baixar", {"chave": k, "arquivo": arquivo, "semente": (Rede.chave + "cupom").sha256_text()})
 	if r.codigo == 200 and str(r.dados.get("url", "")).begins_with("http"):
 		return {"erro": "", "url": str(r.dados.url)}
-	if r.dados.get("chave", true) == false:      # esquecida só quando o site diz que ela não vale
-		recusa = str(r.dados.get("erro", "Esta chave não vale."))
+	if r.dados.get("chave", true) == false:      # esquecido só quando o site diz que ele não vale
+		recusa = str(r.dados.get("erro", "Este cupom não vale."))
 		Rede.compra = ""
 		Rede.gravar()
-		return {"erro": SEM_CHAVE}
+		return {"erro": SEM_CUPOM}
 	return {"erro": str(r.dados.get("erro", "O site não respondeu agora. Tente de novo."))}
 
 

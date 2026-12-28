@@ -1,4 +1,5 @@
 [
+ {"versao": "0.16.6", "data": "2026-12-28", "itens": ["Agora existe um código só: o cupom. O mesmo serve no site, no lançador e no jogo, e é pedido uma vez.", "Quem já tinha uma chave não precisa fazer nada: ela virou o seu cupom."]},
  {"versao": "0.16.5", "data": "2026-12-28", "itens": ["Instalador para Windows e Ubuntu, com o ícone da vaquinha no menu.", "O lançador atualiza o jogo sozinho e também desinstala."]},
  {"versao": "0.16.4", "data": "2026-12-28", "itens": ["O jogo não tem mais pausa: a fábrica continua com o menu aberto (Esc) e nas telas de patente e de prêmio."]},
  {"versao": "0.16.3", "data": "2026-12-28", "itens": ["A fábrica continua trabalhando com o jogo minimizado ou atrás de outra janela. Só a tecla Esc pausa."]},

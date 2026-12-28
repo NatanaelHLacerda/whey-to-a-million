@@ -1,6 +1,6 @@
 # Site do jogo
 
-Mostra o jogo, vende por Pix, pelo Asaas, e entrega o instalador a quem pagou ou tem um vale-presente. Roda num contêiner Docker na sua conta da AWS, em São Paulo.
+Mostra o jogo, vende por Pix, pelo Asaas, e entrega o instalador a quem pagou ou tem um cupom. Roda num contêiner Docker na sua conta da AWS, em São Paulo.
 
 ## Pôr no ar
 
@@ -14,21 +14,23 @@ Ele pergunta antes de começar, atualiza o servidor do jogo, monta tudo e mostra
 
 ## O Asaas
 
-1. **Teste.** Crie uma conta em sandbox.asaas.com, gere a chave de API e cole no `criar.sh` quando ele pedir. A chave não aparece na tela. No modo de teste, o site mostra um aviso e um botão para simular o pagamento. A compra de teste gera chave e vale, mas não libera o arquivo do jogo: senão qualquer um baixaria sem pagar.
+1. **Teste.** Crie uma conta em sandbox.asaas.com, gere a chave de API e cole no `criar.sh` quando ele pedir. A chave não aparece na tela. No modo de teste, o site mostra um aviso e um botão para simular o pagamento. A compra de teste gera cupom, mas não libera o arquivo do jogo: senão qualquer um baixaria sem pagar.
 2. **Venda de verdade.** Com a conta do Asaas aprovada, cadastre uma **chave Pix** nela. Rode o `criar.sh` de novo e cole a chave de API que começa com `$aact_prod_`. Ele pede o seu nome com CPF ou CNPJ e um e-mail de atendimento, que ficam públicos no site: é o Decreto 7.962/2013.
 
 A chave fica no cofre da AWS (Parameter Store). Nunca a coloque no GitHub, no jogo ou numa conversa.
 
 - **Preço:** `PrecoJogo`, em `modelo.yaml` (R$ 19,90, uma vez só). Quem confere o valor é o site, na resposta do Asaas.
-- **Devolução:** o comprador desiste sozinho em até 7 dias, na página Baixar, e a chave ou o vale deixa de valer. O dinheiro sai do seu saldo no Asaas, e a taxa do Pix não volta para você.
+- **Devolução:** o comprador desiste sozinho em até 7 dias, na página Baixar, e o cupom deixa de valer. O dinheiro sai do seu saldo no Asaas, e a taxa do Pix não volta para você.
 - **O site não guarda** nome, CPF nem dado de pagamento.
 
-## Chaves e vales
+## Cupons
 
-- **Sem a loja aberta ninguém compra nem baixa.** O download só existe para quem tem uma chave cujo pedido está pago no Asaas naquele momento.
-- **Compra:** vira uma chave de 16 letras. Ela abre o download em qualquer navegador e no lançador, e baixa até 30 arquivos grandes por mês.
-- **Vale-presente:** vira um cupom que serve uma vez. Quem usa ganha uma chave própria.
-- **Alguém perdeu a chave:** procure a cobrança no Asaas pelo nome ou CPF. O código está na descrição.
+Para o jogador existe um código só, o cupom. Ele serve no site, no lançador e no jogo.
+
+- **Sem a loja aberta ninguém compra nem baixa.** O download só existe para quem tem um cupom de graça ou um cujo pedido está pago no Asaas naquele momento.
+- **Compra:** vira um cupom de 16 letras. Ele abre o download em qualquer navegador e no lançador, e baixa até 30 arquivos grandes por mês.
+- **Presente:** vira um cupom para mandar a outra pessoa. Depois de usado, o mesmo código continua valendo para ela instalar de novo.
+- **Alguém perdeu o cupom:** procure a cobrança no Asaas pelo nome ou CPF. O código está na descrição.
 - **Cupom de graça (testadores):** no CloudShell, `curl -fsSLO https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main/site/cupom.sh && bash cupom.sh`. Ele pergunta quantas pessoas podem usar e mostra o código. Para cancelar um, apague o item `VALE#<código>` na tabela do DynamoDB; quem já usou continua com a chave.
 - **O código do jogo está público no GitHub.** Quem sabe usar o Godot consegue montar o jogo por lá sem pagar.
 
@@ -46,13 +48,13 @@ Ao lançar uma versão:
 
 ## Os instaladores
 
-`ferramentas/lancar.sh` monta três arquivos, e a página Baixar entrega cada um a quem tem a chave:
+`ferramentas/lancar.sh` monta três arquivos, e a página Baixar entrega cada um a quem tem um cupom:
 
 - **Windows:** `WheyToAMillion-Instalador.exe`, feito com o NSIS. Instala só para o usuário, sem senha, e aparece em Configurações > Aplicativos.
 - **Ubuntu, Debian e Mint:** `WheyToAMillion-Instalador.deb`.
 - **Outro Linux:** o lançador solto, em um zip.
 
-Os três instalam o lançador. Ele pede a chave, baixa o jogo, atualiza e desinstala. Ninguém precisa voltar ao site para atualizar.
+Os três instalam o lançador. Ele pede o cupom, baixa o jogo, atualiza e desinstala. Ninguém precisa voltar ao site para atualizar.
 
 O instalador do Windows ainda não tem assinatura digital, por isso o Windows mostra um aviso na primeira vez. A assinatura é um certificado pago, em nome de uma pessoa ou empresa.
 
@@ -66,7 +68,7 @@ O site parado custa centavos por mês. O que pode pesar é o download: um jogado
 |---|---|
 | `app.py` | As rotas, os downloads e a ligação com a AWS |
 | `paginas.py`, `estatico/` | O que aparece na tela |
-| `loja.py` | Pedidos, Pix, chaves, vales, avisos e devolução |
+| `loja.py` | Pedidos, Pix, cupons, avisos e devolução |
 | `modelo.yaml` | O que é criado na AWS: arquivos (S3), imagens (ECR), fábrica (CodeBuild), vigia de 24 horas e site (Lambda) |
 | `publicar.sh` | O que a fábrica faz a cada versão |
 | `testar.py`, `asaas_falso.py` | Testes, com um Asaas de mentira |

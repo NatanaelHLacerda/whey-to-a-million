@@ -28,7 +28,7 @@ VIAddVersionKey /LANG=1046 LegalCopyright "${NOME}"
 !define MUI_UNICON "${RAIZ}/ferramentas/exportar/vaca.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${RAIZ}/ferramentas/instalador/lado.bmp"
 !define MUI_WELCOMEPAGE_TITLE "Instalar ${NOME}"
-!define MUI_WELCOMEPAGE_TEXT "Clique em Instalar. Leva menos de um minuto e não pede senha.$\r$\n$\r$\nDepois, o lançador abre, pede a chave que apareceu no site e baixa o jogo. Ele também mantém o jogo sempre na versão mais nova.$\r$\n$\r$\nPara desinstalar: Configurações do Windows, Aplicativos, ${NOME}."
+!define MUI_WELCOMEPAGE_TEXT "Clique em Instalar. Leva menos de um minuto e não pede senha.$\r$\n$\r$\nDepois, o lançador abre, pede o seu cupom e baixa o jogo. Ele também mantém o jogo sempre na versão mais nova.$\r$\n$\r$\nPara desinstalar: Configurações do Windows, Aplicativos, ${NOME}."
 !define MUI_FINISHPAGE_TITLE "Tudo instalado"
 !define MUI_FINISHPAGE_TEXT "O jogo está no menu Iniciar, com o ícone da vaquinha."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
@@ -99,8 +99,8 @@ SectionEnd
 Section Uninstall
   !insertmacro fechado "$APPDATA\WheyToAMillion\jogo\WheyToAMillion.exe"
   !insertmacro fechado "$INSTDIR\${EXE}"
-  ; a partida e a chave só saem se a pessoa pedir
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Apagar também a sua partida e a chave guardada?$\r$\n$\r$\nClique em Não para continuar de onde parou se instalar de novo." /SD IDNO IDNO fica
+  ; a partida e o cupom só saem se a pessoa pedir
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Apagar também a sua partida e o cupom guardado?$\r$\n$\r$\nClique em Não para continuar de onde parou se instalar de novo." /SD IDNO IDNO fica
     RMDir /r "$APPDATA\Godot\app_userdata\Whey to a Million"
     Delete "$APPDATA\WheyToAMillion\instalado.json"
   fica:

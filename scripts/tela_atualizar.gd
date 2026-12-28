@@ -7,7 +7,7 @@ var _texto: Label
 var _erro: Label
 var _atualizar: Button
 var _barra := ProgressBar.new()
-var _pede := VBoxContainer.new()      # a chave da compra, pedida uma vez
+var _pede := VBoxContainer.new()      # o cupom, pedido uma vez
 var _campo := LineEdit.new()
 var _dentro := Atualizador.new()
 var _andava := false
@@ -47,7 +47,7 @@ func _ready() -> void:
 	_barra.add_theme_stylebox_override("fill", Estilo.caixa(Estilo.OURO, 8, 0))
 	_barra.visible = false
 	v.add_child(_barra)
-	_montar_chave(v)
+	_montar_cupom(v)
 	add_child(_dentro)
 	_dentro.andou.connect(func(t: String, parte: float) -> void:
 		_erro.text = t
@@ -86,7 +86,7 @@ func abrir() -> void:
 	visible = true
 
 
-func _montar_chave(v: Control) -> void:
+func _montar_cupom(v: Control) -> void:
 	v.add_child(_pede)
 	_pede.add_theme_constant_override("separation", 14)
 	_pede.visible = false
@@ -96,9 +96,9 @@ func _montar_chave(v: Control) -> void:
 	_pede.add_child(h)
 	TelaFazendas._vestir_campo(_campo, "ABCD-2345-EFGH-6789", 40)
 	_campo.custom_minimum_size = Vector2(320, 50)
-	_campo.text_submitted.connect(func(_t: String) -> void: _usou_chave())
+	_campo.text_submitted.connect(func(_t: String) -> void: _usou_cupom())
 	h.add_child(_campo)
-	for x: Array in [["Usar chave", Hud.TEAL, _usou_chave], ["Ver a chave no site", Color("2f4c5a"), func() -> void: OS.shell_open(Rede.site + "/baixar")]]:
+	for x: Array in [["Usar cupom", Hud.TEAL, _usou_cupom], ["Ver o cupom no site", Color("2f4c5a"), func() -> void: OS.shell_open(Rede.site + "/baixar")]]:
 		var b := Button.new()
 		b.text = x[0]
 		b.custom_minimum_size = Vector2(150, 50)
@@ -117,11 +117,11 @@ func _esperar(sim: bool) -> void:
 	_barra.visible = sim
 
 
-func _usou_chave() -> void:
-	if _dentro.usar_chave(_campo.text):
+func _usou_cupom() -> void:
+	if _dentro.usar_cupom(_campo.text):
 		_ir()
 	else:
-		_erro.text = "A chave tem 16 letras e números, como ABCD-2345-EFGH-6789."
+		_erro.text = "O cupom tem 16 letras e números, como ABCD-2345-EFGH-6789."
 
 
 ## Quem abriu pelo lançador volta para ele, que atualiza e abre o jogo. Sem lançador, o jogo troca os próprios arquivos.
@@ -143,8 +143,8 @@ func _ir() -> void:
 			get_tree().quit()
 		else:
 			_erro.text = "O jogo foi atualizado. Feche e abra de novo."
-	elif erro == Atualizador.SEM_CHAVE:
-		_erro.text = (_dentro.recusa + "\n" if _dentro.recusa != "" else "") + "Cole a sua chave do jogo. Só é pedida uma vez.\nTem um cupom? Use no site primeiro: ele mostra a sua chave."
+	elif erro == Atualizador.SEM_CUPOM:
+		_erro.text = (_dentro.recusa + "\n" if _dentro.recusa != "" else "") + "Cole o seu cupom do jogo. Ele só é pedido uma vez."
 		_pede.visible = true
 		_campo.grab_focus()
 	else:

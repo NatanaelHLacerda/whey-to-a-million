@@ -35,8 +35,8 @@ class Site(BaseHTTPRequestHandler):
 
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if d["chave"] != "ABCD2345EFGH6789":
-            return self._diz(403, {"erro": "Esta chave não vale. Confira as letras.", "chave": False})
+        if d["chave"] != "ABCD2345EFGH6789" or len(d.get("semente", "")) != 64:
+            return self._diz(403, {"erro": "Este cupom não vale. Confira as letras.", "chave": False})
         estado["pedidos"].append(d["arquivo"])
         self._diz(200, {"chave": True, "url": f"http://127.0.0.1:{PORTA}/{d['arquivo']}"})
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Gera um cupom de graça para baixar o jogo sem pagar. Feito para o CloudShell, o terminal do console da AWS:
 #   curl -fsSLO https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main/site/cupom.sh && bash cupom.sh
-# Cada pessoa que usa o cupom ganha uma chave própria.
+# Para uma pessoa, o código continua valendo depois do uso: ela instala de novo quando quiser. Para várias, cada computador conta um uso.
 set -u
 JOGO=whey-ranking
 export AWS_DEFAULT_REGION=sa-east-1 AWS_PAGER=""
@@ -15,6 +15,6 @@ c=$(python3 -Ic 'import secrets; print("".join(secrets.choice("23456789ABCDEFGHJ
 aws dynamodb put-item --table-name "$tabela" --condition-expression "attribute_not_exists(pk)" \
   --item "{\"pk\":{\"S\":\"VALE#$c\"},\"sk\":{\"S\":\"A\"},\"usos\":{\"N\":\"0\"},\"limite\":{\"N\":\"$n\"},\"criado\":{\"N\":\"$(date +%s)\"}}" || sair "A AWS não guardou o cupom. Nada foi criado."
 echo; echo "CUPOM:  ${c:0:4}-${c:4:4}-${c:8:4}-${c:12:4}"
-[ "$n" = 1 ] && echo "Serve para 1 pessoa, uma vez." || echo "Serve para $n pessoas."
-echo "Quem recebe digita o cupom no site, na página Baixar."
+[ "$n" = 1 ] && echo "Serve para 1 pessoa." || echo "Serve para $n pessoas."
+echo "Quem já tem o jogo cola o cupom direto nele. Quem não tem digita no site, na página Baixar, e depois no lançador."
 echo "Não publique o cupom: quem tiver o código consegue usar."
