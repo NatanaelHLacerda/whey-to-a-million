@@ -801,7 +801,7 @@ func recalcular() -> void:
 				if recebe[p].is_empty():
 					l.append("a ENTRADA a um posto")
 				if not maquinas_no.has(p):
-					l.append("a SAÍDA a uma máquina")
+					l.append(Peca.SEM_MAQUINA if recebe.keys().any(func(q: Peca) -> bool: return q.tipo == "maquina" and recebe[q].has(p)) else "a SAÍDA a uma máquina")
 			"maquina":
 				if p.fontes.is_empty():
 					l.append("a ENTRADA a um receptor" + ("" if recebe[p].is_empty() else " com vaga (cada um atende 8)"))

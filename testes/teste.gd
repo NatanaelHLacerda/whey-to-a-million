@@ -1753,6 +1753,28 @@ func _brechas() -> void:
 	var em2: int = ms.filter(func(q: Peca) -> bool: return q.fontes == ([r2] as Array[Peca])).size()
 	ok(em1 == 8 and em2 == 8, "2 receptores no mesmo tubo ligam 16 máquinas, 8 em cada (%d e %d)" % [em1, em2])
 	ok(ms[16].fontes.is_empty(), "a 17ª fica sem receptor: o limite de 8 por receptor continua")
+	# dois receptores e uma máquina só: o que sobra está ligado, e o aviso pede outra máquina em vez de falar em encaixe
+	await novo_mundo()
+	Partida.saldo = 100000.0
+	r1 = m.colocar("receptor", Vector2i(20, 20), 0)
+	r2 = m.colocar("receptor", Vector2i(22, 20), 0)
+	var posto: Peca = m.colocar("posto", Vector2i(22, 22), 0)
+	m.construir_vaca("gir", Vector2i(21, 24), 0)
+	m.colocar("embaladora", Vector2i(24, 14), 0)
+	m.colocar("maquina", Vector2i(24, 16), 0)
+	ok(r2.falta == "ligue a SAÍDA a uma máquina" and "sem encaixe" in posto.descricao(), "sem o cano, falta mesmo o encaixe (%s)" % posto.descricao())
+	await passos(0.1)
+	ok(r2._simbolo.text == "SEM ENCAIXE", "e a luz diz isso")
+	for x in range(20, 25):
+		m.colocar("tubo", Vector2i(x, 19), 0)
+	await passos(0.1)
+	ok(m.pecas.any(func(q: Peca) -> bool: return q.fontes == ([r1] as Array[Peca])) and r2.descricao() == "Receptor sem operar: ligue mais uma máquina ao cano de leite: cada uma puxa de um receptor só", "com uma máquina só, o segundo receptor pede outra (%s)" % r2.descricao())
+	ok(posto.descricao() == "Posto de coleta: o receptor precisa de mais uma máquina de whey" and r2._simbolo.text == "FALTA MÁQUINA", "o posto e a luz dizem o mesmo (%s)" % posto.descricao())
+	m.colocar("tubo", Vector2i(25, 19), 0)
+	m.colocar("tubo", Vector2i(26, 19), 0)
+	m.colocar("maquina", Vector2i(26, 16), 0)
+	await passos(0.1)
+	ok(r2.falta == "" and not "receptor precisa" in posto.descricao(), "com a segunda máquina, o aviso some (%s)" % posto.descricao())
 
 
 # ------------------------------------------------------------------ ranking mundial (ficha 05)

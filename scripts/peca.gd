@@ -7,6 +7,7 @@ enum Luz { ESPERA, TRABALHA, PARADA, SOLTA }
 
 const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e"), Color("8b959a")]
 const SIMBOLO := ["II", "OK", "!", "SEM ENCAIXE"]       # símbolo junto da cor, para daltônicos
+const SEM_MAQUINA := "mais uma máquina ao cano de leite: cada uma puxa de um receptor só"      # o receptor está ligado, mas as máquinas do cano já são de outro
 const ALTURA := {"cercado": 1.2, "posto": 2.0, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.0, "esteira": 0.6, "rapida": 0.6, "tubo": 0.5, "cruzamento": 0.8, "alimentador": 2.1, "vaga": 2.5}
 const ALTURA_TUBO := 0.35      # o centro do tubo: passa por baixo da esteira e dá para pular por cima
 const RAIO_TUBO := 0.11
@@ -102,7 +103,7 @@ func descricao() -> String:
 			if perto.is_empty():
 				return nome() + ": nenhuma vaca nas plataformas ligadas"
 			if destinos.all(func(r: Peca) -> bool: return r.falta != ""):
-				return nome() + ": esperando o receptor, que está sem encaixe"
+				return nome() + (": o receptor precisa de mais uma máquina de whey" if destinos.any(func(r: Peca) -> bool: return r.falta.ends_with(SEM_MAQUINA)) else ": esperando o receptor, que está sem encaixe")
 			if _vazao < 0.05:
 				return nome() + (": o receptor está cheio" if destinos.all(func(r: Peca) -> bool: return r.estoque >= Dados.RECEPTOR_L - 0.1) else ": esperando leite")
 			return "%s: tirando %s L por segundo de %d %s" % [nome(), _numero(_vazao), perto.size(), "vaca" if perto.size() == 1 else "vacas"]
@@ -274,11 +275,12 @@ func travar_ponta(fechar: bool) -> void:
 # ------------------------------------------------------------------ aparência
 
 func _mudar_luz(nova: Luz) -> void:
-	if nova == luz and _simbolo.text != "":
+	var texto: String = "FALTA MÁQUINA" if nova == Luz.SOLTA and falta == "ligue " + SEM_MAQUINA else SIMBOLO[nova]
+	if nova == luz and _simbolo.text == texto:
 		return
 	luz = nova
 	_lampada.material_override = Malhas.material(COR_LUZ[luz], 1.2)
-	_simbolo.text = SIMBOLO[luz]
+	_simbolo.text = texto
 
 
 ## Esteira, tubo e vaga não fazem nada a cada passo.
