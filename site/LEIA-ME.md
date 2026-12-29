@@ -69,6 +69,8 @@ Ao lançar uma versão:
 
 Os três instalam o lançador. Ele pede a conta e, se ela ainda não tem o jogo, o cupom; baixa o jogo, atualiza e desinstala. Ninguém precisa voltar ao site para atualizar.
 
+Desde a versão 5, o lançador também se atualiza: ao mudar algo em `lancador/`, some 1 à versão em `lancador/project.godot` e suba a versão do jogo, que é o que faz a fábrica montar tudo. Se o lançador novo não abrir duas vezes, volta o que veio no instalador. Só `lancador/inicio.gd`, o ícone do programa e o próprio Godot continuam dependendo do instalador.
+
 O instalador do Windows ainda não tem assinatura digital, por isso o Windows mostra um aviso na primeira vez. A assinatura é um certificado pago, em nome de uma pessoa ou empresa.
 
 ## Custo

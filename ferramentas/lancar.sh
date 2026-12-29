@@ -24,6 +24,15 @@ godot "$T/lancador" --export-release Windows "$T/s/lancador/WheyToAMillion-Lanca
 ( cd "$T"; HOME="$T/casa" timeout 60 "$T/s/jogo/WheyToAMillion.x86_64" --headless --quit-after 90 ) > "$T/log" 2>&1 || { cat "$T/log"; exit 1; }
 if grep -E "SCRIPT ERROR|Parse Error|Failed loading" "$T/log"; then exit 1; fi
 
+# o lançador sozinho: quem já o instalou recebe este arquivo, e ele precisa abrir por cima do instalado
+L=$(sed -n 's/^config\/version="\([0-9]*\)"$/\1/p' "$R/lancador/project.godot"); [ -n "$L" ]
+M=$("$G" --version | cut -d. -f1,2)
+godot "$T/lancador" --export-pack Linux "$T/s/lancador.pck"
+D="$T/casa/.local/share/WheyToAMillion"; mkdir -p "$D"; cp "$T/s/lancador.pck" "$D/"
+echo "{\"versao\": 999, \"sha256\": \"$(sha256sum "$T/s/lancador.pck" | cut -d' ' -f1)\"}" > "$D/lancador.json"
+( cd "$T"; env -u XDG_DATA_HOME HOME="$T/casa" timeout 60 "$T/s/lancador/WheyToAMillion-Lancador.x86_64" --headless --quit-after 90 -- --site=http://127.0.0.1:9 ) > "$T/log" 2>&1 || { cat "$T/log"; exit 1; }
+if grep -E "SCRIPT ERROR|Parse Error|Failed loading" "$T/log" || ! grep -q "lancador: versao 999" "$T/log" || ! grep -q '"tentou":0' "$D/lancador.json"; then cat "$T/log" "$D/lancador.json"; exit 1; fi
+
 # os instaladores: o do Windows (.exe) e o do Ubuntu (.deb)
 mkdir "$T/s/lancador/licencas" "$T/s/inst"
 cp "$R/ferramentas/exportar/LICENCAS.txt" "$T/s/lancador/licencas/godot.txt"      # a licença do Godot manda o aviso ir junto
@@ -32,9 +41,9 @@ makensis -V2 -WX -INPUTCHARSET UTF8 "-DVERSAO=$V" "-DDE=$T/s/lancador" "-DRAIZ=$
 bash "$R/ferramentas/instalador/ubuntu.sh" "$V" "$T/s/lancador" "$T/s/inst/WheyToAMillion-Instalador.deb" || { kill $WIN; exit 1; }
 wait $WIN || { cat "$T/nsis"; exit 1; }
 
-python3 -I - "$T/s" "$S" "$V" "$R" <<'PY'
+python3 -I - "$T/s" "$S" "$V" "$R" "$L" "$M" <<'PY'
 import datetime, gzip, hashlib, json, os, shutil, sys, zipfile
-de, para, v, raiz = sys.argv[1:]
+de, para, v, raiz, casca, motor = sys.argv[1:]
 ler = lambda c: open(c, "rb").read()
 soma = lambda b: hashlib.sha256(b).hexdigest()
 def por(caminho, b):
@@ -49,6 +58,9 @@ for s, exe in (("windows", "win/WheyToAMillion.exe"), ("linux", "jogo/WheyToAMil
 b = ler(f"{de}/jogo/WheyToAMillion.pck")
 por(f"versoes/{v}/WheyToAMillion.pck", b)
 m["jogo"] = {"arquivo": f"versoes/{v}/WheyToAMillion.pck", "sha256": soma(b), "tamanho": len(b), "nome": "WheyToAMillion.pck"}
+b = ler(f"{de}/lancador.pck")
+por(f"versoes/{v}/Lancador.pck", b)
+m["casca"] = {"versao": int(casca), "motor": motor, "arquivo": f"versoes/{v}/Lancador.pck", "sha256": soma(b), "tamanho": len(b), "nome": "Lancador.pck"}
 def oferecer(s, nome):
     b = ler(f"{para}/versoes/{v}/{nome}")
     m["lancador"][s] = {"arquivo": f"versoes/{v}/{nome}", "sha256": soma(b), "tamanho": len(b), "nome": nome}

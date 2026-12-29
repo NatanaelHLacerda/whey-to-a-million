@@ -103,7 +103,6 @@ _passes = {}      # fora da AWS: endereços de uso curto, como os que o S3 dá
 
 def liberar(c, chave):
     """O endereço de um arquivo do jogo, para quem tem um cupom que vale. Dura 5 minutos. Quem recusa explica com loja.Erro."""
-    global _s3
     a = ARQUIVOS.get(chave)
     if not a:
         raise loja.Erro("Este arquivo não é da versão de hoje. Atualize a página.")
@@ -117,6 +116,12 @@ def liberar(c, chave):
                                     ExpressionAttributeValues={":u": 1, ":e": (dia + 60) * loja.DIA})["Attributes"]["n"]
         if n > int(os.environ.get("BAIXAR_POR_DIA") or 1000):
             raise loja.Erro("O limite de downloads de hoje acabou. O seu cupom continua valendo: tente de novo amanhã.")
+    return _endereco(a)
+
+
+def _endereco(a):
+    global _s3
+    chave = a["arquivo"]
     if not os.environ.get("BALDE"):      # fora da AWS
         passe = secrets.token_urlsafe(24)
         _passes[passe] = (chave, time.time() + 300)
@@ -130,7 +135,7 @@ def arquivo(passe):
     if ate < time.time():
         return None
     with open(os.path.join(os.environ.get("ARQUIVOS", "arquivos"), chave), "rb") as f:
-        return Resposta(f.read(), tipo="application/octet-stream", content_disposition=f'attachment; filename="{ARQUIVOS[chave]["nome"]}"')
+        return Resposta(f.read(), tipo="application/octet-stream", content_disposition=f'attachment; filename="{os.path.basename(chave)}"')
 
 
 def _cupom_errado(motivo, **mais):
@@ -234,6 +239,8 @@ def atender(p):
             return ir("/")
         if c == "/versao.json":
             return Resposta(json.dumps({**VERSAO, "novidades": paginas.NOVIDADES[:3], "site": ler("versao.txt").strip(), "login": conta.ligada()}, ensure_ascii=False), tipo=JSON)
+        if c == "/lancador.pck" and "casca" in VERSAO:      # aberto a todos: o lançador se atualiza antes de a pessoa entrar, e o jogo não vai dentro
+            return Resposta(codigo=302, location=_endereco(VERSAO["casca"]))
         if c.startswith("/arquivo/"):
             return arquivo(c[9:]) or nada()
         if c in ("/baixar/windows", "/baixar/linux", "/baixar/outro"):

@@ -12,6 +12,9 @@ const CINZA := Color("66544c")
 const FICHA := "user://instalado.json"
 const CONTA := "user://conta.json"      # o acesso deste computador. O jogo também lê daqui
 const PARTE := "user://baixando.parte"
+const CASCA := "user://lancador.pck"       # o lançador mais novo que o instalado. Quem o abre é inicio.gd
+const CASCA_FICHA := "user://lancador.json"
+const TROQUEI := "--troquei"      # acabou de se atualizar: não tenta outra vez agora
 const SEM_CUPOM := "cupom"
 const SEM_CONTA := "conta"
 const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
@@ -69,6 +72,11 @@ func _ready() -> void:
 		tem.chave = _cupom_do_jogo()
 	_lembrar()
 	await get_tree().process_frame
+	await get_tree().process_frame
+	var casca := _ler(CASCA_FICHA)
+	if int(casca.get("tentou", 0)) > 0:      # abriu direito
+		casca.tentou = 0
+		_escrever(CASCA_FICHA, casca)
 	procurar()
 
 
@@ -156,6 +164,8 @@ func _atualizar() -> String:
 	if not (novo.get("jogo") is Dictionary and novo.get("motor") is Dictionary and novo.motor.get(sistema) is Dictionary):
 		return "O site não respondeu agora." if novo.is_empty() else "A versão nova ainda está sendo preparada."
 	_noticias()
+	if await _trocar_a_mim(site):
+		return "O lançador vai abrir de novo, já atualizado."
 	if not eu.is_empty() and novo.get("login") == true:
 		var c := await _mandar("/api/conta", {"acesso": eu.acesso, "chave": str(tem.get("chave", "")), "semente": _semente()})
 		if c.codigo == 200:
@@ -196,6 +206,29 @@ func _atualizar() -> String:
 	tem.versao = str(novo.versao)
 	_gravar()
 	return ""
+
+
+## O site tem um lançador mais novo que este? Baixa, confere e abre de novo com ele. Se algo der errado, este continua servindo.
+func _trocar_a_mim(site: String) -> bool:
+	var x: Dictionary = novo.casca if novo.get("casca") is Dictionary else {}
+	var ficha := _ler(CASCA_FICHA)
+	var v := int(x.get("versao", 0))
+	var motor := Engine.get_version_info()
+	if v <= int(Engine.get_meta("lancador", 1 << 30)) or v == int(ficha.get("ruim", 0)) or TROQUEI in _args or str(x.get("motor", "")) != "%d.%d" % [motor.major, motor.minor]:
+		return false
+	var erro := await _baixar(site + "/lancador.pck", x, 0.0, float(x.get("tamanho", 0)), "Atualizando o lançador")
+	if erro == "":
+		erro = _guardar(x, CASCA)
+	DirAccess.remove_absolute(PARTE)
+	_barra.visible = false
+	if erro != "":
+		print("lancador: não troquei: ", erro)
+		return false
+	_escrever(CASCA_FICHA, {"versao": v, "sha256": str(x.sha256), "tentou": 0})
+	if OS.create_process(OS.get_executable_path(), PackedStringArray(["--"]) + _args + PackedStringArray([TROQUEI])) <= 0:
+		return false      # fica para a próxima vez que a pessoa abrir
+	get_tree().quit()
+	return true
 
 
 ## O site só dá o endereço do arquivo a quem entrou em uma conta com o jogo ou tem um cupom que vale agora.
@@ -269,7 +302,7 @@ func _perguntar(url: String) -> Dictionary:
 	return {}
 
 
-func _baixar(url: String, x: Dictionary, feito: float, total: float) -> String:
+func _baixar(url: String, x: Dictionary, feito: float, total: float, dizendo := "") -> String:
 	var h := HTTPRequest.new()
 	h.download_file = PARTE
 	h.download_chunk_size = 1 << 18
@@ -297,7 +330,7 @@ func _baixar(url: String, x: Dictionary, feito: float, total: float) -> String:
 			h.cancel_request()
 			break
 		_barra.value = 100.0 * (feito + agora) / maxf(total, 1.0)
-		_diz("Baixando a versão %s: %.0f de %.0f MB" % [novo.versao, (feito + agora) / 1e6, total / 1e6])
+		_diz(dizendo + "..." if dizendo != "" else "Baixando a versão %s: %.0f de %.0f MB" % [novo.versao, (feito + agora) / 1e6, total / 1e6])
 	h.queue_free()
 	if fim.is_empty() or fim[0] != HTTPRequest.RESULT_SUCCESS:
 		return "Falta espaço no disco para instalar." if not fim.is_empty() and fim[0] == HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR else "O download parou no meio."
@@ -390,9 +423,13 @@ func _ler(caminho: String) -> Dictionary:
 
 
 func _gravar() -> void:
-	var f := FileAccess.open(FICHA, FileAccess.WRITE)
+	_escrever(FICHA, tem)
+
+
+func _escrever(caminho: String, d: Dictionary) -> void:
+	var f := FileAccess.open(caminho, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify(tem))
+		f.store_string(JSON.stringify(d))
 
 
 ## No Linux o arquivo não mostra ícone: o atalho põe a vaquinha no menu do sistema.
@@ -457,7 +494,7 @@ func _desinstalar() -> void:
 	var lista := _coisas_velhas()
 	for f: String in ["jogo", "logs", "shader_cache"]:
 		lista.append_array(_dentro(meu.path_join(f)))
-	for f: String in ["baixando.parte", "lancador.x86_64", "vaca.png"]:
+	for f: String in ["baixando.parte", "lancador.x86_64", "vaca.png", "lancador.pck", "lancador.pck.novo", "lancador.json"]:
 		lista.append(meu.path_join(f))
 	if _tudo.button_pressed:
 		lista.append(meu.path_join("instalado.json"))

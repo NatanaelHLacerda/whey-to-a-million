@@ -292,11 +292,17 @@ def baixar():
         with open(pasta + "/" + a["arquivo"], "wb") as f:
             f.write(b"vaca")
     antes = dict(app.VERSAO), dict(app.ARQUIVOS)
+    ok("casca" in antes[0] or Navegador().pedir("GET", "/lancador.pck") == 404, "sem o arquivo do lançador, o endereço dele não existe")
     app.VERSAO.clear()
     app.VERSAO.update(versao="9.9.9", lancador={"windows": x, "linux": x, "outro": x}, jogo=y)
     app.ARQUIVOS.clear()
     app.ARQUIVOS.update({x["arquivo"]: x, y["arquivo"]: y})
+    app.VERSAO["casca"] = {"arquivo": "versoes/9.9.9/Lancador.pck", "nome": "Lancador.pck", "tamanho": 4, "sha256": "ef" * 32, "versao": 9, "motor": "4.7"}
+    with open(pasta + "/versoes/9.9.9/Lancador.pck", "wb") as f:
+        f.write(b"casca")
     s = Navegador()
+    ok(s.pedir("GET", "/lancador.pck") == 302 and s.pedir("GET", s.cab["location"]) == 200 and "casca" in s.texto, "o lançador se atualiza sem conta e sem cupom")
+    ok(json.loads(s.ver("/versao.json"))["casca"]["versao"] == 9, "e sabe pelo site qual é a versão dele")
     ok(s.pedir("GET", "/baixar/windows") == 303 and s.cab["location"] == "/baixar" and "Baixar para Windows" not in s.ver(), "sem cupom não há download")
     ok(all(s.pedir("GET", "/arquivo/" + a) == 404 for a in (x["arquivo"], y["arquivo"], "../app.py", "")), "nem pelo endereço direto do arquivo")
     lanca = lambda chave, arq=x["arquivo"]: (s.pedir("POST", "/api/baixar", json.dumps({"chave": chave, "arquivo": arq}), origem=""), json.loads(s.texto))
