@@ -85,7 +85,7 @@ func atualizar(hora: float) -> void:
 	var dir := Vector3(cos(ang), altura, 0.45).normalized()
 	_sol.look_at_from_position(dir * 10.0, Vector3.ZERO, Vector3(0, 0, 1))
 	_sol.visible = altura > -0.05
-	_sol.light_energy = clampf(altura * 3.0 + 0.15, 0.0, 0.56)
+	_sol.light_energy = clampf(altura * 3.0 + 0.15, 0.0, lerpf(0.56, 0.34, maxf(altura, 0.0)))      # mais fraco com o sol a pino, para a cor não estourar
 	_sol.light_color = DIA.luz.lerp(OURO.luz, ouro)
 	_lua_luz.visible = noite > 0.05
 	_lua_luz.light_energy = 0.42 * noite

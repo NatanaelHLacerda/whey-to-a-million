@@ -1091,7 +1091,7 @@ func _patentes() -> void:
 		ok(Partida.patente() == i - 1, "$ 130 antes da meta, a patente ainda é a anterior (%s)" % nomes[i])
 		Partida.vender(1)
 		ok(Partida.patente() == i and m.paisagem.patente == i and m.hud._tela.visible and nomes[i] in m.hud._t_titulo.text, "ao bater a meta, vira " + nomes[i])
-		ok(is_instance_valid(casa) == (i != 2) and is_instance_valid(celeiro) == (i != 3) and (m.paisagem._estrada != null) == (i == 3), "e muda só o prêmio de " + nomes[i])
+		ok(not is_instance_valid(casa) and not is_instance_valid(celeiro) and (m.paisagem._estrada != null) == (i == 3), "a casa e o celeiro mudam em toda patente; o asfalto, só no Diamante: " + nomes[i])
 		m.hud._t_botao.pressed.emit()
 		ok(m.hud._passeio != null and Partida.jogando and not get_tree().paused and not m.jogador.livre(), "a câmera mostra o prêmio, e a fábrica continua")
 		if i == 2:      # menu no meio do passeio
@@ -2467,6 +2467,7 @@ func _visitas_com_servidor() -> void:
 	_abrir_jogo()
 	ok(not m.visitando and Partida.jogando and Partida.numero == numero and m.pecas.size() == eram, "e continua de onde parou")
 	perto(Partida.saldo, 1234, 1, "com o mesmo saldo")
+	ok(Rede.mudou.get_connections().all(func(l: Dictionary) -> bool: return l.callable.get_object() is Node), "e a tela da partida que fechou não é mais chamada")
 
 	# a minha fazenda aberta
 	tf = m.hud._fazendas

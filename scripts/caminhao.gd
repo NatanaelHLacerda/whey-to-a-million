@@ -24,21 +24,7 @@ func _init() -> void:
 	sync_to_physics = false
 	collision_layer = 1
 	collision_mask = 0
-	var teal := Color("0b7e86")
-	Malhas.caixa(self, Vector3(5.6, 0.2, 2.6), Vector3(-1.1, 0.75, 0), Color("dfe6e8"))
-	for z in [-1.28, 1.28]:
-		Malhas.caixa(self, Vector3(5.6, 0.45, 0.08), Vector3(-1.1, 1.05, z), Color.WHITE)
-		Malhas.texto(self, "WHEY TO A MILLION", Vector3(-1.1, 1.05, z * 1.04), 64, teal, Vector3(0, 0 if z > 0 else 180, 0))
-	for x in [-3.88, 1.68]:
-		Malhas.caixa(self, Vector3(0.08, 0.45 if x < 0 else 1.6, 2.6), Vector3(x, 1.05 if x < 0 else 1.6, 0), Color.WHITE)
-	Malhas.caixa(self, Vector3(1.9, 1.9, 2.4), Vector3(2.8, 1.5, 0), teal)
-	Malhas.caixa(self, Vector3(0.06, 0.8, 2.1), Vector3(3.76, 1.95, 0), Color("cfe6ee"))
-	for z in [-1.21, 1.21]:
-		Malhas.caixa(self, Vector3(1.0, 0.7, 0.05), Vector3(2.95, 1.95, z), Color("cfe6ee"))
-	for x in [-3.0, -1.8, 2.7]:
-		for z in [-1.1, 1.1]:
-			Malhas.cilindro(self, 0.45, 0.35, Vector3(x, 0.45, z), Color("26343b"), Vector3(90, 0, 0))
-			Malhas.cilindro(self, 0.18, 0.37, Vector3(x, 0.45, z), Color("c3ccd0"), Vector3(90, 0, 0))
+	Fazenda3D.por(self, "pecas/caminhao_1")
 	Malhas.colisao(self, Vector3(5.6, 0.85, 2.6), Vector3(-1.1, 0.42, 0))
 	Malhas.colisao(self, Vector3(2.0, 2.45, 2.6), Vector3(2.75, 1.22, 0))
 	_bau = Area3D.new()
@@ -128,9 +114,7 @@ func _carregar(p: Produto) -> void:
 ## Duas camadas de 50: 10 no comprimento, 5 na largura.
 func _empilhar() -> void:
 	var lugar := Vector3(-3.6 + (potes % 10) * 0.52, 1.06 + (potes / 50) * 0.42, -0.9 + (potes / 10 % 5) * 0.45)
-	Malhas.cilindro(_carga, 0.17, 0.34, lugar + Vector3(0, -0.04, 0), Color("f7f7f4"))
-	Malhas.cilindro(_carga, 0.173, 0.16, lugar + Vector3(0, -0.05, 0), Color("0b7e86"))
-	Malhas.cilindro(_carga, 0.175, 0.08, lugar + Vector3(0, 0.17, 0), Color("142b38"))
+	Fazenda3D.por(_carga, "mao/pote", lugar)
 	potes += 1
 
 

@@ -8,10 +8,10 @@ const META := 1_000_000.0        # a meta do ranking, que é também a da Prata
 const REGRAS := "0.15.0"
 ## Patentes (ficha 06). Tempo de um jogador médio, simulado: Prata 2h35, Ouro 3h35, Diamante 5h27.
 const PATENTES := [
-	{"nome": "Bronze", "meta": 0.0, "cor": Color("b8743a"), "premio": "Fazenda com cerca de madeira"},
-	{"nome": "Prata", "meta": META, "cor": Color("9fb0bb"), "premio": "Cerca moderna, com vidro, luz e portão dourado"},
-	{"nome": "Ouro", "meta": 3_000_000.0, "cor": Color("e8a91c"), "premio": "A casa vira a sede da fazenda"},
-	{"nome": "Diamante", "meta": 10_000_000.0, "cor": Color("2fa8d6"), "premio": "Celeiro moderno e estrada asfaltada e iluminada"},
+	{"nome": "Bronze", "meta": 0.0, "cor": Color("b8743a"), "premio": "Sítio com cerca de arame"},
+	{"nome": "Prata", "meta": META, "cor": Color("9fb0bb"), "premio": "Cerca de tábua branca, casa e celeiro reformados"},
+	{"nome": "Ouro", "meta": 3_000_000.0, "cor": Color("e8a91c"), "premio": "Casarão, laticínio e cerca de muro"},
+	{"nome": "Diamante", "meta": 10_000_000.0, "cor": Color("2fa8d6"), "premio": "Fábrica, casarão com escritório e estrada asfaltada"},
 ]
 const SALDO_INICIAL := 4000.0    # eram $ 7.000: o posto de coleta, de $ 3.000, já vem montado
 const METROS_GRATIS := 20
@@ -99,11 +99,11 @@ const CONSERTO_S := 3.0          # tempo segurando a chave inglesa
 
 ## racao: custo de água + ração a cada 50 L. extra_s: tempo que produz com o cocho vazio.
 const RACAS := {
-	"gir": {"nome": "Gir Leiteiro", "lps": 5.0, "preco": 800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("a65a35"), "mancha": Color("7d3f22"), "nota": "A mais barata"},
-	"girolando": {"nome": "Girolando", "lps": 7.5, "preco": 1900.0, "racao": 1.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("3b2f2a"), "mancha": Color("1f1815"), "nota": "Come metade"},
-	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("c98d55"), "mancha": Color("a56c38"), "nota": "Vêm 2 na mesma plataforma"},
-	"pardo": {"nome": "Pardo-Suíço", "lps": 12.5, "preco": 4800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 600.0, "cor": Color("8d7a6b"), "mancha": Color("64554a"), "nota": "10 min com cocho vazio"},
-	"holandesa": {"nome": "Holandesa", "lps": 15.0, "preco": 6200.0, "racao": 3.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("f2f2ee"), "mancha": Color("26262a"), "nota": "A que dá mais leite"},
+	"gir": {"nome": "Gir Leiteiro", "lps": 5.0, "preco": 800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("a8583a"), "mancha": Color("e3cfae"), "nota": "A mais barata"},
+	"girolando": {"nome": "Girolando", "lps": 7.5, "preco": 1900.0, "racao": 1.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("40312a"), "mancha": Color("8f6242"), "nota": "Come metade"},
+	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("cf9a5e"), "mancha": Color("7a4a2c"), "nota": "Vêm 2 na mesma plataforma"},
+	"pardo": {"nome": "Pardo-Suíço", "lps": 12.5, "preco": 4800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 600.0, "cor": Color("93806e"), "mancha": Color("5c4a3f"), "nota": "10 min com cocho vazio"},
+	"holandesa": {"nome": "Holandesa", "lps": 15.0, "preco": 6200.0, "racao": 3.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("efe6d2"), "mancha": Color("2a1c17"), "nota": "A que dá mais leite"},
 }
 
 ## tam: largura x profundidade em metros. ppm: potes por minuto.

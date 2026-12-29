@@ -11,7 +11,7 @@ var _gesto_ate := 0
 
 
 static func modelo(aparencia: int) -> Node3D:
-	var c: Node3D = load("res://modelos/kenney/personagens/%d.glb" % clampi(aparencia, 0, Dados.PERSONAGENS - 1)).instantiate()
+	var c: Node3D = Fazenda3D.novo("personagens/%d" % clampi(aparencia, 0, Dados.PERSONAGENS - 1))
 	c.scale = Vector3.ONE * 2.5
 	return c
 

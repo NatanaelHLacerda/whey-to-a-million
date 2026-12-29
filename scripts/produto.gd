@@ -23,9 +23,7 @@ static func criar() -> Produto:
 	s.radius = 0.17
 	s.height = 0.42
 	c.shape = s
-	Malhas.cilindro(p, 0.17, 0.34, Vector3(0, -0.04, 0), Color("f7f7f4"))
-	Malhas.cilindro(p, 0.173, 0.16, Vector3(0, -0.05, 0), Color("0b7e86"))
-	Malhas.cilindro(p, 0.175, 0.08, Vector3(0, 0.17, 0), Color("142b38"))
+	Fazenda3D.por(p, "mao/pote")
 	p.add_child(c)
 	return p
 

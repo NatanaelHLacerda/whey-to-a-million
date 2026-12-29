@@ -39,7 +39,7 @@ def pagina(titulo, corpo, onde="", descricao="Jogo de fazenda em primeira pessoa
     vendedor, contato = os.environ.get("VENDEDOR", ""), os.environ.get("CONTATO", "")
     quem = (f"<p>{e(vendedor)}</p>" if vendedor else "") + (f'<p>Contato: <a href="mailto:{e(contato)}">{e(contato)}</a></p>' if contato else "")
     return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(titulo)}</title><meta name="description" content="{e(descricao)}"><meta name="theme-color" content="#ffffff">
+<title>{e(titulo)}</title><meta name="description" content="{e(descricao)}"><meta name="theme-color" content="#f6eedb">
 <link rel="icon" href="{est('img/vaca.svg')}"><link rel="preload" href="{est('fontes/bowlby-one-latin-400-normal.woff2')}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{est('estilo.css')}"><script src="{est('site.js')}" defer></script></head><body>
 <a class="pular" href="#conteudo">Pular para o conteúdo</a>
@@ -75,13 +75,17 @@ def inicio():
     nova = NOVIDADES[0] if NOVIDADES else None
     passos = [("Ordenhe", "A vaca já vem com a plataforma. O leite sai pelo tubo."), ("Ligue os tubos", "Cada máquina tem um bocal certo. Sem encaixe, nada anda."),
               ("Faça o whey", "A máquina enche os potes e a embaladora fecha."), ("Despache", "A esteira empilha tudo no caminhão. Ele sai e você recebe.")]
+    patentes = [("Bronze", "Casa de roça, paiol de tábua e cerca de arame", "Onde tudo começa: casa de roça, paiol de tábua e cerca de arame."),
+                ("Prata", "Casa com varanda, celeiro branco e cerca de tábua", "$ 1 milhão. Casa com varanda, celeiro branco e cerca de tábua."),
+                ("Ouro", "Casarão, laticínio com dois silos e cerca de muro", "$ 3 milhões. Casarão, laticínio com dois silos e cerca de muro."),
+                ("Diamante", "Casarão de dois andares e fábrica acesa à noite", "$ 10 milhões. Casarão de dois andares, fábrica e estrada asfaltada.")]
     corpo = f"""{MANCHA}<section class="abre"><div class="diz"><h1>Comece com uma vaca. Fature um milhão.</h1>
-<p>Um jogo de fazenda em primeira pessoa. Você ordenha, liga os tubos, monta a sua fábrica de whey do tamanho que quiser e enche o caminhão.</p>{_compre()}</div>
-<div class="janela"><div class="furo">{foto("fabrica", "A fábrica de whey vista por dentro do jogo, com tubos azuis, máquinas e vacas", logo=True)}</div>
+<p>Um jogo de fazenda em primeira pessoa. O latão, a caixa-d'água e a roda do trator viram máquinas. Você ordenha, liga os tubos, monta a sua fábrica de whey do tamanho que quiser e enche o caminhão.</p>{_compre()}</div>
+<div class="janela"><div class="furo">{foto("fabrica", "A fábrica de whey por dentro do jogo: latão, caixa-d'água e barracão de tábua ligados por tubos azuis", logo=True)}</div>
 <div class="brinco"><span>beta</span><b>{e(VERSAO.get("versao", "em breve"))}</b></div></div></section>
 <section class="cano"><h2>Do pasto ao caminhão</h2><ol>{"".join(f"<li><h3>{t}</h3><p>{d}</p></li>" for t, d in passos)}</ol></section>
 <section class="par"><div>{foto("visita", "Personagens de vários jogadores conversando em uma fazenda")}</div><div><h2>Visite a fazenda dos outros</h2><p>Aperte V e escolha uma fazenda da lista. Vocês se veem como personagens e conversam por voz quando estão a até 10 metros.</p><p>A visita só anda e olha. Ninguém mexe no que é seu.</p></div></section>
-<section class="par vira"><div>{foto("portao", "O portão da fazenda de um milhão, no fim da tarde")}</div><div><h2>Suba de patente e mude a fazenda</h2><p>Bronze, Prata, Ouro e Diamante. No primeiro milhão, a cerca de madeira dá lugar a uma moderna. Depois vêm a sede, o celeiro e a estrada.</p><p>No caminho há 16 missões, e cada uma deixa um enfeite. O cronômetro corre até o milhão, e os mais rápidos entram no ranking mundial.</p></div></section>
+<section class="patentes"><h2>Suba de patente e mude a fazenda</h2><p>A cerca, o portão, a casa e o celeiro mudam em toda patente. É o mesmo lugar, crescendo com você.</p><ol>{"".join(f"<li>{foto(n.lower(), t, 800, 600)}<h3>{n}</h3><p>{d}</p></li>" for n, t, d in patentes)}</ol><p>No caminho há 16 missões, e cada uma deixa um enfeite. O cronômetro corre até o milhão, e os mais rápidos entram no ranking mundial.</p></section>
 <section class="gente"><h2>Fazendas para visitar</h2><div id="fazendas" data-vazio="Nenhuma fazenda ainda."><p>Procurando fazendas...</p></div></section>
 <section class="chama"><img src="{est('img/vale.svg')}" alt="" width="104" height="91"><div><h2>Dê o jogo de presente</h2><p>Você compra um cupom e manda para quem quiser. A pessoa digita aqui no site e baixa sem pagar.</p></div><a class="botao" href="/comprar?para=presente">Comprar para presente</a></section>"""
     if nova:

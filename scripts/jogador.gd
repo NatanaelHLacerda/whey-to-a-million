@@ -94,17 +94,8 @@ func _montar_modelos() -> void:
 		n.scale = Vector3.ONE * 0.62
 		camera.add_child(n)
 		_modelos[i] = n
-	var navy := Color("2a4654")
-	Malhas.caixa(_modelos[1], Vector3(0.12, 0.13, 0.42), Vector3.ZERO, navy)
-	Malhas.caixa(_modelos[1], Vector3(0.09, 0.2, 0.1), Vector3(0, -0.13, 0.12), navy.darkened(0.3))
-	Malhas.caixa(_modelos[1], Vector3(0.125, 0.03, 0.2), Vector3(0, 0.03, 0.05), Color("0b7e86"))
-	Malhas.esfera(_modelos[1], 0.055, Vector3(0, 0, -0.24), Color("7fe0e2"))
-	Malhas.caixa(_modelos[2], Vector3(0.05, 0.42, 0.03), Vector3(0, 0, 0), Color("b8c4c9"), Vector3(-20, 0, 18))
-	for x in [-0.05, 0.05]:
-		Malhas.caixa(_modelos[2], Vector3(0.035, 0.12, 0.03), Vector3(x - 0.075, 0.24, -0.08), Color("b8c4c9"), Vector3(-20, 0, 18))
-	for n: Node3D in _modelos.values():
-		for m in n.get_children():
-			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Fazenda3D.por(_modelos[1], "mao/puxador", Vector3.ZERO, false)
+	Fazenda3D.por(_modelos[2], "mao/chave_inglesa", Vector3.ZERO, false)
 
 
 func livre() -> bool:

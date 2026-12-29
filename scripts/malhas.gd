@@ -151,7 +151,7 @@ static func vaca(pai: Node3D, raca: String) -> AnimationPlayer:
 	var r: Dictionary = Dados.RACAS[raca]
 	var corpo: MeshInstance3D = c.find_children("*", "MeshInstance3D", true, false)[0]
 	if not _modelos.has(raca):
-		_modelos[raca] = _unir(corpo.mesh, [r.cor, r.mancha, Color("d8a48f")] as Array[Color])
+		_modelos[raca] = _unir(corpo.mesh, [r.cor, r.mancha, Color("cf9583")] as Array[Color])
 	corpo.mesh = _modelos[raca]
 	var a: AnimationPlayer = c.find_children("*", "AnimationPlayer", true, false)[0]
 	for n in ["Idle", "Walk"]:

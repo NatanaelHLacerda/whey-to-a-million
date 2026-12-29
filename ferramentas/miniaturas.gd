@@ -45,7 +45,7 @@ func _ready() -> void:
 					p.desenhar_tubo([0, 0, 1, 1] as Array[int], false, false, true)
 				elif id == "cruzamento":
 					p.desenhar_cruzamento([1, 1, 1, 1] as Array[int], [true, false] as Array[bool])
-			tam = Vector3(t.x, {"cercado": 2.0, "esteira": 0.6, "rapida": 0.6, "tubo": 0.6, "cruzamento": 0.8, "alimentador": 1.9, "posto": 1.8, "receptor": 2.4, "maquina": 2.4, "embaladora": 2.1}[id], t.y * quantos)
+			tam = Vector3(t.x, {"cercado": 2.5, "esteira": 0.6, "rapida": 0.6, "tubo": 0.6, "cruzamento": 0.8, "alimentador": 2.8, "posto": 2.6, "receptor": 2.9, "maquina": 3.4, "embaladora": 2.9}[id], t.y * quantos)
 		var alvo := Vector3(0, tam.y * 0.47, 0)
 		cam.position = alvo + Vector3(1.0, 0.62, -1.15).normalized() * (tam.length() * 0.5 / tan(deg_to_rad(12.0)) * 0.92)
 		cam.look_at_from_position(cam.position, alvo)

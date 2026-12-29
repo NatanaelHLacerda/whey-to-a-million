@@ -113,7 +113,7 @@ func _ready() -> void:
 	_aberto = TelaAberto.new(self)
 	add_child(_aberto)
 	Rede.mudou.connect(_pintar_vitoria)
-	Rede.mudou.connect(_fazendas._pintar_minha)
+	Rede.mudou.connect(func() -> void: _fazendas._pintar_minha())      # ligado à tela, some com ela: direto, a partida fechada seguia sendo pintada
 	mundo.sala.mudou.connect(_pintar_gente)
 	_pintar_gente()
 	if mundo.visitando:

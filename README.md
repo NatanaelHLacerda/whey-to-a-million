@@ -4,7 +4,7 @@ Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao cami
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é um **protótipo** (versão 0.18): as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
+Este é um **protótipo** (versão 0.19). As máquinas, a fazenda e os prêmios são modelos próprios, em `modelos/fazenda`. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens partem dos da Kenney; veja `modelos/LEIA-ME.md`.
 
 ## Como abrir o código
 

@@ -38,7 +38,6 @@ var _lampada: MeshInstance3D
 var _simbolo: Label3D
 var _marca: Label3D     # aparece através das outras peças enquanto esta estiver quebrada
 var _trava: Node3D      # só esteira que termina num caminhão: a barra vermelha enquanto ele não volta
-var _nivel: MeshInstance3D
 var _cano: Node3D       # só tubo: o desenho, refeito quando a vizinhança muda
 var _forma := []
 var ramos := -1         # só tubo e cruzamento: com quais vizinhos ele se liga, um bit por lado (+x, −x, +z, −z). −1 = ainda não disse
@@ -46,6 +45,10 @@ var lote := 0.0          # só máquina: leite que ela já puxou e ainda está v
 var _litros := 0.0       # leite que passou por aqui neste passo
 var _vazao := 0.0        # a média disso, em litros por segundo, para a dica na tela
 var _racao_malha: MeshInstance3D
+var nivel := 1           # aparência: 1 a 5 (esteiras: 1 a 3). Só o desenho muda; a capacidade fica com a regra do jogo
+var _modelo: Node3D
+var _niveis: Array[MeshInstance3D] = []      # só receptor: as quatro réguas de leite
+var _volante: Node3D
 
 
 static func criar(t: String) -> Peca:
@@ -169,9 +172,12 @@ func passo(dt: float) -> void:
 	_litros = 0.0
 	if tipo == "receptor":
 		_ativo = 1.0 if estoque > 0.0 else 0.0
-		_nivel.scale.y = maxf(0.02, estoque / Dados.RECEPTOR_L)
+		for v in _niveis:
+			v.scale.y = maxf(0.02, estoque / Dados.RECEPTOR_L)
 	elif tipo == "cercado":
 		_racao_malha.scale.y = maxf(0.03, racao / Dados.COCHO_S)
+	if _volante and _ativo > 0.0:
+		_volante.rotate_x(dt * 2.5)
 	if _lampada:
 		_mudar_luz(Luz.PARADA if parada() else Luz.SOLTA if falta != "" else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
 
@@ -324,33 +330,20 @@ func _montar() -> void:
 	collision_mask = 0
 	var t: Vector2i = Dados.PECAS[tipo].tam
 	var a: float = ALTURA[tipo]
-	var navy := Color("142b38")
-	var teal := Color("0b7e86")
 	if tipo in Dados.ENCAIXES:
 		_montar_encaixes()
+	if not tipo in Dados.CANOS:
+		_montar_modelo()
 	match tipo:
 		"cercado":
-			_montar_cercado()
-			_montar_lampada(2.1)
+			_colisao_cercado()
 			return
 		"tubo", "cruzamento":
 			return      # quem desenha é desenhar_tubo() ou desenhar_cruzamento(), que precisam conhecer os vizinhos
 		"vaga":
-			Malhas.caixa(self, Vector3(3, 0.02, 8), Vector3(0, 0.01, 0), Color("8d8f8c"))
-			for x in [-1.42, 1.42]:
-				Malhas.caixa(self, Vector3(0.12, 0.012, 8), Vector3(x, 0.022, 0), Color("f1c84b"))
-			Malhas.caixa(self, Vector3(3, 0.012, 0.12), Vector3(0, 0.022, 3.94), Color("f1c84b"))
 			Malhas.colisao(self, Vector3(3, 0.04, 8), Vector3(0, 0.02, 0))
 			return
 		"esteira", "rapida":
-			var rapida := tipo == "rapida"
-			Malhas.caixa(self, Vector3(0.96, 0.12, 1.0), Vector3(0, 0.54, 0), Color("37474f"))
-			for x in [-0.47, 0.47]:
-				Malhas.caixa(self, Vector3(0.06, 0.2, 1.0), Vector3(x, 0.53, 0), Color("d8743a") if rapida else teal)
-				Malhas.caixa(self, Vector3(0.07, 0.45, 0.07), Vector3(x, 0.22, 0), navy)
-			for z in ([-0.22, 0.22] if rapida else [0.0]):   # setas mostrando o sentido: duas na rápida
-				for s in [-0.18, 0.18]:
-					Malhas.caixa(self, Vector3(0.09, 0.012, 0.42), Vector3(s * 0.75, 0.604, z), Color("ffc46b"), Vector3(0, 45.0 * signf(s), 0))
 			# bordas chanfradas: sem isto, o pote bate na quina da esteira seguinte e emperra
 			var forma := ConvexPolygonShape3D.new()
 			var pts := PackedVector3Array()
@@ -366,85 +359,45 @@ func _montar() -> void:
 			physics_material_override = PhysicsMaterial.new()
 			physics_material_override.friction = 1.0
 			return
-		"alimentador":
-			Malhas.caixa(self, Vector3(0.9, 0.12, 1.9), Vector3(0, 0.06, 0), navy)
-			for x in [-0.36, 0.36]:
-				for z in [-0.75, 0.75]:
-					Malhas.caixa(self, Vector3(0.08, 1.0, 0.08), Vector3(x, 0.55, z), Color("c3ccd0"))
-			Malhas.caixa(self, Vector3(0.88, 0.75, 1.7), Vector3(0, 1.4, 0), Color("9fae4a"))
-			Malhas.caixa(self, Vector3(0.94, 0.1, 1.8), Vector3(0, 1.82, 0), teal)
-			Malhas.cilindro(self, 0.14, 0.7, Vector3(0, 0.75, 0), Color("dfe8ea"), Vector3.ZERO, 0.38)
-			Malhas.cilindro(self, 0.09, 1.7, Vector3(0, 0.36, 0), Color("dfe8ea"), Vector3(90, 0, 0))
-		"posto":
-			Malhas.caixa(self, Vector3(0.9, 0.15, 1.9), Vector3(0, 0.08, 0), navy)
-			Malhas.cilindro(self, 0.36, 1.0, Vector3(0, 0.7, 0.4), Color("dfe8ea"))
-			Malhas.caixa(self, Vector3(0.5, 1.7, 0.4), Vector3(0, 0.95, -0.55), teal)
-			for x in [-0.18, 0.18]:
-				Malhas.cilindro(self, 0.05, 0.5, Vector3(x, 0.85, -0.8), Color("c3ccd0"), Vector3(35, 0, 0))
-		"receptor":
-			Malhas.cilindro(self, 0.92, 2.0, Vector3(0, 1.2, 0), Color("dfe8ea"))
-			Malhas.cilindro(self, 0.94, 0.12, Vector3(0, 2.25, 0), teal)
-			for x in [-0.6, 0.6]:
-				Malhas.caixa(self, Vector3(0.12, 0.3, 0.12), Vector3(x * 1.2, 0.15, 0), navy)
-				Malhas.caixa(self, Vector3(0.12, 0.3, 0.12), Vector3(0, 0.15, x * 1.2), navy)
-			for g in 4:           # visor de nível nos quatro lados
-				var v := Node3D.new()
-				v.rotation_degrees.y = g * 90
-				add_child(v)
-				Malhas.caixa(v, Vector3(0.24, 1.5, 0.05), Vector3(0, 1.2, -0.92), navy)
-			_nivel = Malhas.por(self, _malha_nivel(0.7), Vector3(0, 0.5, 0), Color("f7fbff"))
-		"maquina":
-			Malhas.caixa(self, Vector3(1.9, 1.7, 2.9), Vector3(0, 0.95, 0), Color("bcdcd8"))
-			Malhas.caixa(self, Vector3(1.94, 0.18, 2.94), Vector3(0, 0.12, 0), navy)
-			Malhas.cilindro(self, 0.55, 0.7, Vector3(0, 2.1, 0.6), Color("dfe8ea"))
-			Malhas.cilindro(self, 0.35, 0.6, Vector3(0, 2.05, -0.7), teal, Vector3.ZERO, 0.2)
-			for x in [-0.96, 0.96]:   # janela com as três etapas: separar, filtrar e secar
-				for i in 3:
-					Malhas.caixa(self, Vector3(0.04, 0.55, 0.7), Vector3(x, 1.15, 0.9 - i * 0.9), [Color("f7fbff"), Color("9fd0dc"), Color("f0dca8")][i])
-		"embaladora":
-			Malhas.caixa(self, Vector3(1.9, 1.5, 1.9), Vector3(0, 0.85, 0), Color("f1dfb4"))
-			Malhas.caixa(self, Vector3(1.94, 0.18, 1.94), Vector3(0, 0.12, 0), navy)
-			Malhas.cilindro(self, 0.3, 0.5, Vector3(0, 1.8, 0.3), teal, Vector3.ZERO, 0.6)
-			Malhas.caixa(self, Vector3(0.7, 0.7, 0.05), Vector3(-0.5, 0.95, -0.95), Color("26343b"))
 	Malhas.colisao(self, Vector3(t.x, a, t.y), Vector3(0, a / 2, 0))
-	var titulo := {"alimentador": "RAÇÃO", "posto": "POSTO", "receptor": "RECEPTOR", "maquina": "MÁQUINA", "embaladora": "EMBALADORA"}[tipo] as String
-	if tipo in ["maquina", "embaladora"]:
-		for l in [-1, 1]:
-			Malhas.texto(self, titulo, Vector3(l * (t.x / 2.0 - 0.02), 1.6 if tipo == "maquina" else 1.4, 0), 40, navy, Vector3(0, 90.0 * l, 0))
-	if tipo == "alimentador":
-		for l in [-1, 1]:
-			Malhas.texto(self, titulo, Vector3(l * 0.445, 1.42, 0), 40, navy, Vector3(0, 90.0 * l, 0))
-	_montar_lampada(a + 0.28)
 
 
-func _montar_lampada(y: float) -> void:
-	_lampada = Malhas.esfera(self, 0.13, Vector3(0, y, 0), COR_LUZ[0])
-	_simbolo = Malhas.texto(self, "", Vector3(0, y + 0.34, 0), 56, Color.WHITE)
-	_simbolo.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_simbolo.outline_size = 14
-	_simbolo.outline_modulate = Color("142b38")
+## O desenho da peça, no nível dela, e as partes que se mexem.
+func _montar_modelo() -> void:
+	_modelo = Fazenda3D.por(self, "pecas/%s_%d" % [tipo, mini(nivel, 3) if tipo in Dados.ESTEIRAS else nivel])
+	_niveis.clear()
+	for i in range(1, 5):
+		if _modelo.has_node("nivel_%d" % i):
+			_niveis.append(_modelo.get_node("nivel_%d" % i))
+	_racao_malha = _modelo.get_node_or_null("racao")
+	_volante = _modelo.get_node_or_null("roda")
+	_lampada = _modelo.get_node_or_null("lampada")
+	if not _lampada:
+		return
+	_lampada.material_override = Malhas.material(COR_LUZ[luz], 1.2)
+	if not _simbolo:
+		_simbolo = Malhas.texto(self, "", Vector3.ZERO, 56, Color.WHITE)
+		_simbolo.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_simbolo.outline_size = 14
+		_simbolo.outline_modulate = Color("142b38")
+	_simbolo.position = _lampada.position + Vector3(0, 0.6, 0)
 
 
-## Caixa com a base no zero, para o nível subir ao mudar a escala.
-func _malha_nivel(meia: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	for g in 4:
-		var b := BoxMesh.new()
-		b.size = Vector3(0.16, meia * 2.0, 0.08)
-		st.append_from(b, 0, Transform3D(Basis(Vector3.UP, g * PI / 2.0), Vector3(0, meia, 0)) * Transform3D(Basis(), Vector3(0, 0, -0.93)))
-	return st.commit()
+## Troca a aparência para outro nível, com a peça já no mapa.
+## Os níveis 2 a 5 ainda não vão no jogo pronto: antes de usar, tire-os do exclude_filter em ferramentas/exportar/jogo.cfg.
+func mudar_nivel(n: int) -> void:
+	nivel = clampi(n, 1, 5)
+	if _modelo:
+		_modelo.free()
+		_montar_modelo()
 
 
-## Bocais: uma ENTRADA atrás, com anel azul, e uma SAÍDA na frente, com anel amarelo.
+## O nome de cada bocal: ENTRADA atrás, no anel azul, e SAÍDA na frente, no anel amarelo. O bocal já vem no modelo.
 func _montar_encaixes() -> void:
 	var t: Vector2i = Dados.PECAS[tipo].tam
 	var x := coluna(tipo)
 	for lado: String in Dados.ENCAIXES[tipo]:
 		var s := 1.0 if lado == "entra" else -1.0
-		var cor := Color("4aa3cf") if lado == "entra" else Color("f1c84b")
-		Malhas.cilindro(self, 0.14, 0.4, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.21)), Color("c3ccd0"), Vector3(90, 0, 0))
-		Malhas.cilindro(self, 0.2, 0.08, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.05)), cor, Vector3(90, 0, 0))
-		Malhas.cilindro(self, 0.11, 0.02, Vector3(x, ALTURA_TUBO, s * (t.y / 2.0 - 0.005)), Color("142b38"), Vector3(90, 0, 0))
 		var face: float = {"posto": 0.76, "receptor": 0.95}.get(tipo, t.y / 2.0 - 0.01)
 		var texto := Malhas.texto(self, "ENTRADA" if lado == "entra" else "SAÍDA", Vector3(x, 0.75 if tipo in ["posto", "cercado"] else 0.68, s * face), 20, Color("ffffff"), Vector3(0, 0.0 if s > 0.0 else 180.0, 0))
 		texto.outline_size = 8
@@ -575,37 +528,9 @@ func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool, uti
 		Malhas.cilindro(_cano, RAIO_TUBO + 0.025, 0.1, eixo, navy, Vector3(0, 0, 90) if ao_longo_x else Vector3(90, 0, 0))
 
 
-## Plataforma de ordenha: piso e grades de metal, cocho e a linha que leva o leite da teteira até a SAÍDA.
-func _montar_cercado() -> void:
-	var aco := Color("aeb9be")
-	var navy := Color("142b38")
-	var teal := Color("0b7e86")
-	Malhas.caixa(self, Vector3(3, 0.05, 3), Vector3(0, 0.025, 0), Color("7f8c92"))
-	for i in 5:      # ranhuras do piso
-		Malhas.caixa(self, Vector3(2.7, 0.012, 0.05), Vector3(0, 0.054, -0.55 + i * 0.42), navy)
+## Grades e cocho da plataforma de ordenha: onde a vaca e o jogador batem.
+func _colisao_cercado() -> void:
 	for g in 4:
-		var lado := Node3D.new()
-		lado.rotation_degrees.y = g * 90
-		add_child(lado)
-		Malhas.cilindro(lado, 0.07, 1.25, Vector3(-1.42, 0.625, -1.42), navy)
-		Malhas.cilindro(lado, 0.08, 0.05, Vector3(-1.42, 1.27, -1.42), teal)
 		for y in [0.5, 1.0]:
-			Malhas.cilindro(lado, 0.04, 2.84, Vector3(0, y, -1.42), aco, Vector3(0, 0, 90))
-			var d := Vector3(0, y, -1.42).rotated(Vector3.UP, g * PI / 2.0)
-			Malhas.colisao(self, Vector3(3, 0.1, 0.1) if g % 2 == 0 else Vector3(0.1, 0.1, 3), d)
-	Malhas.caixa(self, Vector3(1.5, 0.45, 0.5), Vector3(0, 0.27, -1.05), aco)
+			Malhas.colisao(self, Vector3(3, 0.1, 0.1) if g % 2 == 0 else Vector3(0.1, 0.1, 3), Vector3(0, y, -1.42).rotated(Vector3.UP, g * PI / 2.0))
 	Malhas.colisao(self, Vector3(1.5, 0.5, 0.5), Vector3(0, 0.25, -1.05))
-	# ordenhadeira: caixa do pulsador, mangueira até o úbere e linha de leite até o bocal
-	var y := ALTURA_TUBO
-	Malhas.caixa(self, Vector3(0.16, 0.5, 0.4), Vector3(1.27, 0.8, 0.55), teal)
-	Malhas.cilindro(self, 0.05, 1.8, Vector3(1.27, y, -0.35), Color("4aa3cf"), Vector3(90, 0, 0))
-	Malhas.cilindro(self, 0.05, 0.4, Vector3(1.27, y + 0.15, 0.55), Color("4aa3cf"))
-	Malhas.cilindro(self, 0.05, 1.27, Vector3(0.635, y, -1.25), Color("4aa3cf"), Vector3(0, 0, 90))
-	Malhas.esfera(self, 0.05, Vector3(1.27, y, -1.25), Color("4aa3cf"))
-	Malhas.cilindro(self, 0.03, 1.2, Vector3(0.68, 0.6, 0.55), navy, Vector3(0, 0, -70))
-	Malhas.cilindro(self, 0.09, 0.1, Vector3(0.12, 0.4, 0.55), aco)
-	var b := BoxMesh.new()
-	b.size = Vector3(1.35, 0.3, 0.4)
-	var st := SurfaceTool.new()
-	st.append_from(b, 0, Transform3D(Basis(), Vector3(0, 0.15, 0)))
-	_racao_malha = Malhas.por(self, st.commit(), Vector3(0, 0.3, -1.05), Color("9fae4a"))
