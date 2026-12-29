@@ -148,6 +148,9 @@ def compra():
         ok(n.manda("/comprar", **{**PAGA, **d}) == 400 and erro in n.texto and "<b>Oi" not in n.texto, f"recusa {d}")
     ok(not banco_asaas.cobrancas, "nada disso chega ao Asaas")
     ok(Navegador().pedir("POST", "/comprar", PAGA, origem="https://outro.site") == 403 and Navegador().pedir("POST", "/baixar/codigo", {"codigo": "x"}, origem="") == 403, "outro site não consegue mandar formulários")
+    vai = lambda origem, **cab: Navegador().pedir("POST", "/baixar/codigo", {"codigo": "x"}, {k.replace("_", "-"): v for k, v in cab.items()}, origem) == 400
+    ok(vai("null", sec_fetch_site="same-origin") and vai("", sec_fetch_site="same-origin") and vai("", referer=SITE + "/baixar"), "se uma extensão apaga a origem, o próprio site ainda é reconhecido")
+    ok(not any((vai("null"), vai("null", sec_fetch_site="cross-site"), vai("", sec_fetch_site="cross-site", referer=SITE + "/"), vai("", sec_fetch_site="same-site"), vai("", referer="https://outro.site/?site.exemplo"), vai("https://outro.site", sec_fetch_site="same-origin", referer=SITE + "/"))), "e outro site continua de fora")
     ok(n.manda("/comprar", **PAGA) == 303 and "Pague R$ 19,90" in n.ver("/comprar") and "data:image/png;base64," in n.texto, "o Pix aparece no próprio site")
     ok(all(x in n.biscoito for x in ("__Host-sessao=", "HttpOnly", "Secure", "SameSite=Lax", "Path=/")), "o cookie é protegido")
     c, cli = ultima(), list(banco_asaas.clientes.values())[-1]

@@ -85,8 +85,14 @@ class Pedido:
         return dict(parse_qsl(s.corpo.decode("utf-8", "replace"), keep_blank_values=True)) if len(s.corpo) < 20_000 else {}
 
     def daqui(s):
-        """O formulário veio de uma página nossa, e não de outro site."""
-        return urlsplit(s.cab.get("origin", "")).netloc == s.cab.get("host", "-")
+        """O formulário veio de uma página nossa, e não de outro site.
+
+        Algumas extensões de privacidade apagam a origem. Aí vale o Sec-Fetch-Site, que nenhuma página consegue inventar, e, sem ele, o Referer.
+        """
+        o, f = s.cab.get("origin", ""), s.cab.get("sec-fetch-site", "")
+        if o not in ("", "null"):
+            return urlsplit(o).netloc == s.cab.get("host", "-")
+        return f in ("same-origin", "none") if f else urlsplit(s.cab.get("referer", "")).netloc == s.cab.get("host", "-")
 
 
 # ------------------------------------------------------------------ baixar
@@ -257,7 +263,8 @@ def atender(p):
     if conta.ligada() and c in ("/api/entrar", "/api/conta", "/api/sair"):
         return conta_do_lancador(p)
     if not p.daqui():
-        return Resposta(paginas.recado("Pedido recusado", "Este pedido não veio de uma página do site."), 403)
+        print("RECUSADO", c, "origem:", (p.cab.get("origin") or "nenhuma")[:80], "sec-fetch-site:", p.cab.get("sec-fetch-site", "nenhum")[:20], "referer:", "tem" if p.cab.get("referer") else "nenhum", flush=True)
+        return Resposta(paginas.recado("Pedido recusado", "O seu navegador não confirmou que este pedido saiu do nosso site, e nada foi feito. Abra a página de novo e repita. Se continuar, desligue as extensões de privacidade para este site ou use uma janela anônima."), 403)
     return loja_post(p, c, p.campos())
 
 
