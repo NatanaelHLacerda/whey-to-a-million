@@ -48,6 +48,7 @@ var _ranking: TelaRanking
 var _jogador: TelaJogador
 var _atualize: TelaAtualizar
 var _conta: TelaConta
+var _entre: TelaEntrar
 var _na_vitoria := false
 static var longe := false      # minimizado ou atrás de outra janela. A fábrica continua
 var _medalha: Medalha
@@ -107,6 +108,8 @@ func _ready() -> void:
 	_conta = TelaConta.new(self)
 	add_child(_conta)
 	_prefs = TelaPreferencias.new(self)
+	_entre = TelaEntrar.new(self)
+	add_child(_entre)
 	_atualize = TelaAtualizar.new(self)
 	add_child(_atualize)
 	_aberto = TelaAberto.new(self)
@@ -141,7 +144,7 @@ func _ready() -> void:
 		Rede.soube_mapa = true
 		Rede.gravar()
 	Rede.voltou = false
-	if Rede.ligada() and not Rede.respondeu and not _aberto.visible:
+	if Rede.ligada() and not Rede.respondeu and not _aberto.visible and not _entre.visible and Rede.achada.is_empty() and not Rede._falta_conta():
 		_jogador.abrir()
 
 
@@ -1025,7 +1028,7 @@ func _potes_min() -> String:
 
 
 func continuar() -> void:
-	if _saindo or _atualize.visible or _aberto.visible or _conta.visible:
+	if _saindo or _entre.visible or _atualize.visible or _aberto.visible or _conta.visible:
 		return
 	_premio = 0
 	_parar_passeio()
@@ -1130,7 +1133,7 @@ func _input(e: InputEvent) -> void:
 		if e is InputEventKey and not _atualize.escrevendo():
 			get_viewport().set_input_as_handled()
 		return
-	if _conta.visible or _saindo:
+	if _conta.visible or _entre.visible or _saindo:
 		if e is InputEventKey:
 			get_viewport().set_input_as_handled()
 		return

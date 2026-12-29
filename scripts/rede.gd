@@ -23,6 +23,10 @@ var pasta := "user://enviar"             # partidas terminadas que ainda não ch
 var perdeu := false                      # os dois arquivos do jogador estragaram: o nome só volta com o código
 var chave: String                        # só quem tem esta chave usa o nome
 var conta_em := OS.get_data_dir().path_join("WheyToAMillion/conta.json")      # o lançador deixa aqui o acesso de quem entrou (ficha 09)
+var exige_conta := true                  # só joga quem entrou pelo lançador. Na Steam, desligar
+var gaveta := ""                         # a pasta de quem entrou: cada conta tem os seus arquivos, e nenhuma abre os da outra
+var achada := {}                         # a fazenda que já estava neste computador quando a conta chegou. Só a pessoa diz se é dela
+var recusou := ""                        # o jogador que ela disse que não é dela: a pergunta não volta
 var acesso := ""                         # vale no lugar da chave. Não é copiado para o arquivo do jogador
 var acesso_de := ""                      # o resumo do acesso que já foi ligado a um jogador
 var conta := ""                          # o número do jogador da conta, ou vazio sem conta
@@ -70,6 +74,10 @@ var _espera_mapa := Dados.MAPA_PRIMEIRO_S
 var _mapa_indo := false
 var _sem_mapas := false    # o servidor ainda não conhece os mapas
 var _espera_conta := 0.0
+var _usuario := ""
+var _comum := []           # os arquivos de antes das contas: jogador, partida e pasta de envio
+var _estreia := false      # a primeira vez desta conta neste computador
+var _ligou_em := 0
 var _ligando := false
 var _sem_contas := false   # o servidor ainda não conhece as contas
 var _quadros := 0
@@ -138,22 +146,35 @@ func _exigir(v: String) -> void:
 
 # ------------------------------------------------------------------ conta
 
+## Ninguém entrou neste computador. Com o acesso guardado, joga até sem internet.
+func falta_entrar() -> bool:
+	return exige_conta and ligada() and acesso == ""
+
+
 func na_conta() -> bool:
 	return acesso != "" and conta != "" and acesso_de == acesso.sha256_text()
 
 
 ## Entrou ou saiu pelo lançador, e o servidor ainda não respondeu quem é o jogador agora.
 func _falta_conta() -> bool:
-	return not na_conta() and (conta != "" or acesso != "" and not _sem_contas)
+	return not falta_entrar() and not na_conta() and (conta != "" or acesso != "" and not _sem_contas)
 
 
 ## Enquanto não se sabe quem é o jogador, nada vai em nome dele. A partida segue igual.
 func parada() -> bool:
-	return presa != "" or _falta_conta()
+	return presa != "" or falta_entrar() or _falta_conta()
+
+
+## Primeira vez desta conta neste computador: antes de jogar, espera saber quem é o jogador e se há uma partida na conta.
+func chegando() -> bool:
+	if not _estreia or not ligada() or not achada.is_empty() or _sem_contas or presa != "":
+		return false
+	return not na_conta() or not (nuvem._viu and nuvem._quem == jogador()) and not nuvem._sem and Time.get_ticks_msec() - _ligou_em < 8000
 
 
 func _ver_conta() -> void:
 	acesso = ""
+	_usuario = ""
 	presa = ""
 	_sem_contas = false
 	_espera_conta = 0.0
@@ -162,6 +183,110 @@ func _ver_conta() -> void:
 		var a := str(j.data.get("acesso", ""))
 		if a.length() == 64 and a.is_valid_hex_number():
 			acesso = a
+			_usuario = str(j.data.get("usuario", ""))
+
+
+## Os arquivos de quem entrou. Sem o nome de usuário, valem os comuns, como antes das contas.
+func _abrir_gaveta() -> void:
+	if gaveta != "":
+		arquivo = _comum[0]
+		Salvo.arquivo = _comum[1]
+		pasta = _comum[2]
+	gaveta = ""
+	if _usuario == "":
+		return
+	_comum = [arquivo, Salvo.arquivo, pasta]
+	gaveta = arquivo.get_base_dir().path_join("contas").path_join(_usuario.sha256_text().left(24))
+	DirAccess.make_dir_recursive_absolute(gaveta)
+	arquivo = gaveta.path_join("jogador.cfg")
+	Salvo.arquivo = gaveta.path_join("partida.save")
+	pasta = gaveta.path_join("enviar")
+
+
+## O que havia neste computador antes de cada conta ter a sua pasta. O que já era desta conta vem sozinho. O que não se sabe
+## de quem é fica onde está, e o jogo pergunta: a conta de uma pessoa nunca leva a fazenda de outra em silêncio.
+func _ver_guardada() -> void:
+	achada = {}
+	if gaveta == "" or not na_conta():
+		return
+	var c := _lido(_comum[0])[0] as ConfigFile
+	var k := str(c.get_value("jogador", "chave", ""))
+	var dela := k.sha256_text().left(24) if k != "" else ""
+	var ligado := str(c.get_value("jogador", "conta", ""))
+	var de_quem := str(Nuvem.ler_anota(_comum[1] + ".nuvem").get("jogador", ""))
+	if ligado == conta and dela != conta or ligado == "" and dela == conta:
+		_levar()
+	elif FileAccess.file_exists(_comum[1] + "." + conta) and not FileAccess.file_exists(Salvo.arquivo):
+		_apagar_o_mundo()
+		for fim: String in ["", ".nuvem"]:
+			_mover(_comum[1] + "." + conta + fim, Salvo.arquivo + fim)
+		recarregar.call()
+	elif dela != recusou and (ligado == "" or ligado == conta):
+		var p := Nuvem.resumo(Salvo.do_disco(_comum[1])) if de_quem in ["", dela] else {}
+		var n := str(c.get_value("jogador", "nome", ""))
+		if n != "" or not p.is_empty():
+			achada = {"chave": k, "jogador": dela, "nome": n, "partida": p, "ligada": ligado == conta}
+
+
+func _mover(de: String, para: String) -> void:
+	if not FileAccess.file_exists(de):
+		return
+	if FileAccess.file_exists(para):
+		DirAccess.rename_absolute(para, para + ".antes")
+	DirAccess.rename_absolute(de, para)
+
+
+func _apagar_o_mundo() -> void:
+	if is_instance_valid(mundo):
+		mundo._apagada = true      # ele não grava mais por cima do que chega
+	Salvo.esperar()
+
+
+## Os arquivos de antes das contas passam para a pasta desta.
+func _levar() -> void:
+	var j := conta
+	_apagar_o_mundo()
+	for fim: String in [".copia", ""]:
+		_mover(_comum[0] + fim, arquivo + fim)
+	if str(Nuvem.ler_anota(_comum[1] + ".nuvem").get("jogador", j)) == j:
+		for fim: String in [".copia", ".nuvem", ""]:
+			_mover(_comum[1] + fim, Salvo.arquivo + fim)
+	if DirAccess.dir_exists_absolute(_comum[2]):
+		DirAccess.make_dir_recursive_absolute(pasta)
+		for f in DirAccess.get_files_at(_comum[2]):
+			_mover(_comum[2].path_join(f), pasta.path_join(f))
+	carregar()
+	conta = j
+	acesso_de = acesso.sha256_text()
+	outro = ""
+	_ligou_em = Time.get_ticks_msec()
+	gravar()
+	recarregar.call()
+
+
+## A pessoa disse de quem é a fazenda achada. Texto do erro, ou vazio se deu certo.
+func responder(minha: bool) -> String:
+	var a := achada
+	if minha and a.ligada:
+		achada = {}
+		_levar()
+	elif minha:
+		return await _ligar(a.chave)      # ligado, os arquivos vêm sozinhos
+	else:
+		if a.ligada:      # a versão antiga juntou sem perguntar: esta conta ganha um jogador só dela, e o outro volta a esperar o dono
+			var e := await _ligar(chave)
+			if e != "":
+				return e
+			for fim: String in ["", ".copia"]:
+				var c := ConfigFile.new()
+				if c.load(_comum[0] + fim) == OK:
+					c.set_value("jogador", "conta", "")
+					c.set_value("jogador", "acesso_de", "")
+					c.save(_comum[0] + fim)
+		recusou = a.jogador
+		achada = {}
+		gravar()
+	return ""
 
 
 func _acertar_conta() -> void:
@@ -185,7 +310,7 @@ func _ligar(com := "") -> String:
 		_sem_contas = true
 	if r.codigo != 200:
 		return r.dados.get("erro", "Sem internet: não consegui entrar na conta")
-	if conta == "" and FileAccess.file_exists(arquivo):      # como era antes da conta, para o caso de algo dar errado
+	if conta == "" and gaveta == "" and FileAccess.file_exists(arquivo):      # como era antes da conta, para o caso de algo dar errado
 		DirAccess.copy_absolute(arquivo, arquivo + ".sem_conta")
 	var mesmo: bool = r.dados.jogador == jogador()
 	conta = r.dados.jogador
@@ -197,8 +322,10 @@ func _ligar(com := "") -> String:
 		nome = r.dados.nome
 	if nome != "":
 		perdeu = false
+	_ligou_em = Time.get_ticks_msec()
 	gravar()
 	_espera_envio = 0.0
+	_ver_guardada()
 	return ""
 
 
@@ -213,12 +340,16 @@ func _sair_da_conta() -> void:
 		novo_jogador()
 
 
-## O nome de usuário que o lançador anotou, ou vazio.
+## O nome de usuário com que este jogo abriu, ou vazio.
 func usuario() -> String:
+	return _usuario
+
+
+## O lançador pode já ter entrado em outra conta com este jogo aberto: a entrada dela fica.
+func _esquecer_acesso() -> void:
 	var j := JSON.new()
-	if FileAccess.file_exists(conta_em) and j.parse(FileAccess.get_file_as_string(conta_em)) == OK and j.data is Dictionary:
-		return str(j.data.get("usuario", ""))
-	return ""
+	if FileAccess.file_exists(conta_em) and (j.parse(FileAccess.get_file_as_string(conta_em)) != OK or not j.data is Dictionary or str(j.data.get("acesso", "")) == acesso):
+		DirAccess.remove_absolute(conta_em)
 
 
 ## Sair pelo menu do jogo. A partida vai para a conta antes; sem internet, ela continua neste computador e vai quando a pessoa entrar de novo.
@@ -227,13 +358,17 @@ func deixar_conta() -> void:
 	await get_tree().process_frame
 	await nuvem._ultima()
 	await _avisar_site("/api/sair", {"acesso": acesso})      # se não chegar, dá para desligar em Minha conta
-	if FileAccess.file_exists(conta_em):
-		DirAccess.remove_absolute(conta_em)
+	_esquecer_acesso()
 	nuvem._fechando = false
 	var l := lancador()
 	if l != "" and OS.create_process(l, []) > 0:
 		get_tree().quit()
 		return
+	_apagar_o_mundo()      # daqui em diante, os arquivos já não são os desta conta
+	TelaAberto.soltar()
+	visita = {}
+	meu_inicio = 0.0
+	voltou = false
 	carregar()
 	recarregar.call()
 
@@ -310,12 +445,26 @@ static func _ler_jogador(caminho: String) -> Array:
 	return [c, 2 if c.get_value("jogador", "inteiro", false) else 1]
 
 
-func carregar() -> void:
-	var lido := _ler_jogador(arquivo)
-	if lido[1] < 2:      # se este estragou, vale a cópia
-		var copia := _ler_jogador(arquivo + ".copia")
+## Se o arquivo estragou, vale a cópia.
+static func _lido(caminho: String) -> Array:
+	var lido := _ler_jogador(caminho)
+	if lido[1] < 2:
+		var copia := _ler_jogador(caminho + ".copia")
 		if copia[1] > lido[1]:
 			lido = copia
+	return lido
+
+
+func carregar() -> void:
+	_ver_conta()
+	_abrir_gaveta()
+	achada = {}
+	var lido := _lido(arquivo)
+	if gaveta != "" and lido[1] == 0:      # conta nova aqui: do computador, só o que é do aparelho
+		var do_computador := _lido(_comum[0])[0] as ConfigFile
+		for k: String in ["aparelho", "volume_voz", "minima", "site"]:
+			if do_computador.has_section_key("jogador", k):
+				(lido[0] as ConfigFile).set_value("jogador", k, do_computador.get_value("jogador", k))
 	perdeu = lido[1] == 0 and (FileAccess.file_exists(arquivo) or FileAccess.file_exists(arquivo + ".copia"))
 	if perdeu and FileAccess.file_exists(arquivo):
 		DirAccess.copy_absolute(arquivo, arquivo + ".defeito")
@@ -347,12 +496,15 @@ func carregar() -> void:
 	conta = c.get_value("jogador", "conta", "")
 	acesso_de = c.get_value("jogador", "acesso_de", "")
 	outro = c.get_value("jogador", "outro", "")
-	_ver_conta()
+	recusou = c.get_value("jogador", "recusou", "")
+	_estreia = gaveta != "" and conta == ""
+	if gaveta != "" and na_conta():
+		_ver_guardada()
 
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "conta", "acesso_de", "outro"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "conta", "acesso_de", "outro", "recusou"]:
 		c.set_value("jogador", k, get(k))
 	c.set_value("jogador", "inteiro", true)      # o último: se falta, o arquivo foi cortado
 	_trocar_arquivo(c.encode_to_text())
@@ -814,7 +966,7 @@ func conferir(r: Dictionary, rota := "") -> void:
 	if r.codigo == 401 and rota != "/fim" and presa == "":
 		if r.dados.get("acesso", true) == false:
 			presa = "Este computador saiu da sua conta. Entre de novo pelo lançador"
-			DirAccess.remove_absolute(conta_em)
+			_esquecer_acesso()
 		elif r.dados.get("conta", false) and rota != "/recuperar":
 			presa = "Este jogador é de uma conta. Entre nela pelo lançador"
 		if presa != "":

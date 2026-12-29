@@ -143,12 +143,12 @@ static func _caixa(marcada: bool) -> ImageTexture:
 func abrir() -> void:
 	_primeira = not Rede.respondeu
 	_convite.text = CONVITE.replace("Não pedimos e-mail nem senha, e recomendamos", "Este computador está na sua conta. O usuário dela não aparece para ninguém. Recomendamos") if Rede.na_conta() else CONVITE
-	_nome.text = Rede.nome
+	_nome.text = Rede.nome if Rede.nome != "" or Rede.gaveta == "" else Rede.usuario().left(16)      # uma sugestão: dá para trocar
 	_aceito.button_pressed = Rede.metrica
 	_erro.text = ""
 	_certeza = false
 	_codigo.text = "Copiar o meu código" if Rede.presa == "" else "Começar outro jogador"
-	_codigo.visible = Rede.presa != "" or Rede.nome != "" and Rede.conta == ""      # com conta, quem traz o nome é ela
+	_codigo.visible = not Rede.exige_conta and (Rede.presa != "" or Rede.nome != "" and Rede.conta == "")      # com conta, quem traz o nome é ela
 	_pedir_codigo(false)
 	_erro.text = Rede.presa
 	_sem.text = "Voltar" if Rede.nome != "" else "Jogar sem ranking"

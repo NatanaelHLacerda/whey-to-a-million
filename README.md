@@ -66,7 +66,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - Sem pausa: a fábrica continua com o menu aberto (Esc), nas telas de prêmio e com o jogo minimizado
 - Visitas (tecla V): lista das fazendas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. Toda fazenda de quem tem nome recebe visitas; o dono pode pôr campainha ou senha, de 5 a 20 letras. A visita só anda e olha
 - Voz nas visitas: microfone aberto para quem está a até 10 metros, saindo de onde o personagem está. Na primeira vez o jogo pergunta a idade; menor de idade começa com a voz desligada
-- Site que vende o jogo por Pix (R$ 19,90) e dá um cupom, que também pode ser presente. O instalador para Windows e para Ubuntu põe o lançador, que baixa, atualiza e desinstala o jogo. O download pede o cupom: veja `site/LEIA-ME.md`
+- Site que vende o jogo por Pix (R$ 19,90) e dá um cupom, que também pode ser presente. O instalador para Windows e para Ubuntu põe o lançador, que baixa, atualiza e desinstala o jogo. O download pede o cupom, e o jogo pede a conta: veja `site/LEIA-ME.md`
 - Atualização obrigatória: quando a versão nova está no ar, o servidor recusa as antigas. O jogo salva, para e pede para atualizar; o botão Atualizar agora baixa a versão nova, troca os arquivos e abre de novo, com ou sem o lançador
 - Ranking mundial (TAB), com a planta e as skills de cada um, e métricas de quem aceitar. O servidor fica na AWS
 

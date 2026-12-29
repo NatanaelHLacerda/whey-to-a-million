@@ -100,7 +100,11 @@ static func abrir_selo(tudo: PackedByteArray) -> Dictionary:
 ## O arquivo da partida como está no disco, ou a cópia se ele estragou.
 static func bytes() -> PackedByteArray:
 	esperar()
-	for c: String in [arquivo, arquivo + ".copia"]:
+	return do_disco(arquivo)
+
+
+static func do_disco(caminho: String) -> PackedByteArray:
+	for c: String in [caminho, caminho + ".copia"]:
 		if not _abrir(c).is_empty():
 			return FileAccess.get_file_as_bytes(c)
 	return PackedByteArray()

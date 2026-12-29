@@ -26,7 +26,7 @@ func _init() -> void:
 
 
 func vale() -> bool:
-	return Rede.ligada() and Rede.na_conta() and not Rede.parada() and not Rede.velha() and Rede.outro == "" and not _sem
+	return Rede.ligada() and Rede.na_conta() and not Rede.parada() and not Rede.velha() and Rede.outro == "" and Rede.achada.is_empty() and not _sem
 
 
 func _process(dt: float) -> void:
@@ -64,8 +64,12 @@ func _conhecida() -> Dictionary:
 
 
 func _ler_anota() -> Dictionary:
+	return ler_anota(_anota())
+
+
+static func ler_anota(caminho: String) -> Dictionary:
 	var j := JSON.new()
-	if FileAccess.file_exists(_anota()) and j.parse(FileAccess.get_file_as_string(_anota())) == OK and j.data is Dictionary:
+	if FileAccess.file_exists(caminho) and j.parse(FileAccess.get_file_as_string(caminho)) == OK and j.data is Dictionary:
 		return j.data
 	return {}
 

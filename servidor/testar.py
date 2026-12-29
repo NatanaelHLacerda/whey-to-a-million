@@ -582,6 +582,15 @@ def contas():
     z = nova("zeca")
     ok(pedir("/conta", {"acesso": z, "chave": beto})[1]["nome"] == "" and pedir("/conta", {"acesso": z, "chave": beto, "usar": "este"})[0] == 409, "outra conta no mesmo computador não leva o jogador da primeira")
     ok(pedir("/nome", {"acesso": z, "nome": "Zeca"})[0] == 200 and f.pegar("JOG#" + r(beto)[:24])["nome"] == "Beto", "e ganha um jogador só dela")
+    y = nova("yuri")
+    pedir("/conta", {"acesso": y, "chave": secrets.token_hex(32)})
+    ok(pedir("/conta", {"acesso": y, "chave": ana, "usar": "este"})[1]["nome"] == "Ana Maria", "um jogador que a outra conta deixou fica com quem tem a chave dele")
+    ok(r(ana)[:24] not in f.pegar("CONTA#ana")["jogadores"] and f.pegar("JOG#" + r(ana)[:24], "CONTA")["conta"] == "yuri", "e sai da lista dela: apagar aquela conta não leva mais este jogador")
+    ok(pedir("/conta", {"acesso": a2, "chave": ana, "usar": "este"})[0] == 409 and pedir("/nome", {"acesso": a2, "nome": "Beto"})[0] == 200, "e a conta de antes não o toma de volta")
+    antiga = f.lembrar("a" + r(y), lambda: 0)
+    pedir("/conta", {"acesso": y, "chave": secrets.token_hex(32), "usar": "este"})
+    f._lembra["a" + r(y)] = (f.time.monotonic(), antiga)      # outra cópia do servidor ainda se lembra do jogador de antes
+    ok(pedir("/nome", {"acesso": y, "nome": "Yuri"})[0] == 200 and f.pegar("JOG#" + r(ana)[:24])["nome"] == "Ana Maria", "quem trocou de jogador não muda nada no de antes, nem no primeiro minuto")
     ruins = [secrets.token_hex(32), nova("ana", -1), nova("sumiu")]
     f.tabela.delete_item(Key={"pk": "CONTA#sumiu", "sk": "A"})
     ok(all(pedir("/nome", {"acesso": x, "nome": "X Y Z"})[0] == 401 and pedir("/conta", {"acesso": x, "chave": novo})[0] == 401 for x in ruins), "acesso inventado, vencido ou de conta apagada não entra")

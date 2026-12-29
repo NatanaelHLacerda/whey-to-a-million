@@ -39,11 +39,12 @@ Para o jogador existe um código só, o cupom. Ele serve no site, no lançador e
 A conta (ficha 09, `conta.py`) guarda as compras, os cupons, o jogador e a partida em um nome de usuário com senha. Nenhum e-mail é pedido nem enviado.
 
 - **Para desligar:** `LIGADA = False` no começo de `conta.py`. O site e o lançador deixam de mostrar a conta, e o cupom continua valendo. É o que se faz quando o jogo for para a Steam, que já tem o login dela.
-- **Com ela ligada**, só se compra dentro da conta. O cupom continua valendo sem conta.
+- **Com ela ligada**, só se compra dentro da conta. E só joga quem entrou: o lançador (versão 4) e o jogo (0.24) param na tela de entrar. O cupom é pedido só se a conta ainda não tem o jogo. Para o jogo da Steam, `exige_conta = false` em `scripts/rede.gd`.
 - **Quem esquece a senha** usa o código de recuperação, mostrado uma vez no cadastro. Sem ele não há volta, nem para você: o banco só guarda a senha e o código embaralhados.
 - **Limites:** por hora, 20 tentativas de entrar por conta, 30 por lugar e 10 cadastros por lugar; 1.000 cadastros por dia no site inteiro.
 - **No lançador:** ele entra por `/api/entrar` e recebe um acesso só daquele computador, que vale 90 dias sem uso. São até 10 por conta, e cada um se desconecta em Minha conta. O lançador de antes da versão 3 não mostra a conta: é preciso instalar o novo.
 - **No jogo:** o acesso vai no lugar da chave. Quem liga a conta ao jogador é o servidor do jogo, em `/conta`; o site não lê dados dos jogadores.
+- **Várias contas no mesmo computador:** cada uma tem a sua pasta, em `contas/`, com o jogador, as preferências e a partida. O que já estava no computador antes das contas só muda de dono quando a pessoa responde que é dela.
 - **A partida:** o jogo manda uma cópia a cada 2 minutos e ao fechar, para `/nuvem`. Ficam as 3 últimas, e a que perdeu o lugar para outra partida. Só some quando a conta é apagada.
 
 ## Versões novas
@@ -66,7 +67,7 @@ Ao lançar uma versão:
 - **Ubuntu, Debian e Mint:** `WheyToAMillion-Instalador.deb`.
 - **Outro Linux:** o lançador solto, em um zip.
 
-Os três instalam o lançador. Ele pede o cupom, baixa o jogo, atualiza e desinstala. Ninguém precisa voltar ao site para atualizar.
+Os três instalam o lançador. Ele pede a conta e, se ela ainda não tem o jogo, o cupom; baixa o jogo, atualiza e desinstala. Ninguém precisa voltar ao site para atualizar.
 
 O instalador do Windows ainda não tem assinatura digital, por isso o Windows mostra um aviso na primeira vez. A assinatura é um certificado pago, em nome de uma pessoa ou empresa.
 

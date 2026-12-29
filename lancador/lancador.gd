@@ -1,7 +1,7 @@
 extends Control
 ## O lançador: procura a versão nova no site, baixa, confere e abre o jogo.
 ## O servidor do jogo diz onde fica o site; assim o site pode mudar de endereço sem trocar o lançador.
-## Baixar e atualizar pedem a conta, com usuário e senha, ou o cupom, uma vez. Com versão nova no site, a antiga não abre.
+## Só joga quem entrou na conta, com usuário e senha. O cupom só é pedido se a conta ainda não tem o jogo. Com versão nova no site, a antiga não abre.
 ## Para testar neste computador: -- --site=http://127.0.0.1:8080 [--jogar]
 
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
@@ -13,14 +13,14 @@ const FICHA := "user://instalado.json"
 const CONTA := "user://conta.json"      # o acesso deste computador. O jogo também lê daqui
 const PARTE := "user://baixando.parte"
 const SEM_CUPOM := "cupom"
+const SEM_CONTA := "conta"
 const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
 const ABRINDO := 5.0       # segundos que o jogo precisa ficar aberto para o lançador fechar
 
-var tem := {}              # o que está instalado: versao, motor, jogo (as somas), o último site e o cupom, com o nome antigo: chave
+var tem := {}              # o que está instalado: versao, motor, jogo (as somas), o último site, quem entrou por último e o cupom, com o nome antigo: chave
 var novo := {}             # o que o site oferece
 var sistema := "windows" if OS.get_name() == "Windows" else "linux"
 var ocupado := false
-var _quer_cupom := false
 var _repetir := false       # o botão grande tenta atualizar de novo
 var _aviso := ""            # por que a conta saiu sozinha
 var _recusa := ""           # o que o site disse do último cupom
@@ -64,11 +64,20 @@ func _ready() -> void:
 		_somar("motor", _exe())
 		_somar("jogo", _pck())
 	else:
-		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", ""), "semente": tem.get("semente", "")}
+		tem = _sem_jogo()
 	if str(tem.get("chave", "")) == "":
 		tem.chave = _cupom_do_jogo()
+	_lembrar()
 	await get_tree().process_frame
 	procurar()
+
+
+## O que fica guardado quando o jogo precisa ser baixado de novo.
+func _sem_jogo() -> Dictionary:
+	var d := {}
+	for k: String in ["site", "chave", "semente", "usuario"]:
+		d[k] = tem.get(k, "")
+	return d
 
 
 ## Quem já digitou o cupom dentro do jogo não digita de novo aqui.
@@ -107,18 +116,24 @@ func procurar() -> void:
 	_pintar_conta()
 	_versao.text = ("beta " + str(tem.versao)) if _instalado() else "beta"
 	_sair.visible = _do_instalador() or _instalado()
-	if erro == "":
+	if erro == SEM_CONTA:
+		_diz(_aviso + "Entre na sua conta para jogar.")
+		_botao("Entrar")
+		_abrir_conta()
+	elif erro == "":
 		if _do_instalador():
 			_apagar(_coisas_velhas(), DirAccess.open("user://"))
 		_diz(_aviso + "Tudo pronto. Você está na versão mais nova.")
 		_botao("Jogar")
+	elif _falta_conta():      # sem internet, não dá para conferir a senha
+		_diz(erro + " Para jogar, é preciso entrar na conta.")
+		_botao("Tentar de novo")
+		_repetir = true
 	elif _instalado() and not novo.has("versao"):      # sem internet ou com o site fora do ar
 		_diz(erro + " Dá para jogar a versão que você já tem.")
 		_botao("Jogar")
 	elif erro == SEM_CUPOM:
-		if _tem_contas() and eu.is_empty() and not _quer_cupom:
-			_abrir_conta()
-		_diz(_recusa if _recusa != "" else "Saiu a versão %s. Cole o seu cupom para atualizar." % novo.versao if _instalado() else "Cole o seu cupom. É o código que apareceu no site quando você comprou, ou que você ganhou de presente.")
+		_diz(_recusa if _recusa != "" else "Saiu a versão %s. Cole o seu cupom para atualizar." % novo.versao if _instalado() else ("" if eu.is_empty() else "A sua conta ainda não tem o jogo. ") + "Cole o cupom que apareceu no site quando você comprou, ou que você ganhou.")
 		_botao("Jogar", false)
 		_campo.grab_focus()
 	else:
@@ -141,14 +156,17 @@ func _atualizar() -> String:
 	if not (novo.get("jogo") is Dictionary and novo.get("motor") is Dictionary and novo.motor.get(sistema) is Dictionary):
 		return "O site não respondeu agora." if novo.is_empty() else "A versão nova ainda está sendo preparada."
 	_noticias()
-	if not eu.is_empty() and _tem_contas():
+	if not eu.is_empty() and novo.get("login") == true:
 		var c := await _mandar("/api/conta", {"acesso": eu.acesso, "chave": str(tem.get("chave", "")), "semente": _semente()})
 		if c.codigo == 200:
 			eu.usuario = str(c.dados.get("usuario", ""))
 			_gravar_conta()
+			_lembrar()
 		elif c.codigo == 401:
 			_esquecer_conta()
 			_aviso = "Este computador saiu da conta. Entre de novo. "
+	if _falta_conta():
+		return SEM_CONTA
 	var motor: Dictionary = novo.motor[sistema]
 	var jogo: Dictionary = novo.jogo
 	var falta := []
@@ -325,6 +343,9 @@ func _instalado() -> bool:
 
 
 func _apertou() -> void:
+	if _falta_conta() and not _repetir:
+		_abrir_conta()
+		return
 	if not _instalado() or _repetir:
 		_repetir = false
 		procurar()
@@ -343,7 +364,7 @@ func _apertou() -> void:
 		_botao("Tentar de novo")
 		print("lancador: ", _estado.text)
 	else:
-		tem = {"site": tem.get("site", ""), "chave": tem.get("chave", ""), "semente": tem.get("semente", "")}      # some a ficha para baixar tudo de novo
+		tem = _sem_jogo()      # some a ficha para baixar tudo de novo
 		_gravar()
 		_diz("O jogo não abriu. Clique para instalar de novo.")
 		_botao("Instalar de novo")
@@ -507,7 +528,7 @@ func _montar_certeza() -> void:
 	por.call(l, 80, 160)
 	l.size = Vector2(700, 60)
 	_tudo = CheckBox.new()
-	_tudo.text = "Apagar também a minha partida e o cupom guardado"
+	_tudo.text = "Apagar também as partidas deste computador e o cupom guardado"
 	_tudo.add_theme_font_override("font", _forte)
 	_tudo.add_theme_font_size_override("font_size", 19)
 	for e: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
@@ -530,8 +551,16 @@ func _montar_certeza() -> void:
 
 # ------------------------------------------------------------------ conta
 
-func _tem_contas() -> bool:
-	return novo.get("login") == true
+## Só quem entrou joga. O site pode desligar as contas, e aí vale só o cupom, como antes.
+func _falta_conta() -> bool:
+	return eu.is_empty() and novo.get("login", true) == true
+
+
+## O nome de quem entrou por último já vem escrito na próxima vez. A senha, nunca.
+func _lembrar() -> void:
+	if str(eu.get("usuario", "")) != "" and tem.get("usuario", "") != eu.usuario:
+		tem.usuario = str(eu.usuario)
+		_gravar()
 
 
 func _gravar_conta() -> void:
@@ -551,17 +580,13 @@ func _esquecer_conta() -> void:
 
 
 func _pintar_conta() -> void:
-	_entrar.visible = not eu.is_empty() or _tem_contas()
-	_entrar.text = "Entrar na conta" if eu.is_empty() else "Sair da conta"
+	_entrar.visible = not eu.is_empty()      # para entrar, serve o botão grande
 	_quem.visible = not eu.is_empty()
 	_quem.text = ("Conta: " + str(eu.get("usuario", ""))) if not eu.is_empty() else ""
 
 
 func _apertou_conta() -> void:
-	if ocupado:
-		return
-	if eu.is_empty():
-		_abrir_conta()
+	if ocupado or eu.is_empty():
 		return
 	ocupado = true
 	_entrar.disabled = true
@@ -569,14 +594,14 @@ func _apertou_conta() -> void:
 	_entrar.disabled = false
 	ocupado = false
 	_esquecer_conta()
-	_quer_cupom = true
 	procurar()
 
 
 func _abrir_conta() -> void:
 	_c_senha.text = ""
-	_c_volta.text = "Voltar" if _instalado() or str(tem.get("chave", "")) != "" else "Tenho um cupom"
 	_c_erro.text = _aviso
+	if _c_usuario.text == "":
+		_c_usuario.text = str(tem.get("usuario", ""))
 	_conta.visible = true
 	(_c_usuario if _c_usuario.text == "" else _c_senha).grab_focus()
 
@@ -596,6 +621,7 @@ func _conta_ir() -> void:
 	if r.codigo == 200 and str(r.dados.get("acesso", "")).length() == 64:
 		eu = {"acesso": r.dados.acesso, "usuario": str(r.dados.get("usuario", ""))}
 		_gravar_conta()
+		_lembrar()
 		_conta.visible = false
 		_recusa = ""
 		_c_erro.text = ""
@@ -619,7 +645,7 @@ func _montar_conta() -> void:
 		c.reparent(_conta, false)
 		c.position = Vector2(x, y)
 	por.call(_rotulo("Entrar na sua conta", 0, 0, 700, 34, _cartaz, COURO), 80, 70)
-	var l := _rotulo("Use o usuário e a senha que você criou no site.", 0, 0, 700, 19, _texto, COURO)
+	var l := _rotulo("Para jogar, use o usuário e a senha que você criou no site.", 0, 0, 700, 19, _texto, COURO)
 	por.call(l, 80, 126)
 	_c_usuario = _novo_campo("nome de usuário", 20)
 	_por(_c_usuario, 0, 0, 440, 52)
@@ -643,12 +669,9 @@ func _montar_conta() -> void:
 	var esqueci := _novo_botao("Esqueci a senha", 0, 0, 210, 48, 18, Color("dff0d3"), COURO)
 	esqueci.pressed.connect(func() -> void: OS.shell_open(str(tem.site) + "/entrar/senha"))
 	por.call(esqueci, 336, 380)
-	_c_volta = _novo_botao("", 0, 0, 210, 48, 18, Color("dff0d3"), COURO)
+	_c_volta = _novo_botao("Voltar", 0, 0, 210, 48, 18, Color("dff0d3"), COURO)
 	_c_volta.pressed.connect(func() -> void:
-		_conta.visible = false
-		_quer_cupom = true
-		if _campo.visible:
-			_campo.grab_focus())
+		_conta.visible = false)
 	por.call(_c_volta, 562, 380)
 	_conta.visible = false
 
@@ -695,7 +718,7 @@ func _montar() -> void:
 	_sair = _novo_botao("Desinstalar", 566, 144 if _atalho.visible else 90, 250, 42, 17, Color("dff0d3"), COURO)
 	_sair.visible = _do_instalador() or _instalado()
 	_sair.pressed.connect(_quer_sair)
-	_entrar = _novo_botao("", 566, _sair.position.y + 54, 250, 42, 17, Color("dff0d3"), COURO)
+	_entrar = _novo_botao("Sair da conta", 566, _sair.position.y + 54, 250, 42, 17, Color("dff0d3"), COURO)
 	_entrar.pressed.connect(_apertou_conta)
 	_quem = _rotulo("", 44, 178, 470, 15, _texto, CINZA)
 	_quem.size.x = 470

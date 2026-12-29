@@ -99,6 +99,10 @@ def _campo(rotulo):
     return f"""<form method="post" action="/baixar/codigo" class="linha"><label for="codigo">{rotulo}</label><input id="codigo" name="codigo" required maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-2345-EFGH-6789"><button class="botao">Usar cupom</button></form>"""
 
 
+def _entre():
+    return 'Entre com o seu usuário e a sua senha e clique em Jogar. Se ainda não tem conta, <a href="/criar-conta">crie aqui</a>.' if conta.ligada() else "Cole o seu cupom e clique em Jogar."
+
+
 def baixar(meu, aviso="", ruim=False):
     """Com um cupom que vale, os botões de baixar. Sem ele, o campo para digitar."""
     recado_ = _aviso(aviso if ruim else AVISOS.get(aviso, ""), ruim)
@@ -106,9 +110,9 @@ def baixar(meu, aviso="", ruim=False):
     if cs:
         corpo = f"""<section class="folha" id="conta"><div class="conta"><h1>O jogo é seu</h1><form method="post" action="/baixar/sair"><button class="liga">Sair</button></form></div>{recado_}{_botoes()}
 {"".join(_codigo("cupom" if len(cs) == 1 else f"cupom{i}", "O seu cupom", c.get("mostra", c["n"])) for i, c in enumerate(cs))}
-<p>O lançador pede este cupom na primeira vez. Ele também serve para instalar de novo ou em outro computador seu. <b>Guarde em um lugar seguro e não mostre para ninguém.</b></p></section>
-<section class="duas"><div><h2>No Windows</h2><ol><li>Abra o arquivo baixado e clique em Instalar. Não pede senha.</li><li>Se aparecer “O Windows protegeu o computador”, clique em Mais informações e depois em Executar assim mesmo. O aviso aparece porque o instalador é novo e ainda não tem assinatura digital.</li><li>O lançador abre sozinho. Cole o seu cupom e clique em Jogar.</li><li>Depois, é só clicar na vaquinha do menu Iniciar.</li></ol><p><b>Para desinstalar:</b> Configurações, Aplicativos, Whey to a Million. Ou o botão Desinstalar do lançador.</p></div>
-<div><h2>No Ubuntu</h2><ol><li>Abra o arquivo baixado com dois cliques e clique em Instalar. O Ubuntu avisa que o pacote é de terceiros e pede a senha do computador.</li><li>Em Mostrar aplicativos, abra a vaquinha.</li><li>Cole o seu cupom e clique em Jogar.</li></ol><p><b>Para desinstalar:</b> o botão Desinstalar do lançador.</p><p>Serve também para Debian e Mint.</p></div></section>"""
+<p>{"O cupom fica guardado na sua conta. Se o lançador pedir, cole este." if conta.ligada() else "O lançador pede este cupom na primeira vez."} Ele também serve para instalar de novo ou em outro computador seu. <b>Guarde em um lugar seguro e não mostre para ninguém.</b></p></section>
+<section class="duas"><div><h2>No Windows</h2><ol><li>Abra o arquivo baixado e clique em Instalar. Não pede senha.</li><li>Se aparecer “O Windows protegeu o computador”, clique em Mais informações e depois em Executar assim mesmo. O aviso aparece porque o instalador é novo e ainda não tem assinatura digital.</li><li>O lançador abre sozinho. {_entre()}</li><li>Depois, é só clicar na vaquinha do menu Iniciar.</li></ol><p><b>Para desinstalar:</b> Configurações, Aplicativos, Whey to a Million. Ou o botão Desinstalar do lançador.</p></div>
+<div><h2>No Ubuntu</h2><ol><li>Abra o arquivo baixado com dois cliques e clique em Instalar. O Ubuntu avisa que o pacote é de terceiros e pede a senha do computador.</li><li>Em Mostrar aplicativos, abra a vaquinha.</li><li>{_entre()}</li></ol><p><b>Para desinstalar:</b> o botão Desinstalar do lançador.</p><p>Serve também para Debian e Mint.</p></div></section>"""
     else:
         espera = any(p["estado"] == "aberto" for p in meu["pedidos"])
         corpo = f"""<section class="folha" id="entrar"><h1>Baixar o jogo</h1>{recado_}{'<p class="aviso">Você tem um Pix esperando pagamento. <a href="/comprar">Ver o Pix</a>.</p>' if espera else ''}
@@ -254,10 +258,11 @@ def ajuda():
     fale_ = f" Se não resolver, escreva para {contato}." if contato else ""
     qs = [("Quanto custa?", f"{reais(loja.preco())}, uma vez só, por Pix. As atualizações estão incluídas e não há nada à venda dentro do jogo."),
           ("Paguei e o download não abriu.", "O Pix costuma ser aprovado em segundos. Deixe a página do Pix aberta: ela muda sozinha." + fale),
-          ("Como uso um cupom?", "Clique em Baixar, digite o cupom e baixe o instalador. O lançador pede o mesmo cupom uma vez, e depois não pede mais. Se já tem o jogo ou o lançador, cole o cupom direto nele."),
+          ("Como uso um cupom?", "Clique em Baixar, digite o cupom e baixe o instalador. " + ("Quem usa o cupom dentro da conta não digita de novo no lançador." if conta.ligada() else "O lançador pede o mesmo cupom uma vez, e depois não pede mais. Se já tem o jogo ou o lançador, cole o cupom direto nele.")),
           ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite o seu cupom."),
           ("Perdi o meu cupom.", "Ele continua na página Baixar do navegador em que você comprou, por 30 dias." + (f" Se não achar, escreva para {contato} com o comprovante do Pix." if contato else "")),
-          *([("Para que serve a conta?", "Ela guarda as compras, os cupons, o nome do ranking e a partida. Crie aqui no site e entre no lançador com o mesmo usuário e a mesma senha: em outro computador, a sua fazenda volta igual."),
+          *([("Preciso de conta para jogar?", "Sim. Crie aqui no site, sem e-mail, e entre no lançador com o usuário e a senha. Ele só pede uma vez em cada computador, e depois dá para jogar até sem internet. A partida que você já tem continua a mesma."),
+             ("Para que serve a conta?", "Ela guarda as compras, os cupons, o nome do ranking e a partida. Crie aqui no site e entre no lançador com o mesmo usuário e a mesma senha: em outro computador, a sua fazenda volta igual."),
              ("O meu lançador não tem o botão Entrar na conta.", "Ele é de uma versão anterior. Entre em Baixar e instale o lançador novo por cima. A sua partida não muda."),
              ("Esqueci a senha da conta.", "Em Conta, clique em Esqueci a senha e use o código de recuperação que apareceu no cadastro. Nós não temos como ver a sua senha." + fale_)] if conta.ligada() else []),
           ("Posso desistir da compra?", "Sim, em até 7 dias. Na página Baixar, em As suas compras, escolha Desistir da compra. O cupom deixa de valer."),

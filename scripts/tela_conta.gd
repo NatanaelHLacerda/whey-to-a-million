@@ -3,6 +3,7 @@ extends ColorRect
 ## A conta já tem um jogador e este computador, outro; ou os dois têm partidas diferentes. A pessoa escolhe: nada é juntado nem apagado sozinho.
 
 const PARTIDA := "QUAL PARTIDA CONTINUAR?"
+const ACHADA := "ESTA FAZENDA É SUA?"
 
 var hud: Hud
 var _titulo: Label
@@ -45,7 +46,10 @@ func _ready() -> void:
 
 ## Só aparece por cima do menu: nunca no meio do trabalho.
 func ver() -> void:
-	if Rede.outro == "" and Rede.nuvem.da_conta.is_empty():
+	if not Rede.achada.is_empty() and hud._tela.visible and not hud.mundo.visitando:
+		if not visible or _titulo.text != ACHADA:
+			_mostrar_achada()
+	elif Rede.outro == "" and Rede.nuvem.da_conta.is_empty():
 		visible = false
 	elif Rede.outro == "" and hud._tela.visible and not hud.mundo.visitando:
 		if not visible or _titulo.text != PARTIDA:
@@ -58,6 +62,19 @@ func ver() -> void:
 		_daqui.text = "Usar " + Rede.outro
 		_erro.text = ""
 		visible = true
+
+
+func _mostrar_achada() -> void:
+	var a := Rede.achada
+	var troca: bool = not a.ligada and Rede.nome != ""
+	var de: String = a.nome if a.nome != "" else "sem nome"
+	_titulo.text = ACHADA
+	_texto.text = "Já havia uma fazenda neste computador, de antes de cada conta ter a sua.\n\nJogador:  %s%s\nVocê entrou como:  %s\n\n" % [de, "" if a.partida.is_empty() else "\nPartida:  " + _resumo(a.partida), Rede.usuario()]
+	_texto.text += "A sua conta já joga como %s.\nSe você trocar, ela passa a jogar como %s, e nada é apagado." % [Rede.nome, de] if troca else "Se for sua, ela fica na sua conta. Se for de outra pessoa, ela continua guardada aqui\naté essa pessoa entrar, e você começa uma fazenda nova."
+	_da_conta.text = ("Trocar para " + de) if troca else "É minha"
+	_daqui.text = ("Continuar como " + Rede.nome) if troca else "Não é minha"
+	_erro.text = ""
+	visible = true
 
 
 func _mostrar_partidas() -> void:
@@ -92,9 +109,12 @@ func _escolher(este: bool) -> void:
 	_daqui.disabled = true
 	_da_conta.disabled = true
 	_erro.text = "Um momento..."
-	var e: String = await Rede.ficar_com(este) if _titulo.text != PARTIDA else await Rede.nuvem.ficar_com(not este)
+	var e: String = await Rede.responder(not este) if _titulo.text == ACHADA else await Rede.ficar_com(este) if _titulo.text != PARTIDA else await Rede.nuvem.ficar_com(not este)
 	if not is_inside_tree():      # a partida escolhida já abriu no lugar desta
 		return
 	_erro.text = e
 	_daqui.disabled = false
 	_da_conta.disabled = false
+	ver()
+	if not visible:
+		hud._entre.perguntar_nome()

@@ -233,11 +233,14 @@ def texto(d, campo, padrao):
     return v
 
 
-def quem(d):
+def quem(d, agora_mesmo=False):
     """Quem está falando. Sem conta, o jogador é o resumo da chave do computador, e a chave em si nunca é guardada.
-    Com conta, vem o acesso que o lançador recebeu ao entrar, e a conta diz qual é o jogador dela."""
+    Com conta, vem o acesso que o lançador recebeu ao entrar, e a conta diz qual é o jogador dela.
+    agora_mesmo: não usa a resposta lembrada. Quem acabou de trocar de jogador não pode mudar nada no de antes."""
     if "acesso" in d:
         r = resumo(d, "acesso")
+        if agora_mesmo:
+            _lembra.pop("a" + r, None)
         jog = lembrar("a" + r, lambda: conta_do(r).get("jogador"))
         if not jog:
             raise Erro(409, "Abra o jogo de novo para terminar de entrar na conta")
@@ -287,12 +290,18 @@ def ligar(d):
     conta, atual, daqui = c["pk"][6:], c.get("jogador"), resumo(d, "chave")[:24]
     dono = (pegar("JOG#" + daqui, "CONTA") or {}).get("conta")
     if not atual or d.get("usar") == "este" and atual != daqui:
-        if dono not in (None, conta) and atual:
-            raise Erro(409, "O jogador deste computador já é de outra conta")
-        novo = daqui if dono in (None, conta) else secrets.token_hex(12)
-        if not juntas(("Update", {"Key": {"pk": c["pk"], "sk": "A"}, "UpdateExpression": "SET jogador = :jog ADD jogadores :js", "ExpressionAttributeValues": {":jog": novo, ":js": {novo}},
+        larga, antes = dono in (None, conta), []
+        if d.get("usar") == "este" and not larga:      # a outra conta já joga com outro: quem tem a chave pode ficar com este
+            c2 = pegar("CONTA#" + dono)
+            larga = not c2 or c2.get("jogador") != daqui
+            if c2 and larga:      # sai da lista dela: apagar aquela conta não pode levar o jogador desta
+                antes = [("Update", {"Key": {"pk": c2["pk"], "sk": "A"}, "UpdateExpression": "DELETE jogadores :js", "ExpressionAttributeValues": {":js": {daqui}}, "ConditionExpression": Attr("jogador").ne(daqui)})]
+        if not larga and atual:
+            raise Erro(409, "Esta fazenda já é de outra conta. Entre com a conta certa, ou responda que não é sua")
+        novo = daqui if larga else secrets.token_hex(12)
+        if not juntas(*antes, ("Update", {"Key": {"pk": c["pk"], "sk": "A"}, "UpdateExpression": "SET jogador = :jog ADD jogadores :js", "ExpressionAttributeValues": {":jog": novo, ":js": {novo}},
                                   "ConditionExpression": Attr("jogador").eq(atual) if atual else Attr("email").exists() & Attr("jogador").not_exists()}),
-                      ("Put", {"Item": {"pk": "JOG#" + novo, "sk": "CONTA", "conta": conta}, "ConditionExpression": Attr("pk").not_exists() | Attr("conta").eq(conta)})):
+                      ("Put", {"Item": {"pk": "JOG#" + novo, "sk": "CONTA", "conta": conta}, "ConditionExpression": Attr("pk").not_exists() | Attr("conta").eq(dono or conta)})):
             raise Erro(503, "tente de novo")
         atual = novo
     _lembra.clear()
@@ -363,7 +372,7 @@ def gravar_partida(jog, partida, antes, depois):
 
 
 def andamento(d, terminar=None):
-    jog, partida, versao = quem(d), texto(d, "partida", PARTIDA), texto(d, "versao", VERSAO)
+    jog, partida, versao = quem(d, True), texto(d, "partida", PARTIDA), texto(d, "versao", VERSAO)
     crono, fat = inteiro(d, "tempo", 0, 10 ** 12), inteiro(d, "fat", 0, 10 ** 9)
     tempo = inteiro(d, "jogo", 0, 10 ** 11) if "jogo" in d else crono      # antes da 0.15 os dois eram o mesmo
     for _ in range(4):
@@ -514,7 +523,7 @@ def vacas_certas(d, planta):
 
 def fazenda(d):
     """O dono abre a fazenda, atualiza o que os outros veem ou fecha. porta: 0 aberta, 1 campainha, 2 senha."""
-    jog, ms = quem(d), int(agora() * 1000)
+    jog, ms = quem(d, True), int(agora() * 1000)
     if d.get("aberta") is not True:
         return fechar(jog)
     eu, velha = pegar("JOG#" + jog), pegar("JOG#" + jog, "FAZ")
@@ -848,7 +857,7 @@ def dar_nome(d):
     m = miolo(nome)
     if not re.fullmatch(r"[\w .\-]{3,16}", nome) or not 3 <= len(m) <= 40:
         raise Erro(400, "O nome precisa ter de 3 a 16 letras ou números")
-    jog = quem(d)
+    jog = quem(d, True)
     eu = pegar("JOG#" + jog)
     if not eu or eu["nome"] != nome:      # quem já tinha o nome antes desta regra continua com ele
         if not all(c in "0123456789 _.-" or unicodedata.name(c, "").startswith("LATIN ") for c in nome):
@@ -891,7 +900,7 @@ def recuperar(d):
 
 
 def apagar(d):
-    jog = quem(d)
+    jog = quem(d, True)
     if d.get("tudo") is not True:
         return {"apagados": limpar(jog, False)}
     # a própria conta está sendo apagada: vão junto todos os jogadores que ela já teve e as partidas
@@ -924,7 +933,7 @@ def nuvem(d):
     Cada cópia tem um número, e quem manda diz qual foi a última que viu. Se outro computador mandou uma depois, quem decide é a pessoa."""
     if "acesso" not in d:
         raise Erro(403, "Só para quem entrou na conta")
-    jog = quem(d)
+    jog = quem(d, True)
     pk, tem = "JOG#" + jog, pegar("JOG#" + jog, "NUV")
     vez = int(tem["vez"]) if tem else 0
     if "pegar" in d:
