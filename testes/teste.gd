@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, voz
+## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, consertos, janelas, codigo, voz
 ## Os grupos ranking, visitas e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -89,7 +89,7 @@ func _economia() -> void:
 	Partida.reiniciar()
 	Partida.tempo = 60.0
 	perto(Partida.hora(), 7.0, 0.001, "1 minuto real = 1 hora no jogo")
-	ok(Dados.dinheiro(-1234567) == "-$ 1.234.567", "formato do dinheiro")
+	ok(Dados.dinheiro(-1234567) == "-$\u00a01.234.567", "formato do dinheiro, com o $ preso ao número")
 	await get_tree().physics_frame
 
 
@@ -935,7 +935,7 @@ func _compra() -> void:
 	var j: Jogador = m.jogador
 	j.por_na_mao("girolando")
 	j.celula = Vector2i(-20, 20)
-	ok("Girolando com plataforma por $ 4.436" in j.dica(), "a dica diz o preço das duas (%s)" % j.dica())
+	ok("Girolando com plataforma por " + Dados.dinheiro(4436) in j.dica(), "a dica diz o preço das duas (%s)" % j.dica())
 	j.fixar()
 	var g: Peca = m.pecas[-1]
 	ok(g.vacas.size() == 1 and j.construindo == "", "o clique coloca")
@@ -1071,7 +1071,7 @@ func _skills() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	ok(m.hud._botoes.size() == Dados.RACAS.size() + Dados.PECAS.size() and m.hud._botoes["tubo"].b.visible and not m.hud._botoes["gir"].b.visible, "a loja tem todos os itens, separados por aba")
-	ok(m.hud._botoes["vaga"].b.disabled and "faltam $ 11.000" in m.hud._botoes["vaga"].preco.text, "item caro: mostra quanto falta")
+	ok(m.hud._botoes["vaga"].b.disabled and "faltam " + Dados.dinheiro(11000) in m.hud._botoes["vaga"].preco.text, "item caro: mostra quanto falta")
 	m.hud._botoes["esteira"].b.pressed.emit()
 	ok(not m.hud._loja.visible and m.jogador.construindo == "esteira", "clicar no cartão fecha a loja e põe a peça na mão")
 	m.jogador.cancelar()
@@ -1737,7 +1737,7 @@ func _brechas() -> void:
 	for i in 60:
 		m.criar_produto(Vector3(20.0 + i * 0.46, 0.83, 40.5)).freeze = true
 	await passos(30)
-	ok(m.no_chao == 190 and m.produtos.size() == 400 and avisos.any(func(t: String) -> bool: return t.begins_with("400 produtos soltos")), "400 produtos soltos no total também param as embaladoras (%d no chão, %d ao todo)" % [m.no_chao, m.produtos.size()])
+	ok(m.no_chao == 190 and m.produtos.size() == 400 and avisos.any(func(t: String) -> bool: return t.begins_with("400 potes nas esteiras")), "400 produtos soltos no total também param as embaladoras (%d no chão, %d ao todo)" % [m.no_chao, m.produtos.size()])
 
 	# 4. dois receptores no mesmo tubo: 8 máquinas em cada um
 	await novo_mundo()
@@ -1910,6 +1910,15 @@ func _avancar(seg: float, por_s := 0.0) -> void:
 			await get_tree().process_frame
 
 
+## Fábrica de quem chega a $ 1 milhão: o servidor confere se a enviada daria conta do faturamento.
+func _crescer() -> void:
+	for i in 6:
+		m.por_peca("posto", Vector2i(-40 + i * 3, -30), 0)
+		m.por_peca("maquina", Vector2i(-40 + i * 3, -36), 0)
+		m.por_peca("embaladora", Vector2i(-40 + i * 3, -42), 0)
+	m.recalcular()
+
+
 func _sinal_agora() -> void:
 	while Rede._ocupado:
 		await get_tree().process_frame
@@ -2001,7 +2010,7 @@ func _ranking_com_servidor(porta: int) -> void:
 
 	ok(Rede.mapa and Rede.soube_mapa and "sem o seu nome" in TelaJogador.MAPA, "o mapa vai por padrão, e a primeira tela conta isso")
 
-	# partida inteira: 2h20, com skills e uma fábrica de verdade
+	# partida inteira: 3h20, com skills e uma fábrica de verdade
 	await _fabrica()
 	await _mapas_do_mentor()
 	ok(not m.hud._jogador.visible, "na segunda vez, não pergunta mais")
@@ -2013,12 +2022,14 @@ func _ranking_com_servidor(porta: int) -> void:
 			Partida.pontos_ganhos += 1
 		Partida.aprender(ordem[i])
 	ok(Partida.fora == "", "um sinal por minuto, e a partida vale")
-	await _avancar(8400 - Partida.tempo, (999_000.0 - Partida.faturamento) / (8400 - Partida.tempo))
+	for e: Array in [[8000, 110_000.0], [10000, 420_000.0], [12000, 999_000.0]]:      # cresce como uma fábrica: o servidor recusa um salto
+		await _avancar(e[0] - Partida.tempo, (e[1] - Partida.faturamento) / (e[0] - Partida.tempo))
 	Partida.faturamento = 999_960.0
+	_crescer()
 	var fabrica: Array = m.planta()
 	Partida.vender(1)
 	var final := Partida.tempo_final
-	perto(final, 8400.0 + 10200.0, 60.0, "o tempo final inclui as 2h50 com o jogo fechado")
+	perto(final, 12000.0 + 10200.0, 60.0, "o tempo final inclui as 2h50 com o jogo fechado")
 	ok(m.hud._tela.visible and "Enviando" in m.hud._t_texto.text, "ao bater a meta, avisa que está enviando")
 	while Rede._enviando or "Enviando" in Rede.resultado:
 		await get_tree().process_frame
@@ -2094,9 +2105,9 @@ func _ranking_com_servidor(porta: int) -> void:
 
 	# internet que cai
 	await novo_mundo()
-	await _avancar(3000, 30.0)
-	await _avancar(2000, 120.0)
-	await _avancar(2000, 300.0)
+	_crescer()
+	for e: Array in [[1500, 3.0], [1500, 20.0], [2000, 60.0], [3000, 250.0]]:
+		await _avancar(e[0], e[1])
 	Rede.servidor = "http://127.0.0.1:1"
 	avisos.clear()
 	await _avancar(300, 60.0)
@@ -2533,7 +2544,7 @@ func _porta_com_servidor() -> void:
 	ok(tf._trava.visible and Rede.porta == 1, "a senha só vale depois de guardada")
 	tf._trava_campo.text = "ab"
 	await tf._guardar_porta(2)
-	ok(Rede.porta == 1 and "3 a 20" in tf._erro.text, "senha curta é recusada")
+	ok(Rede.porta == 1 and "5 a 20" in tf._erro.text, "senha curta é recusada")
 	tf._trava_campo.text = "leite"
 	await tf._guardar_porta(2)
 	ok(Rede.porta == 2 and Rede.senha_foi and tf._situacao.text == "COM SENHA", "com 5 letras, vale")
@@ -2551,7 +2562,7 @@ func _porta_com_servidor() -> void:
 	await tf.entrar(f)
 	ok(tf._pede.visible and "Ana" in tf._pede_t.text and not _recarregou, "Entrar pede a senha")
 	await tf.entrar(f, "doce")
-	ok(not _recarregou and tf._estado.text == "Senha errada" and tf._pede.visible, "errada, dá para tentar de novo")
+	ok(not _recarregou and tf._pede_erro.visible and tf._pede_erro.text == "Senha errada" and tf._pede.visible, "errada, o aviso sai junto do campo e dá para tentar de novo")
 	await tf.entrar(f, "queijo")
 	ok(_recarregou and Rede.visita.nome == "Ana", "certa, a visita começa")
 	_recarregou = false
@@ -2951,3 +2962,289 @@ var _recarregou := false
 
 func _textos(n: Node) -> String:
 	return "\n".join(n.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
+
+
+# ------------------------------------------------------------------ correções da auditoria de dezembro de 2026
+
+func _consertos() -> void:
+	print("Potes embaixo de máquina")
+	await novo_mundo(true)
+	for i in 12:
+		m.criar_produto(Vector3(20.3 + (i % 4) * 0.45, 0.23, 20.4 + (i / 4) * 0.6))
+	await passos(1)
+	Partida.saldo = 1e6
+	var maq: Peca = m.construir("maquina", Vector2i(20, 20), 0)
+	await passos(2)
+	var fora := func(q: Peca) -> bool: return m.produtos.all(func(o: Produto) -> bool: return not Rect2(q.area()).has_point(Vector2(o.position.x, o.position.z)) and o.position.y < 0.4)
+	ok(m.produtos.size() == 12 and fora.call(maq), "construir em cima de 12 potes leva todos para o chão ao lado")
+	m.jogador.mover_peca(maq)
+	m.fixar(maq, Vector2i(24, 20), 0)
+	m.jogador.movendo = null
+	m.jogador.construindo = ""
+	await passos(1)
+	ok(fora.call(maq), "mudar uma máquina para cima deles também")
+
+	print("Vender uma peça")
+	await novo_mundo(true)
+	Partida.saldo = 20000.0
+	var antes := Partida.saldo
+	var nova: Peca = m.construir("maquina", Vector2i(20, 20), 0)
+	var j: Jogador = m.jogador
+	j.mover_peca(nova)
+	ok("[G] vende por " + Dados.dinheiro(3250) in j.dica(), "a dica diz quanto volta (%s)" % j.dica())
+	_tecla_no_jogador(KEY_G)
+	await passos(0.2)
+	ok(antes - Partida.saldo == 3250.0 and m.pecas.size() == 7 and j.movendo == null and j.construindo == "" and Partida.preco("maquina") == 6500.0, "G vende por metade, e o preço da próxima volta ao que era")
+	j.mover_peca(m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina")[0])
+	ok("[G]" not in j.dica() and not m.vender(j.movendo) and Partida.saldo == antes - 3250.0, "a única máquina não é vendida")
+	j.cancelar()
+	antes = Partida.saldo
+	m.construir("maquina", Vector2i(20, 20), 0)
+	var gasto := antes - Partida.saldo
+	j.mover_peca(m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina")[0])      # a do começo
+	j.vender()
+	ok(antes - Partida.saldo == gasto / 2.0 and Partida.revenda("maquina") == 0.0, "vender a que veio de graça não dá mais do que metade do que foi pago")
+	_reta("esteira", Vector2i(30, 30), Vector2i(30, 35), 0)
+	antes = Partida.saldo
+	ok(Partida.metros_gratis == 14 and m.vender(_tirar(m.chao[Vector2i(30, 33)])) and Partida.saldo == antes and Partida.metros_gratis == 15, "metro grátis volta a ser grátis, e não vira dinheiro")
+	_reta("esteira", Vector2i(35, 20), Vector2i(35, 39), 0)
+	antes = Partida.saldo
+	ok(Partida.metros_gratis == 0 and Partida.compradas.esteira == 5 and m.vender(_tirar(m.chao[Vector2i(35, 25)])) and Partida.saldo == antes + 100.0, "metro pago volta pela metade")
+	Partida.saldo = 1e6
+	var c: Peca = m.construir_vaca("jersey", Vector2i(30, 5), 0)
+	antes = Partida.saldo
+	var vale: float = m.valor_de_venda(c)
+	ok(vale == 1150.0 + 2300.0 + 2415.0 and m.vender(_tirar(c)) and Partida.saldo == antes + vale and m.vacas.size() == 1 and not Partida.compradas.jersey, "a plataforma sai com as 2 vacas dela")
+	j.pegar(m.vacas[0])
+	ok(not m.vender(m.vacas[0]) and "[G]" not in j.dica(), "a única vaca não é vendida")
+	j.largar()
+	await passos(1)
+
+	print("Quebras")
+	await novo_mundo(true)
+	Partida.saldo = 1e6
+	for i in 3:
+		m.colocar("posto", Vector2i(30 + i * 3, 30), 0)      # soltos: não servem de isca
+	var quem := {}
+	for i in 40:
+		m._quebrar(i + 1)
+		for p: Peca in m.quebradas():
+			quem[p.tipo] = quem.get(p.tipo, 0) + 1
+			p.quebrada = false
+	ok(quem.size() == 3 and quem.values().reduce(func(a: int, b: int) -> int: return a + b, 0) == 40, "só quebram máquinas ligadas, e todas têm a sua vez %s" % quem)
+	Partida.reiniciar()
+	ok([4.9e4, 5e4, 1e6, 1.09e6, 1.1e6, 3e6, 3.2e6, 1e7, 1.04e7].map(Partida.quebras_ate) == [0, 1, 20, 20, 21, 40, 41, 75, 76], "até a meta, uma a cada $ 50 mil. Depois, o intervalo dobra a cada patente")
+	await novo_mundo(true)
+	m._quebrar(1)
+	await passos(0.3)
+	for i in 10:
+		await get_tree().process_frame
+	var q: Peca = m.quebradas()[0]
+	ok(m.hud._quebradas.visible and "Quebrou: " in m.hud._quebradas.text and q.nome() in m.hud._quebradas.text and q._marca.visible, "o aviso fica na tela e a máquina ganha uma placa (%s)" % m.hud._quebradas.text)
+	await passos(6)
+	ok(m.hud._quebradas.visible, "6 segundos depois, continua lá")
+	q.usar_chave(9.0)
+	await passos(0.3)
+	await get_tree().process_frame
+	ok(not m.hud._quebradas.visible and not q._marca.visible, "consertou, some")
+
+	print("Avisos e números")
+	m.hud._avisos.clear()
+	m.hud._aviso_t = 0.0
+	Partida.aviso.emit("primeiro")
+	Partida.aviso.emit("segundo")
+	ok(m.hud._aviso.text == "primeiro" and m.hud._avisos == (["segundo"] as Array[String]), "um aviso novo espera a vez")
+	m.hud._passar_avisos(1.0)
+	ok(m.hud._aviso.text == "primeiro", "o primeiro fica pelo menos 1,8 segundo")
+	m.hud._passar_avisos(0.9)
+	ok(m.hud._aviso.text == "segundo" and m.hud._aviso.visible, "e depois vem o outro")
+	m.hud._avisos.clear()
+	m.hud._aviso_t = 0.0
+	Partida.aviso.emit("Venda: 1")
+	Partida.aviso.emit("importante")
+	for i in 20:      # uma venda a cada meio segundo
+		Partida.aviso.emit("Venda: %d" % i)
+		m.hud._passar_avisos(0.5)
+		if m.hud._aviso.text == "importante":
+			break
+	ok(m.hud._aviso.text == "importante", "vendas seguidas não escondem um aviso importante")
+	m.caminhao.recarregar(50)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(m.hud._custos["No caminhão"].text == "+" + Dados.dinheiro(6400), "o caminhão mostra o que entra de verdade, sem o frete (%s)" % m.hud._custos["No caminhão"].text)
+	antes = Partida.saldo
+	m.caminhao.despachar()
+	ok(Partida.saldo - antes == 6400.0, "e é isso que entra")
+	for i in 395:
+		m.criar_produto(Vector3(-40 + (i % 60) * 0.5, 0.83, 40)).freeze = true
+	m.no_chao = 0
+	m.prender_vaca(m.vacas[0], m.pecas[0])
+	m.vacas[0].leite = 10.0
+	ok(m.gargalo() == "esteiras cheias", "com 395 potes nas esteiras, o gargalo é esse (%s)" % m.gargalo())
+
+	print("Loja e teclas")
+	await novo_mundo(true)
+	Partida.saldo = 1000.0
+	m.hud.abrir_loja(true)
+	m.hud._trocar_aba("VACAS")
+	m.hud._pintar_loja()
+	var gir: Dictionary = m.hud._botoes["gir"]
+	ok(not gir.b.disabled and gir.preco.text == Dados.dinheiro(800) and "há plataforma livre" in gir.nota.text, "com uma plataforma livre, a loja cobra só a vaca")
+	m.prender_vaca(m.vacas[0], m.pecas[0])
+	m.hud._pintar_loja()
+	ok(gir.b.disabled and Dados.dinheiro(3100) in gir.preco.text, "sem plataforma livre, cobra as duas")
+	m.hud.abrir_loja(false)
+	j = m.jogador
+	j.ultima_compra = "maquina"
+	_tecla_no_jogador(KEY_Q)
+	ok(j.construindo == "maquina", "Q repete a compra")
+	j.cancelar()
+
+
+func _tirar(p: Peca) -> Peca:
+	m.retirar(p)
+	return p
+
+
+## Sem janela, o mouse nunca fica preso, e o jogador ignoraria a tecla.
+func _tecla_no_jogador(k: Key) -> void:
+	match k:
+		KEY_Q: m.jogador.repetir_compra()
+		KEY_G: m.jogador.vender()
+
+
+func _janelas() -> void:
+	print("Duas janelas e arquivos")
+	await novo_mundo()
+	await passos(1)
+	m.salvar()
+	var abriu := Salvo._conhece
+	# a outra janela joga e salva
+	Partida.faturamento = 600_000.0
+	m.salvar()
+	var boa := FileAccess.get_file_as_bytes(Salvo.arquivo)
+	# esta ficou parada desde antes
+	Salvo._conhece = abriu
+	Partida.faturamento = 0.0
+	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	ok(FileAccess.get_file_as_bytes(Salvo.arquivo) == boa and m.hud._aberto.visible and get_tree().paused, "a janela parada não passa por cima da partida mais nova, e avisa")
+	m.hud.continuar()
+	ok(m.hud._aberto.visible and not Partida.jogando, "e não continua")
+	_reabrir(false)
+	m.hud.continuar()
+	ok(Partida.faturamento == 600_000.0 and m.salvar(), "abrindo de novo, vem a partida mais nova, e ela salva")
+	var a := FileAccess.open(TelaAberto._arquivo(), FileAccess.WRITE)
+	a.store_string("outrajanela %.1f" % Time.get_unix_time_from_system())
+	a.close()
+	ok(TelaAberto.outra(), "outra janela viva é percebida")
+	a = FileAccess.open(TelaAberto._arquivo(), FileAccess.WRITE)
+	a.store_string("outrajanela %.1f" % (Time.get_unix_time_from_system() - 20.0))
+	a.close()
+	ok(not TelaAberto.outra(), "uma que travou há 20 segundos não segura ninguém")
+	TelaAberto.marcar()
+	ok(not TelaAberto.outra(), "a marca desta não vale contra ela mesma")
+	DirAccess.remove_absolute(TelaAberto._arquivo())
+
+	Rede.nome = "Zé"
+	Rede.gravar()
+	Rede.gravar()
+	var chave := Rede.chave
+	var inteiro := FileAccess.get_file_as_string(Rede.arquivo)
+	var certos := true
+	for corte in [0, 5, 40, 90, 120, inteiro.length() / 2, inteiro.length() - 8]:
+		var f := FileAccess.open(Rede.arquivo, FileAccess.WRITE)
+		f.store_string(inteiro.left(corte))
+		f.close()
+		Rede.carregar()
+		certos = certos and Rede.chave == chave and Rede.nome == "Zé" and not Rede.perdeu
+	ok(certos, "arquivo do jogador cortado em qualquer ponto: a cópia devolve o nome")
+	Rede.gravar()
+	ok(Rede._ler_jogador(Rede.arquivo)[1] == 2 and Rede._ler_jogador(Rede.arquivo + ".copia")[1] == 2, "e o arquivo fica bom de novo")
+	for fim in ["", ".copia"]:
+		var f := FileAccess.open(Rede.arquivo + fim, FileAccess.WRITE)
+		f.store_string("lixo")
+		f.close()
+	Rede.carregar()
+	ok(Rede.perdeu and Rede.nome == "" and Rede.chave.length() == 64 and FileAccess.file_exists(Rede.arquivo + ".defeito"), "com os dois estragados, o jogo sabe que perdeu o nome")
+	var velho := FileAccess.open(Rede.arquivo, FileAccess.WRITE)
+	velho.store_string('[jogador]\n\nchave="%s"\nnome="Antigo"\n' % chave)
+	velho.close()
+	Rede.carregar()
+	ok(Rede.nome == "Antigo" and Rede.chave == chave and not Rede.perdeu, "arquivo de antes da 0.18 abre normal")
+	for fim in ["", ".copia", ".defeito", ".novo"]:
+		if FileAccess.file_exists(Rede.arquivo + fim):
+			DirAccess.remove_absolute(Rede.arquivo + fim)
+	Rede.carregar()
+
+
+func _codigo() -> void:
+	print("Código do jogador, falas e cronômetro na visita")
+	await novo_mundo()
+	var pid := await _subir_servidor()
+	if pid > 0:
+		await _codigo_com_servidor()
+	Rede.visita = {}
+	Rede.meu_inicio = 0.0
+	Rede.voltou = false
+	Rede.recarregar = func() -> void: get_tree().reload_current_scene()
+	if is_instance_valid(m):
+		m.free()
+	_baixar_servidor(pid)
+
+
+func _codigo_com_servidor() -> void:
+	Rede.recarregar = func() -> void: _recarregou = true
+	await Rede.escolher("Rita", false)
+	var codigo := Rede.codigo()
+	var chave := Rede.chave
+	ok(await _ate(func() -> bool: return m.sala.dentro, 14.0), "a fazenda da Rita está no ar")
+	await Rede.definir_porta(2, "queijo")
+	# outro computador
+	Rede.chave = "b".repeat(64)
+	Rede.nome = ""
+	Rede.porta = 0
+	Rede.gravar()
+	ok("incompleto" in await Rede.recuperar("WHEY-123") and "nenhum jogador" in await Rede.recuperar("WHEY-" + "c".repeat(64)) and Rede.chave == "b".repeat(64), "código errado não muda nada")
+	var tj: TelaJogador = m.hud._jogador
+	tj.abrir()
+	tj._pedir_codigo(true)
+	tj._campo.text = "  " + codigo.to_lower() + " \n"
+	await tj._confirmar()
+	ok(not tj.visible and Rede.nome == "Rita" and Rede.chave == chave and Rede.porta == 2 and Rede.senha_foi, "o código devolve o nome, e a fazenda continua com senha")
+	ok(await _ate(func() -> bool: return m.sala.dentro and m.sala.dono() == Rede.jogador(), 14.0), "e a fazenda volta ao ar")
+
+	# falas em sequência
+	var ana := "a".repeat(64)
+	await Rede._pedir("/nome", {"chave": ana, "nome": "Ana"})
+	await Rede.definir_porta(0)
+	var ouviu := []
+	var ver := func() -> Dictionary: return (await Rede._pedir("/sala", {"chave": ana, "dono": Rede.jogador(), "passos": [0, 0, 0, 0, 0], "cara": 1, "fala": 0, "vez": 1, "v": 0})).dados
+	await ver.call()
+	for n in [1, 2, 3]:
+		m.sala.falar(n)
+	await _ate(func() -> bool:
+		var d: Dictionary = await ver.call()
+		for g: Dictionary in d.get("gente", []):
+			if int(g.fala) > 0 and (ouviu.is_empty() or ouviu[-1] != int(g.fala)):
+				ouviu.append(int(g.fala))
+		OS.delay_msec(300)
+		return ouviu.size() >= 3, 14.0)
+	ok(ouviu == [1, 2, 3], "três falas seguidas chegam as três, na ordem %s" % [ouviu])
+
+	# a visita e o cronômetro
+	await Rede._pedir("/fazenda", {"chave": ana, "aberta": true, "planta": [0, -1, 10, 0], "vacas": [0, 4], "skills": [], "fat": 10, "missao": 1, "porta": 0})
+	Partida.inicio = Rede.relogio.call() - 3600.0
+	Partida.tempo = 1800.0
+	var tf: TelaFazendas = m.hud._fazendas
+	m.hud.abrir_fazendas(true)
+	await tf.atualizar()
+	ok("o cronômetro da corrida continua" in tf._estado.text, "a lista avisa que o cronômetro não para (%s)" % tf._estado.text)
+	m.hud.abrir_fazendas(false)
+	ok(await Rede.visitar(ana.sha256_text().left(24)) == "" and _recarregou, "a Rita vai até a Ana")
+	m.free()
+	_abrir_jogo()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(m.visitando and m.hud._crono.is_visible_in_tree() and m.hud._crono.text.begins_with("1:00:"), "na visita, o cronômetro da minha partida continua à vista (%s)" % m.hud._crono.text)
+	m.hud.abrir_menu()
+	ok("cronômetro da corrida continua" in m.hud._t_texto.text, "e o menu lembra disso")

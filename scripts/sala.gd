@@ -34,6 +34,11 @@ var _marca := 0
 var _atualizando := false
 var _fala := 0
 var _vez := 0
+var _falas: Array[int] = []    # esperam a anterior chegar a todos
+var _fala_ate := 0
+
+const FALA_MS := 1600          # os outros perguntam uma vez por segundo: menos que isto, uma fala passaria por cima da outra
+const FALAS_MAX := 5
 
 
 func _init(m: Node3D) -> void:
@@ -49,7 +54,19 @@ func _ready() -> void:
 	_dono = Rede.visita.jogador if _visita else Rede.jogador()
 	if _visita:
 		_v = Rede.visita.v
+	else:
+		Rede.mudou.connect(_ver_quem_sou)
 	_vez = randi() % 1_000_000
+
+
+## Apagou os dados ou usou o código de outro computador: a fazenda passa a ser a do novo jogador.
+func _ver_quem_sou() -> void:
+	if _dono != Rede.jogador():
+		sair()
+		_dono = Rede.jogador()
+		_v = 0
+		_marca = 0
+		_publica = 0
 
 
 ## Quem tem nome recebe visitas. A fazenda só entra no ar depois que o dono aperta Continuar.
@@ -74,6 +91,11 @@ func _process(_dt: float) -> void:
 		return
 	if not _visita and t >= _publica and not _publicando:
 		_publicar()
+	if _falas and t >= _fala_ate and not _ocupada:
+		_fala = _falas.pop_front()
+		_vez += 1
+		_fala_ate = t + FALA_MS
+		_proxima = mini(_proxima, t)
 	if t >= _proxima and not _ocupada and _v > 0:
 		_trocar()
 	if dentro and t - _ouviu > 12_000 and not caiu:
@@ -275,9 +297,9 @@ func silenciar(jogador: String, nome: String, cala: bool) -> void:
 
 
 func falar(n: int) -> void:
-	_fala = n
-	_vez += 1
-	_proxima = mini(_proxima, Time.get_ticks_msec())
+	if _falas.size() >= FALAS_MAX:
+		return
+	_falas.append(n)
 	mundo.hud.ouvir("Você", n)
 
 

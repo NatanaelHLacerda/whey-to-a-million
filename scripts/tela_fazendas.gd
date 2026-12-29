@@ -26,6 +26,7 @@ var _pede: Control             # onde a visita escreve a senha
 var _pede_t: Label
 var _pede_campo: LineEdit
 var _pede_f := {}
+var _pede_erro: Label          # logo abaixo do campo
 var _voltar: Button
 var _erro: Label
 var _dados: Array = []
@@ -86,9 +87,11 @@ func _montar_senha(pai: Control) -> void:
 	p.add_theme_stylebox_override("panel", Estilo.caixa(Color("ffe9a8"), 12, 10, Color("e09a12"), 3))
 	pai.add_child(p)
 	_pede = p
+	var coluna := VBoxContainer.new()
+	p.add_child(coluna)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
-	p.add_child(h)
+	coluna.add_child(h)
 	_pede_t = Estilo.texto(h, "", 17, Estilo.TINTA, true)
 	_pede_t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pede_campo = LineEdit.new()
@@ -103,6 +106,9 @@ func _montar_senha(pai: Control) -> void:
 		Estilo.botao(b, x[1], 17)
 		b.pressed.connect(x[2])
 		h.add_child(b)
+	_pede_erro = Estilo.texto(coluna, "", 19, Color("b4281c"), true, true)
+	_pede_erro.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_pede_erro.visible = false
 	_pede.visible = false
 
 
@@ -157,7 +163,7 @@ func _montar_minha(pai: Control) -> void:
 	dir.add_child(ht)
 	_trava = ht
 	_trava_campo = LineEdit.new()
-	_vestir_campo(_trava_campo, "Escolha a senha (3 a 20 letras)", 20)
+	_vestir_campo(_trava_campo, "Escolha a senha (5 a 20 letras)", 20)
 	_trava_campo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_trava_campo.text_submitted.connect(func(_t: String) -> void: _guardar_porta(2))
 	ht.add_child(_trava_campo)
@@ -233,6 +239,11 @@ func atualizar() -> void:
 	_pintar()
 
 
+## A minha corrida até a meta ainda está valendo?
+func _corre() -> bool:
+	return Rede.meu_inicio > 0.0 if not Rede.visita.is_empty() else Partida.tempo_final <= 0.0
+
+
 func _pintar() -> void:
 	for c in _lista.get_children():
 		c.queue_free()
@@ -240,7 +251,7 @@ func _pintar() -> void:
 	if lista.is_empty():
 		_estado.text = "Nenhuma fazenda com este nome." if _procura.text.strip_edges() != "" else "Ninguém está nas fazendas agora." if _aba == 1 else "Nenhuma fazenda ainda."
 	else:
-		_estado.text = "%d %s. Clique em Entrar para visitar. A sua partida fica salva e parada enquanto isso." % [lista.size(), "fazenda" if lista.size() == 1 else "fazendas"]
+		_estado.text = "%d %s. Clique em Entrar para visitar. A sua fábrica fica salva e parada%s." % [lista.size(), "fazenda" if lista.size() == 1 else "fazendas", ", mas o cronômetro da corrida continua" if _corre() else ""]
 	for f: Dictionary in lista:
 		_linha(f)
 
@@ -303,6 +314,7 @@ func entrar(f: Dictionary, senha := "") -> void:
 		_pede_f = f
 		_pede_t.text = "Senha da fazenda de " + f.nome
 		_pede_campo.text = ""
+		_pede_erro.visible = false
 		_pede.visible = true
 		_pede_campo.grab_focus()
 		return
@@ -314,8 +326,14 @@ func entrar(f: Dictionary, senha := "") -> void:
 	_entrando = false
 	if e != "":
 		_pintar()
-		_estado.text = e
 		_de_novo = 10.0
+		_pede_erro.visible = tranca == 2 and _pede.visible
+		if _pede_erro.visible:
+			_pede_erro.text = e
+			_pede_campo.select_all()
+			_pede_campo.grab_focus()
+		else:
+			_estado.text = e
 
 
 func escolher_porta(i: int) -> void:
@@ -347,8 +365,9 @@ func _pintar_minha() -> void:
 		for e: String in ["normal", "hover", "pressed"]:
 			_caras[i].add_theme_stylebox_override(e, Estilo.caixa(Color("ffe9a8") if i == Rede.cara else Estilo.CARTAO, 12, 4, Color("e09a12") if i == Rede.cara else Estilo.VERDE if e == "hover" else Estilo.BEIRA, 4 if i == Rede.cara else 3))
 	var sem := Rede.nome == ""
-	_situacao.text = "ESCOLHA UM NOME PARA RECEBER VISITAS" if sem else ["ABERTA PARA TODOS", "COM CAMPAINHA", "COM SENHA"][Rede.porta]
-	Estilo.pintar(_situacao, Estilo.CINZA if sem else Estilo.VERDE if Rede.porta == 0 else Color("b87708"))
+	var falta := _porta == 2 and Rede.porta != 2      # escolheu a senha e ainda não guardou
+	_situacao.text = "ESCOLHA UM NOME PARA RECEBER VISITAS" if sem else ["ABERTA PARA TODOS", "COM CAMPAINHA", "COM SENHA"][Rede.porta] + (" ATÉ VOCÊ GUARDAR A SENHA" if falta else "")
+	Estilo.pintar(_situacao, Estilo.CINZA if sem else Color("b4452f") if falta else Estilo.VERDE if Rede.porta == 0 else Color("b87708"))
 	for i in _portas.size():
 		Estilo.botao(_portas[i], Estilo.VERDE if i == _porta else Color("a07a4c"), 17)
 	_porta_t.text = PORTAS[_porta][1]

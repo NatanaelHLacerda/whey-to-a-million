@@ -27,7 +27,8 @@ def pedir(caminho, corpo=None, metodo="POST", ip="1.1.1.1", tem=None, **q):
     return r["statusCode"], json.loads(r["body"]) if "json" in r["headers"]["content-type"] else r["body"]
 
 
-PLANTA = [0, -1, 10, 0, 3, 0, 4, 0, 4, 0, 1, 0, 5, 0, -1, 0, 7, 0, -2, 1]
+COMECO = [0, -1, 10, 0, 3, 0, 4, 0, 4, 0, 1, 0, 5, 0, -1, 0, 7, 0, -2, 1]
+PLANTA = COMECO + [n for x in range(8) for tipo in (2, 4, 5) for n in (tipo, 5 + 3 * x, 5 * tipo, 0)]      # uma fábrica que chega a $ 1 milhão
 SK = ["pasto", "reguladas", "coleta", "lote", "negociador", "transporte", "obra", "maxima"]
 
 
@@ -63,17 +64,17 @@ class Jogo:
         return s
 
     def fim(s, **k):
-        c, s.r = pedir("/fim", s.corpo(skills=SK, planta=PLANTA, **k))
+        c, s.r = pedir("/fim", s.corpo(**{"skills": SK, "planta": PLANTA, **k}))
         return c, s.r
 
     def nome(s, n):
         return pedir("/nome", {"chave": s.chave, "nome": n})
 
-    def inteira(s):
+    def inteira(s, **k):
         s.sinal()
         s.ate(s.dura - 1)
         s.andar(1)
-        return s.fim()
+        return s.fim(**k)
 
 
 def limpar():
@@ -145,6 +146,18 @@ def falsos():
     j = Jogo().ate(1200)
     j.andar(60)
     ok(j.sinal(fat=300_000)["motivo"] == "faturamento", "$ 300 mil em 21 minutos é impossível")
+    j = Jogo(43)
+    ok(j.inteira()[1].get("motivo") == "faturamento", "nem $ 1 milhão em 43 minutos")
+    fat = seg = 0
+    while fat < 1e6:
+        fat, seg = fat + f.ppm_maximo(f.CAPITAL + fat, f.pontos_com(fat)) * f.POTE / 60, seg + 1
+    ok(4200 < seg < 5400, f"quem mente no limite de tudo não faz menos de {seg // 60} minutos")
+    j = Jogo()
+    j.nome("Planta")
+    ok(j.inteira(planta=COMECO)[1].get("motivo") == "faturamento", "a fábrica do começo não faz $ 1 milhão em 2h30")
+    j = Jogo()
+    j.nome("Planta")
+    ok(j.inteira(planta=PLANTA + [n for x in range(90) for n in (4, x % 40, -40 + x // 40 * 4, 0)])[1].get("motivo") == "faturamento", "nem 90 máquinas a mais cabem no dinheiro da partida")
     ok(Jogo(100).inteira()[1]["motivo"] == "nome", "uma partida de 1h40, melhor que qualquer uma simulada, não é acusada")
     j = Jogo().ate(600)
     j.versao = "0.2.1"
@@ -186,6 +199,17 @@ def nomes():
     ok(a.nome("  Zé   da Vaca ")[1] == {"nome": "Zé da Vaca"}, "o nome aceita acento e espaço")
     ok(a.nome("Zé da Vaca")[0] == 200 and b.nome("ze-da vaca")[0] == 409, "o mesmo nome só para o dono")
     ok(all(b.nome(n)[0] == 400 for n in ("ab", "x" * 17, "<b>oi</b>", "...", 5, "a\nbcd!")), "nomes inválidos são recusados")
+    feios = ("Hitler", "H1tler", "nazista", "Filho da Puta", "P u t a", "caralhooo", "F0da", "admin", "4dmin", "Suporte", "Whey Oficial", "Moderador 1")
+    ok(all("não pode ser usado" in b.nome(n)[1].get("erro", "") for n in feios), "palavrões e nomes de quem cuida do jogo são recusados, mesmo disfarçados")
+    ok(all(not f.nome_proibido(n) for n in ("Cunha", "Computador", "Curitiba", "Ricardo", "Putin", "Bia do Whey", "Rolando", "Macumba", "Pikachu", "Sexta", "Viaduto")), "nomes comuns que contêm uma delas passam")
+    ok(b.nome("Zé d\u0430 Vaca")[0] == 400 and b.nome("小明小明")[0] == 400, "letra de outro alfabeto, igual aos olhos, é recusada")
+    c = Jogo()
+    ok(c.nome("Alice Gil")[0] == 200 and [b.nome(n)[0] for n in ("AIice Gil", "A1ice GiI", "ALICE GIL")] == [409] * 3, "nem I maiúsculo no lugar de l serve para imitar alguém")
+    ok(c.nome("Outra")[0] == 200 and b.nome("AIice Gil")[0] == 200 and c.nome("Alice Gil")[0] == 409, "e o nome trocado libera os dois jeitos")
+    f.tabela.put_item(Item={"pk": "JOG#" + f.quem({"chave": c.chave}), "sk": "A", "nome": "admin", "miolo": "admin"})
+    ok(c.nome("admin")[0] == 200 and c.nome("Outra")[0] == 200, "quem já tinha um nome antes desta regra não é travado")
+    ok(pedir("/recuperar", {"chave": c.chave})[1] == {"nome": "Outra", "porta": 0} and pedir("/recuperar", {"chave": "0" * 64})[0] == 404, "o código do jogador devolve o nome em outro computador")
+    pedir("/apagar", {"chave": c.chave})
     b.nome("Bia")
     b.inteira()
     ok(b.nome("Beatriz")[0] == 200 and pedir("/ranking", metodo="GET", versao="0.2.0")[1]["lista"][0]["nome"] == "Beatriz", "trocar o nome muda a lista")
@@ -278,10 +302,10 @@ def visitas():
     ok(len(f.tudo_de("SALA#" + idb)) == 1, "e não deixa rastro no banco")
     T[0] += 60
     ok(all(i["gente"] == 0 for i in lista()), "fazenda vazia deixa de contar gente")
-    cheia = [Jogo() for _ in range(12)]
+    cheia = [Jogo() for _ in range(11)]
     for i, x in enumerate(cheia):
         x.nome(f"Visita {i}")
-    ok([ir(x, ida)[0] for x in cheia] == [200] * 12 and ir(caio, ida)[0] == 409 and ir(ana, ida)[0] == 200, "cabem 12; o dono entra sempre")
+    ok([ir(x, ida)[0] for x in cheia] == [200] * 11 and ir(caio, ida)[0] == 409 and ir(ana, ida)[0] == 200 and ir(caio, ida)[0] == 409, "cabem 12, com o lugar do dono guardado")
     ok(lista(nome="bia-do whey")[0]["jogador"] == idb and lista(nome="ninguém") == [] and lista(nome="!") == [], "procurar pelo nome")
     T[0] += 700
     abrir(ana)
@@ -450,6 +474,39 @@ def juntos():
     ts = [threading.Thread(target=lambda: r.append(pedir("/sinal", j.corpo())[0])) for _ in range(8)]
     [t.start() for t in ts], [t.join() for t in ts]
     ok(set(r) <= {200, 503} and pedir("/painel/dados", {"senha": "senha-de-teste"})[1]["versoes"][0]["soma"]["comecou"] == 1, "8 sinais repetidos ao mesmo tempo contam uma partida")
+
+    def ao_mesmo_tempo(fazer):
+        r = [None] * len(fazer)
+
+        def um(i):
+            r[i] = fazer[i]()
+        ts = [threading.Thread(target=um, args=(i,)) for i in range(len(fazer))]
+        [t.start() for t in ts], [t.join() for t in ts]
+        return r
+    dona = Jogo()
+    dona.nome("Dona")
+    ido = f.quem({"chave": dona.chave})
+    casa = {"chave": dona.chave, "aberta": True, "planta": COMECO, "vacas": [0, 0], "skills": [], "fat": 1, "missao": 0}
+    pedir("/fazenda", casa)
+    gente = [Jogo() for _ in range(20)]
+    for i, x in enumerate(gente):
+        x.nome(f"Junto {i}")
+    sala = lambda x: pedir("/sala", {"chave": x.chave, "dono": ido, "passos": [0, 0, 0, 0, 0], "cara": 0, "fala": 0, "vez": 0, "v": 0})[0]
+    r = ao_mesmo_tempo([lambda x=x: sala(x) for x in gente])
+    dentro = len(f.tudo_de("SALA#" + ido))
+    ok(dentro == r.count(200) == 11 and set(r) <= {200, 409, 503} and sala(dona) == 200, f"20 pessoas chegando juntas: entram 11, e o dono ({dentro})")
+    pedir("/fazenda", {**casa, "porta": 2, "senha": "queijo"})
+    conferidas, certa = [], f.embaralhar
+    f.embaralhar = lambda senha, sal: conferidas.append(senha) or certa(senha, sal)
+    chuta = lambda n, ip="8.8.8.8": pedir("/entrar", {"chave": gente[19 - r[::-1].index(409)].chave, "dono": ido, "senha": f"chute{n}"}, ip=ip)[0]
+    r2 = ao_mesmo_tempo([lambda n=n: chuta(n) for n in range(60)])
+    f.embaralhar = certa
+    ok(len(conferidas) == r2.count(403) == 10 and r2.count(429) == 50, f"60 senhas ao mesmo tempo: só 10 são conferidas ({len(conferidas)})")
+    fora = gente[r.index(409)]
+    entra = lambda: pedir("/entrar", {"chave": fora.chave, "dono": ido, "senha": "queijo"}, ip="9.9.9.9")[0]
+    f.tabela.delete_item(Key={"pk": "PORTA#" + ido, "sk": f.quem({"chave": fora.chave})})
+    [chuta(n, "9.9.9.9") for n in range(9)]
+    ok(entra() == 200 and chuta(1, "9.9.9.9") == 403 and chuta(2, "9.9.9.9") == 429, "acertar a senha não gasta uma tentativa")
     js, r = [Jogo() for _ in range(8)], []
     ts = [threading.Thread(target=lambda x=x: r.append(x.nome("Disputado")[0])) for x in js]
     [t.start() for t in ts], [t.join() for t in ts]

@@ -180,7 +180,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_2: trocar(2)
 			KEY_R: _girar()
 			KEY_E: interagir()
-			KEY_SHIFT: repetir_compra()
+			KEY_Q: repetir_compra()
+			KEY_G: vender()
 
 
 func _botao_esquerdo(apertou: bool) -> void:
@@ -290,6 +291,25 @@ func por_na_mao(tipo: String) -> void:
 func repetir_compra() -> void:
 	if ultima_compra != "" and construindo == "":
 		por_na_mao(ultima_compra)
+
+
+## O que está na mão e pode virar dinheiro: a peça que está mudando de lugar, ou uma vaca.
+func _na_mao() -> Object:
+	return movendo if movendo else segurando if segurando is Vaca else null
+
+
+func vender() -> void:
+	var o := _na_mao()
+	if not o or not mundo.vender(o):
+		return
+	movendo = null
+	segurando = null
+	construindo = ""
+
+
+func _dica_venda() -> String:
+	var o := _na_mao()
+	return "   •   [G] vende por " + Dados.dinheiro(mundo.valor_de_venda(o)) if o and mundo.nao_vende(o) == "" else ""
 
 
 func mover_peca(p: Peca) -> void:
@@ -533,7 +553,7 @@ func mirar() -> Object:
 func dica() -> String:
 	if construindo != "":
 		if movendo:
-			return "Solte para colocar aqui   •   [R] gira%s   •   botão direito cancela" % (": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else "")
+			return "Solte para colocar aqui   •   [R] gira%s%s   •   botão direito cancela" % [": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else "", _dica_venda()]
 		if _traco:
 			var nome: String = Dados.PECAS[construindo].nome
 			if _traco.inicio == null:
@@ -552,7 +572,7 @@ func dica() -> String:
 	if segurando:
 		if segurando is Vaca:
 			var c: Peca = mundo.cercado_em(segurando.global_position, segurando.raca)
-			return "Leve a vaca até uma plataforma de ordenha vazia" if not c else ("Solte agora: ela entra na plataforma" if c.vagas_para(segurando.raca) > 0 else "Esta plataforma está cheia")
+			return "Leve a vaca até uma plataforma de ordenha vazia" + _dica_venda() if not c else ("Solte agora: ela entra na plataforma" if c.vagas_para(segurando.raca) > 0 else "Esta plataforma está cheia")
 		return "Solte sobre o caminhão para vender   •   botão direito lança"
 	if alvo is Vaca:
 		return "%s: %d L%s" % [alvo.nome(), int(alvo.leite), "" if alvo.cercado else ". Leve para uma plataforma de ordenha"]

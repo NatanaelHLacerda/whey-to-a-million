@@ -150,6 +150,11 @@ func alcanca(ponto: Vector3) -> bool:
 	return absf(d.x + 1.2) < 3.1 and absf(d.z) < 1.8
 
 
+## O que entra no saldo se ele sair agora.
+func rende() -> float:
+	return potes * Dados.PRECO_POTE - Dados.FRETE if potes > 0 else 0.0
+
+
 func despachar() -> bool:
 	if fora or potes == 0:
 		return false

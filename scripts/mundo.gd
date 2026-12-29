@@ -77,6 +77,9 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.mundo = self
 	add_child(hud)
+	if Rede.perdeu:
+		Rede.perdeu = false
+		hud.nota_inicial("O arquivo com o seu nome está com defeito e não abriu. Para ter o nome de volta: Ranking e dados, Tenho um código.")
 	if not visitando and salvo.is_empty() and Salvo.existe():
 		Salvo.separar_defeituoso()
 		hud.nota_inicial("O arquivo da partida salva está com defeito e não abriu. Ele foi guardado à parte.")
@@ -217,9 +220,14 @@ func salvar(agora := true) -> bool:
 		return false
 	_sem_salvar = 0.0
 	Salvo.esperar()
-	if not Salvo.deu_certo:       # resultado da gravação anterior, feita em segundo plano
+	if Salvo.tomada:
+		hud.outra_janela()
+		return false
+	elif not Salvo.deu_certo:       # resultado da gravação anterior, feita em segundo plano
 		Partida.aviso.emit("Não consegui salvar. Veja se há espaço no disco")
 	Salvo.guardar(Salvo.fotografar(self), agora)
+	if agora and Salvo.tomada:
+		hud.outra_janela()
 	return not agora or Salvo.deu_certo
 
 
@@ -416,6 +424,17 @@ func construir_vaca(raca: String, cel: Vector2i, giro: int) -> Peca:
 	return c
 
 
+## Há plataforma pronta para esta raça? Então a loja cobra só a vaca.
+func plataforma_livre(raca: String) -> Peca:
+	for p in pecas:
+		if p.tipo == "cercado" and p.vacas.is_empty():
+			return p
+	for p in pecas:
+		if p.vagas_para(raca) > 0:
+			return p
+	return null
+
+
 ## A plataforma no meio da mira que ainda aceita esta raça.
 func com_lugar(raca: String, cel: Vector2i) -> Peca:
 	var c: Peca = chao.get(cel + Vector2i.ONE)
@@ -562,6 +581,7 @@ func _encosta_na_rua(r: Rect2i, giro: int) -> bool:
 
 func colocar(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	var p := por_peca(tipo, cel, giro)
+	_tirar_de_baixo(p)
 	recalcular()
 	return p
 
@@ -626,6 +646,7 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 	if p.tem_passo() and not p in _com_passo:
 		_com_passo.append(p)
 	_marcar(p, true)
+	_tirar_de_baixo(p)
 	if p.tipo == "cruzamento":
 		p._forma = []
 		for c in p.find_children("*", "CollisionShape3D", false, false):
@@ -642,6 +663,87 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 		for j: Array in juntas:
 			juntar(j[0], j[1])
 	recalcular()
+
+
+## Os potes que estavam no lugar da peça nova vão para o chão livre mais perto. Embaixo dela, ninguém os alcançaria.
+func _tirar_de_baixo(p: Peca) -> void:
+	if p.tipo in Dados.ESTEIRAS or p.tipo in Dados.CANOS or p.tipo == "vaga":
+		return
+	var r := Rect2(p.area()).grow(0.1)
+	var presos := produtos.filter(func(o: Produto) -> bool: return not o.segurado and o.position.y < Peca.ALTURA[p.tipo] and r.has_point(Vector2(o.position.x, o.position.z)))
+	if presos.is_empty():
+		return
+	var centro := p.celula + p.area().size / 2
+	for d in _por_perto():
+		var c := centro + d
+		if not _chao_livre(c) or canos.has(c) or VIA.has_point(c):
+			continue
+		for k: Vector2 in [Vector2(0.27, 0.27), Vector2(0.73, 0.27), Vector2(0.27, 0.73), Vector2(0.73, 0.73)]:
+			var g := Vector3(c.x + k.x, 0.23, c.y + k.y)
+			if not _livre(g, 0.36):
+				continue
+			var o: Produto = presos.pop_back()
+			o.freeze = false
+			o.espera = false
+			o.caindo = false
+			o.queda = Vector3.ZERO
+			o.pulo = Vector3.INF
+			o.collision_mask = Produto.BATE
+			o.position = g
+			o.rotation = Vector3.ZERO
+			o.linear_velocity = Vector3.ZERO
+			o.angular_velocity = Vector3.ZERO
+			o.sleeping = false
+			if presos.is_empty():
+				return
+
+
+# ------------------------------------------------------------------ venda de peças
+
+## Por que esta peça ou vaca não pode ser vendida, ou nada. A última de cada tipo fica: sem ela a fábrica não anda.
+func nao_vende(o: Object) -> String:
+	if o is Vaca:
+		return "" if vacas.size() > 1 else "É a sua única vaca"
+	var p: Peca = o
+	if p.tipo in Dados.ENCAIXES and not pecas.any(func(q: Peca) -> bool: return q != p and q.tipo == p.tipo):
+		return "É a única que você tem"
+	if not p.vacas.is_empty() and vacas.size() <= p.vacas.size():
+		return "Nela estão as suas únicas vacas"
+	return ""
+
+
+## Quanto volta pela peça, com as vacas que estão nela.
+func valor_de_venda(o: Object) -> float:
+	if o is Vaca:
+		return Partida.revenda(o.raca)
+	var total := Partida.revenda(o.tipo)
+	for i in o.vacas.size():
+		total += Partida.revenda(o.vacas[i].raca, i)
+	return total
+
+
+## Vende a peça ou a vaca que está na mão do jogador.
+func vender(o: Object) -> bool:
+	var motivo := nao_vende(o)
+	if motivo != "":
+		Partida.aviso.emit(motivo + ": não dá para vender")
+		return false
+	var volta := 0.0
+	var nome: String = o.nome()
+	for v: Vaca in ([o] if o is Vaca else o.vacas.duplicate()):
+		volta += Partida.devolver(v.raca)
+		vacas.erase(v)
+		v.queue_free()
+	if o is Peca:
+		volta += Partida.devolver(o.tipo)
+		_racao_vista.erase(o)
+		if o.caminhao:
+			o.caminhao.queue_free()
+		o.queue_free()
+	Partida.aviso.emit("Você vendeu: %s, por %s" % [nome, Dados.dinheiro(volta)] if volta > 0.0 else "Você tirou: %s. Veio de graça, então não volta dinheiro" % nome)
+	recalcular()
+	Partida.mudou.emit()
+	return true
 
 
 ## Tira a peça do mapa enquanto o jogador a carrega. Ela para de produzir, e as vacas vão junto.
@@ -1166,7 +1268,7 @@ func soltar_produto(p: Peca) -> bool:
 	if no_chao >= Dados.LIMITE_SOLTOS or produtos.size() >= Dados.LIMITE_TOTAL:
 		if Partida.tempo - _avisou_limite >= 15.0:
 			_avisou_limite = Partida.tempo
-			Partida.aviso.emit("%d objetos no chão: recolha para as embaladoras voltarem" % Dados.LIMITE_SOLTOS if no_chao >= Dados.LIMITE_SOLTOS else "%d produtos soltos na fábrica: as embaladoras esperam" % Dados.LIMITE_TOTAL)
+			Partida.aviso.emit("%d objetos no chão: recolha para as embaladoras voltarem" % Dados.LIMITE_SOLTOS if no_chao >= Dados.LIMITE_SOLTOS else "%d potes nas esteiras: as embaladoras esperam. Encurte as esteiras ou ponha outro caminhão" % Dados.LIMITE_TOTAL)
 		return false
 	var s := p.saida()
 	var cel := Vector2i(floori(s.x), floori(s.z))
@@ -1217,9 +1319,13 @@ func _livre(pos: Vector3, raio: float) -> bool:
 
 func _quebrar(numero: int) -> void:
 	var l := pecas.filter(func(p: Peca) -> bool: return p.tipo in Dados.QUEBRAM and not p.quebrada)
+	var ligadas := l.filter(func(p: Peca) -> bool: return p.falta == "")      # uma peça solta não serve de isca
+	if ligadas:
+		l = ligadas
 	if l.is_empty():
 		return
-	var p: Peca = l[(numero * 7) % l.size()]
+	# sai do número da partida: ninguém prevê qual será, e fechar sem salvar não muda o resultado
+	var p: Peca = l[hash([Partida.numero, numero]) % l.size()]
 	p.quebrada = true
 	p.conserto = 0.0
 	Partida.aviso.emit(p.nome() + " quebrou! Use a chave inglesa [2]")
@@ -1248,6 +1354,10 @@ func _avisar_racao(dt: float) -> void:
 		_racao_espera = 10.0      # junta as outras que acabarem logo depois
 
 
+func quebradas() -> Array[Peca]:
+	return pecas.filter(func(p: Peca) -> bool: return p.quebrada)
+
+
 func quantas(tipo: String) -> int:
 	return pecas.reduce(func(n: int, p: Peca) -> int: return n + int(p.tipo == tipo and not p.parada() and p.falta == ""), 0)
 
@@ -1266,6 +1376,8 @@ func gargalo() -> String:
 		return "vacas"
 	if no_chao >= Dados.LIMITE_SOLTOS:
 		return "chão cheio"
+	if produtos.size() >= Dados.LIMITE_TOTAL * 0.98:      # um pote sai e outro entra: perto do limite já é o limite
+		return "esteiras cheias"
 	if quantas("posto") == 0:
 		return "coleta"
 	var caps := {"leite": leite, "coleta": quantas("posto") * Partida.ppm("posto"), "máquinas": quantas("maquina") * Partida.ppm("maquina"), "embaladoras": quantas("embaladora") * Partida.ppm("embaladora")}

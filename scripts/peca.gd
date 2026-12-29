@@ -36,6 +36,7 @@ var luz := Luz.ESPERA
 var _ativo := 0.0
 var _lampada: MeshInstance3D
 var _simbolo: Label3D
+var _marca: Label3D     # aparece através das outras peças enquanto esta estiver quebrada
 var _trava: Node3D      # só esteira que termina num caminhão: a barra vermelha enquanto ele não volta
 var _nivel: MeshInstance3D
 var _cano: Node3D       # só tubo: o desenho, refeito quando a vizinhança muda
@@ -269,7 +270,7 @@ func usar_chave(dt: float) -> void:
 		conserto = 0.0
 		Partida.consertos += 1
 		quebrada = false
-		Partida.aviso.emit(nome() + " consertada")
+		Partida.aviso.emit("Conserto pronto: " + nome())
 
 
 ## A barra na ponta da esteira que termina num caminhão. Quem segura os potes é o mundo.
@@ -293,6 +294,18 @@ func _mudar_luz(nova: Luz) -> void:
 		return
 	luz = nova
 	_lampada.material_override = Malhas.material(COR_LUZ[luz], 1.2)
+	if luz == Luz.PARADA and not _marca:
+		_marca = Malhas.texto(self, "CONSERTAR", Vector3(0, ALTURA[tipo] + 1.3, 0), 30, Color.WHITE)
+		_marca.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_marca.fixed_size = true
+		_marca.pixel_size = 0.0011
+		_marca.no_depth_test = true
+		_marca.render_priority = 10
+		_marca.outline_render_priority = 9
+		_marca.outline_size = 14
+		_marca.outline_modulate = Color("c0281c")
+	if _marca:
+		_marca.visible = luz == Luz.PARADA
 	_simbolo.text = texto
 
 

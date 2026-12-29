@@ -31,6 +31,9 @@ var _prod: Label
 var _garg: Label
 var _dica: Label
 var _aviso: Label
+var _aberto: TelaAberto
+var _avisos: Array[String] = []      # esperam a vez: um aviso novo não apaga outro que ninguém leu
+var _quebradas: Label         # fica na tela até o conserto
 var _aviso_t := 0.0
 var _slots: Array[PanelContainer] = []
 var _loja: Control
@@ -107,6 +110,8 @@ func _ready() -> void:
 	_prefs = TelaPreferencias.new(self)
 	_atualize = TelaAtualizar.new(self)
 	add_child(_atualize)
+	_aberto = TelaAberto.new(self)
+	add_child(_aberto)
 	Rede.mudou.connect(_pintar_vitoria)
 	Rede.mudou.connect(_fazendas._pintar_minha)
 	mundo.sala.mudou.connect(_pintar_gente)
@@ -116,7 +121,7 @@ func _ready() -> void:
 		avisar("Você chegou à fazenda de " + Rede.visita.nome)
 		return
 	Partida.aviso.connect(avisar)
-	Partida.vendeu.connect(func(n: int) -> void: avisar("Venda: %d %s por %s" % [n, "pote" if n == 1 else "potes", Dados.dinheiro(n * Dados.PRECO_POTE)]))
+	Partida.vendeu.connect(func(n: int) -> void: avisar("Venda: %d %s por %s, já sem o frete" % [n, "pote" if n == 1 else "potes", Dados.dinheiro(n * Dados.PRECO_POTE - Dados.FRETE)]))
 	Partida.ganhou_ponto.connect(func() -> void:
 		_viu_skills = false
 		_pintar_skills())
@@ -134,8 +139,14 @@ func _ready() -> void:
 		Rede.soube_mapa = true
 		Rede.gravar()
 	Rede.voltou = false
-	if Rede.ligada() and not Rede.respondeu:
+	if Rede.ligada() and not Rede.respondeu and not _aberto.visible:
 		_jogador.abrir()
+
+
+## Outra janela gravou a partida depois que esta abriu: a dela é a mais nova.
+func outra_janela() -> void:
+	if not _aberto.visible:
+		_aberto.abrir("A sua partida foi salva por outra janela do jogo, e a dela é a mais nova.\nEsta parou aqui, para não passar por cima. Feche-a e continue na outra.")
 
 
 func nota_inicial(t: String) -> void:
@@ -146,7 +157,7 @@ func _resumo() -> String:
 	return "faturamento " + Dados.dinheiro(Partida.faturamento) + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
-const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["F5", "Ver o personagem"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["SHIFT", "Repetir a compra"], ["TAB", "Ranking"], ["ESC", "Menu"]]
+const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Aproximar ou afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["F5", "Ver o personagem"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["Q", "Repetir a compra"], ["G", "Vender o que está na mão"], ["TAB", "Ranking"], ["ESC", "Menu"]]
 const PASSOS := [
 	"Aperte B e compre vacas. Cada uma já vem na plataforma de ordenha dela.",
 	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo. No tubo, clique no começo e em cada esquina.",
@@ -227,8 +238,8 @@ func _montar_jogo() -> void:
 	_crono_t = _rotulo(e, "", 13, CLARO, HORIZONTAL_ALIGNMENT_CENTER)
 	_crono = _rotulo(e, "", 30, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER)
 	_crono.add_theme_font_override("font", Estilo.forte())
-	_crono_t.visible = not mundo.visitando
-	_crono.visible = not mundo.visitando
+	_crono_t.visible = not mundo.visitando or Rede.meu_inicio > 0.0
+	_crono.visible = _crono_t.visible
 	_dia = _rotulo(e, "", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	var d := _painel(_jogo, Control.PRESET_TOP_RIGHT, Vector2(-288, 18), Vector2(270, 0))
 	_prod = _linha(d, "PRODUÇÃO", 20)
@@ -269,6 +280,8 @@ func _montar_jogo() -> void:
 	m.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	_dica = _faixa(0.63, 16, Color(NAVY, 0.8))
 	_aviso = _faixa(0.34, 18, Color(TEAL, 0.92))
+	_quebradas = _faixa(0.25, 18, Color("b4281c", 0.95))
+	_quebradas.visible = false
 
 
 ## Quem está na fazenda, a última fala e as falas prontas da tecla C.
@@ -609,11 +622,12 @@ func _pintar_loja() -> void:
 		var c: Dictionary = _botoes[id]
 		if id == "cercado":      # a plataforma vem com a vaca. Sozinha, só para quem tem vaca sem lugar
 			c.b.visible = mundo.falta_plataforma()
-		var preco := Partida.preco_vaca(id, Dados.RACAS[id].por_cercado) if Dados.RACAS.has(id) else Partida.preco(id)
+		var livre: Peca = mundo.plataforma_livre(id) if Dados.RACAS.has(id) else null
+		var preco := Partida.preco_vaca(id, mundo.faltam_vacas(id, livre), livre == null) if Dados.RACAS.has(id) else Partida.preco(id)
 		var gratis: bool = id in Dados.COM_METROS_GRATIS and Partida.metros_gratis > 0
 		var pode: bool = gratis or Partida.pode_pagar(preco)
 		c.b.disabled = not pode
-		c.nota.text = Partida.nota(id)
+		c.nota.text = "Só a vaca: há plataforma livre" if livre else Partida.nota(id)
 		var n: int = mundo.vacas.filter(func(v: Vaca) -> bool: return v.raca == id).size() if Dados.RACAS.has(id) else mundo.pecas.filter(func(p: Peca) -> bool: return p.tipo == id).size()
 		c.tem.text = "Você tem %d%s" % [n, " m" if id in Dados.POR_METRO else ""]
 		var valor := Dados.dinheiro(preco) + (" / m" if id in Dados.POR_METRO else "")
@@ -921,6 +935,7 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_na_vitoria = false
 	_t_medalha.visible = titulo.begins_with("PATENTE")
 	_parar_passeio()
+	_avisos.clear()
 	if titulo in ["WHEY TO A MILLION", "FIM DA VISITA"]:      # o jogo é ao vivo: as outras telas não param a fábrica
 		Partida.jogando = false
 		get_tree().paused = true
@@ -962,7 +977,7 @@ func _voltar() -> void:
 func abrir_menu(extra := "") -> void:
 	_premio = 0
 	if mundo.visitando:
-		mostrar_tela("VISITA", "Você está na fazenda de %s.\nA sua partida está salva e espera por você." % Rede.visita.nome, "Continuar a visita", true)
+		mostrar_tela("VISITA", "Você está na fazenda de %s.\nA sua fábrica está salva e parada%s." % [Rede.visita.nome, ", mas o cronômetro da corrida continua" if Rede.meu_inicio > 0.0 else ""], "Continuar a visita", true)
 		_t_nova.text = "Voltar para a minha fazenda"
 		_t_visitar.text = "Visitar outra fazenda"
 		_t_dados.visible = false
@@ -972,7 +987,7 @@ func abrir_menu(extra := "") -> void:
 
 
 func continuar() -> void:
-	if _atualize.visible:
+	if _atualize.visible or _aberto.visible:
 		return
 	_premio = 0
 	_parar_passeio()
@@ -1069,6 +1084,10 @@ func _abrir(painel: Control, abrir: bool) -> void:
 
 
 func _input(e: InputEvent) -> void:
+	if _aberto.visible:
+		if e is InputEventKey:
+			get_viewport().set_input_as_handled()
+		return
 	if _atualize.visible:      # só dá para atualizar ou sair
 		if e is InputEventKey and not _atualize.escrevendo():
 			get_viewport().set_input_as_handled()
@@ -1184,9 +1203,47 @@ func chegar() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## Cada aviso fica 3 segundos. Com outro esperando, passa a vez depois de 1,8.
 func avisar(t: String) -> void:
-	_aviso.text = t
-	_aviso_t = 3.0
+	var venda := t.begins_with("Venda:")      # são muitas: só a última interessa, e ela não segura as outras
+	if _aviso_t <= 0.0 or t == _aviso.text or venda and _aviso.text.begins_with("Venda:"):
+		_aviso.text = t
+		if _avisos.is_empty():
+			_aviso_t = AVISO_S
+	elif t not in _avisos:
+		if venda:
+			_avisos.assign(_avisos.filter(func(x: String) -> bool: return not x.begins_with("Venda:")))
+		_avisos.append(t)
+		if _avisos.size() > 4:      # os mais novos importam mais
+			_avisos.pop_front()
+
+
+const AVISO_S := 3.0
+const AVISO_VEZ_S := 1.2
+
+func _passar_avisos(dt: float) -> void:
+	if _aviso_t > 0.0:
+		_aviso_t -= dt
+	if _avisos and _aviso_t <= AVISO_VEZ_S:
+		_aviso.text = _avisos.pop_front()
+		_aviso_t = AVISO_S
+	_aviso.visible = _aviso_t > 0.0
+
+
+## Quantas máquinas estão quebradas e onde está a mais perto. O nome dela também aparece por cima das outras peças.
+func _pintar_quebradas() -> void:
+	var l: Array[Peca] = mundo.quebradas()
+	_quebradas.visible = not l.is_empty() and not _janela_aberta()
+	if l.is_empty():
+		return
+	var j: Jogador = mundo.jogador
+	var perto: Peca = l[0]
+	for p in l:
+		if p.global_position.distance_squared_to(j.global_position) < perto.global_position.distance_squared_to(j.global_position):
+			perto = p
+	var d := j.to_local(perto.global_position)
+	var lado := "atrás de você" if d.z > absf(d.x) else "à direita" if d.x > absf(d.z) * 0.5 else "à esquerda" if d.x < -absf(d.z) * 0.5 else "à frente"
+	_quebradas.text = "%s: %s a %d m, %s" % ["Quebrou" if l.size() == 1 else "%d quebradas" % l.size(), perto.nome(), roundi(Vector2(d.x, d.z).length()), lado]
 
 
 func _process(dt: float) -> void:
@@ -1201,8 +1258,7 @@ func _process(dt: float) -> void:
 	_fazendas.passar(dt)
 	if mundo.visitando:
 		_pintar_dia()
-		_aviso_t -= dt
-		_aviso.visible = _aviso_t > 0.0
+		_passar_avisos(dt)
 		_dica.visible = false
 		_prox.visible = false
 		_chama.visible = false
@@ -1221,8 +1277,7 @@ func _process(dt: float) -> void:
 	_de_quanto.text = "Meta: " + Dados.dinheiro(ate) if n == 0 else "%s com %s" % [Dados.PATENTES[n + 1].nome, Dados.dinheiro(ate)] if ate > de else "Patente máxima"
 	for c: String in ["Ordenha", "Ração"]:
 		_custos[c].text = "−%s por min" % Dados.dinheiro(Partida.custo_min(c))
-	var carga: int = mundo.caminhoes.reduce(func(n: int, c: Caminhao) -> int: return n + c.potes, 0)
-	_custos["No caminhão"].text = "+%s" % Dados.dinheiro(carga * Dados.PRECO_POTE)
+	_custos["No caminhão"].text = "+%s" % Dados.dinheiro(mundo.caminhoes.reduce(func(n: float, c: Caminhao) -> float: return n + c.rende(), 0.0))
 	_pintar_dia()
 	_prod.text = "%d %s/min" % [Partida.potes_por_minuto(), "pote" if Partida.potes_por_minuto() == 1 else "potes"]
 	_garg.text = mundo.gargalo()
@@ -1247,8 +1302,8 @@ func _process(dt: float) -> void:
 		_slots[i].add_theme_stylebox_override("panel", _estilo_slot(mundo.jogador.ferramenta == i + 1, i == 3 and livres > 0))
 	_dica.text = mundo.jogador.dica()
 	_dica.visible = _dica.text != "" and not janela
-	_aviso_t -= dt
-	_aviso.visible = _aviso_t > 0.0
+	_passar_avisos(dt)
+	_pintar_quebradas()
 	if _loja.visible:
 		_pintar_loja()
 

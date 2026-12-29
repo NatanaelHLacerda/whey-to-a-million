@@ -16,7 +16,7 @@ const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position"
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
 	"partida": ["jogando", "visitando", "_gastos", "_gasto_t"],
-	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "_nivel", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
+	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "_marca", "_nivel", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
 	"vaca": ["cercado", "segurado", "postos", "_anima"],
 	"produto": ["segurado", "espera"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
@@ -26,6 +26,8 @@ const FORA := {
 static var arquivo := "user://partida.save"
 static var deu_certo := true       # resultado da última gravação
 static var _tarefa := -1
+static var tomada := false         # outra janela do jogo gravou por cima do que esta conhecia: esta não grava mais
+static var _conhece := PackedByteArray()      # o começo do último arquivo que esta janela leu ou gravou
 
 
 # ------------------------------------------------------------------ arquivo
@@ -57,9 +59,21 @@ static func _gravar(dados: Dictionary) -> void:
 	f.close()
 	if erro != OK or _abrir(novo).is_empty():
 		return
+	if _comeco() != _conhece and not _abrir(arquivo).is_empty():      # a partida do disco não é a que esta janela abriu
+		tomada = true
+		return
+	var agora := _comeco(novo)
 	if not _abrir(arquivo).is_empty():       # um arquivo estragado não toma o lugar da cópia boa
 		DirAccess.rename_absolute(arquivo, arquivo + ".copia")
 	deu_certo = DirAccess.rename_absolute(novo, arquivo) == OK
+	if deu_certo:
+		_conhece = agora
+
+
+## A assinatura de um arquivo: muda a cada gravação.
+static func _comeco(caminho := arquivo) -> PackedByteArray:
+	var f := FileAccess.open(caminho, FileAccess.READ)
+	return f.get_buffer(32) if f else PackedByteArray()
 
 
 static func _assinatura(bytes: PackedByteArray) -> PackedByteArray:
@@ -92,6 +106,8 @@ static func _abrir(caminho: String) -> Dictionary:
 ## A partida salva, ou vazio. Usa a cópia anterior se o arquivo principal estragou.
 static func ler() -> Dictionary:
 	esperar()
+	_conhece = _comeco()
+	tomada = false
 	var d := _abrir(arquivo)
 	return d if not d.is_empty() else _abrir(arquivo + ".copia")
 
@@ -112,6 +128,8 @@ static func apagar() -> void:
 	for fim in ["", ".copia", ".novo"]:
 		if FileAccess.file_exists(arquivo + fim):
 			DirAccess.remove_absolute(arquivo + fim)
+	_conhece = PackedByteArray()
+	tomada = false
 
 
 # ------------------------------------------------------------------ fotografia da partida
@@ -199,6 +217,10 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 	if d.pecas.any(func(q: Dictionary) -> bool: return not q.has("ramos")):
 		mundo.separar_canos()
 	mundo.recalcular()
+	for p: Peca in mundo.pecas:      # antes da 0.18, dava para construir em cima dos potes
+		mundo._tirar_de_baixo(p)
+	if not Partida.compradas.has("tubo") and not Partida.compradas.has("esteira"):
+		_contar_metros(mundo)
 	_por_caminhao(mundo.caminhao, d.caminhao)
 	for i in sobraram:      # em pé, perto da cerca
 		mundo.criar_produto(mundo.ENTRADA + Vector3(-6.0 + (i % 24) * 0.5, 0.02 + (i / 96) * 0.43, 2.5 + (i / 24 % 4) * 0.5))
@@ -210,6 +232,16 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 			var c: Peca = mundo.cercado_em(mundo.vacas[i].global_position, mundo.vacas[i].raca)
 			if c:
 				mundo.prender_vaca(mundo.vacas[i], c)
+
+
+## Partida de antes da 0.18, que não anotava os metros pagos: são os que passam dos grátis já usados e dos 2 tubos do começo.
+static func _contar_metros(mundo: Node3D) -> void:
+	var gratis: int = Dados.METROS_GRATIS - Partida.metros_gratis
+	for t: String in ["esteira", "tubo", "rapida"]:
+		var n: int = mundo.pecas.filter(func(p: Peca) -> bool: return p.tipo == t).size() - (2 if t == "tubo" else 0)
+		var usa: int = clampi(gratis, 0, maxi(0, n)) if t in Dados.COM_METROS_GRATIS else 0
+		gratis -= usa
+		Partida.compradas[t] = maxi(0, n - usa)
 
 
 ## Partida de antes da versão 0.6: as encaixotadoras saem e o dinheiro delas volta; as caixas viram potes.

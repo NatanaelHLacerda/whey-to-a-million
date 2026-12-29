@@ -20,6 +20,7 @@ var minima := ""                         # a versão que o servidor exige. Fica 
 var site := ""                           # onde baixar
 var arquivo := "user://jogador.cfg"      # fica fora da partida salva: vale para todas
 var pasta := "user://enviar"             # partidas terminadas que ainda não chegaram ao servidor
+var perdeu := false                      # os dois arquivos do jogador estragaram: o nome só volta com o código
 var chave: String                        # só quem tem esta chave usa o nome
 var nome: String
 var metrica: bool                        # aceitou enviar dados de jogo
@@ -41,6 +42,7 @@ var volume_voz := 1.0
 var aparelho := ""                       # nome do microfone escolhido. Vazio = o padrão do computador
 var mudos := {}                          # jogador -> nome de quem eu silenciei
 var visita := {}                         # a fazenda que estou visitando, ou vazio na minha
+var meu_inicio := 0.0                    # quando a minha partida começou, enquanto visito. 0 = sem corrida: a meta já foi batida
 var voltou := false                      # acabou de voltar de uma visita
 var resultado := ""                      # o que aconteceu com o último tempo enviado
 var relogio := Time.get_unix_time_from_system      # os testes trocam
@@ -68,6 +70,10 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Partida.venceu.connect(_venceu)
 	carregar()
+
+
+func _exit_tree() -> void:
+	TelaAberto.soltar()      # o jogo fechou de vez
 
 
 func ligada() -> bool:
@@ -121,9 +127,24 @@ func _exigir(v: String) -> void:
 
 # ------------------------------------------------------------------ jogador
 
-func carregar() -> void:
+## O arquivo aberto e quanto ele vale: 2 inteiro, 1 de antes da 0.18 ou cortado depois da chave, 0 perdido.
+static func _ler_jogador(caminho: String) -> Array:
 	var c := ConfigFile.new()
-	c.load(arquivo)
+	if not FileAccess.file_exists(caminho) or c.load(caminho) != OK or str(c.get_value("jogador", "chave", "")).length() != 64:
+		return [ConfigFile.new(), 0]
+	return [c, 2 if c.get_value("jogador", "inteiro", false) else 1]
+
+
+func carregar() -> void:
+	var lido := _ler_jogador(arquivo)
+	if lido[1] < 2:      # se este estragou, vale a cópia
+		var copia := _ler_jogador(arquivo + ".copia")
+		if copia[1] > lido[1]:
+			lido = copia
+	perdeu = lido[1] == 0 and (FileAccess.file_exists(arquivo) or FileAccess.file_exists(arquivo + ".copia"))
+	if perdeu and FileAccess.file_exists(arquivo):
+		DirAccess.copy_absolute(arquivo, arquivo + ".defeito")
+	var c: ConfigFile = lido[0]
 	chave = c.get_value("jogador", "chave", "")
 	nome = c.get_value("jogador", "nome", "")
 	metrica = c.get_value("jogador", "metrica", false)
@@ -154,8 +175,55 @@ func gravar() -> void:
 	var c := ConfigFile.new()
 	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site"]:
 		c.set_value("jogador", k, get(k))
-	c.save(arquivo)
+	c.set_value("jogador", "inteiro", true)      # o último: se falta, o arquivo foi cortado
+	_trocar_arquivo(c.encode_to_text())
 	mudou.emit()
+
+
+## O novo só toma o lugar do anterior depois de pronto, e o anterior fica como cópia. A chave é o que prova de quem é o nome.
+func _trocar_arquivo(texto: String) -> bool:
+	var f := FileAccess.open(arquivo + ".novo", FileAccess.WRITE)
+	if not f:
+		return false
+	f.store_string(texto)
+	f.flush()
+	f.close()
+	if _ler_jogador(arquivo + ".novo")[1] < 2:
+		return false
+	var vale: int = _ler_jogador(arquivo)[1]
+	if vale > 0 and vale >= _ler_jogador(arquivo + ".copia")[1]:      # um arquivo cortado não toma o lugar da cópia boa
+		DirAccess.rename_absolute(arquivo, arquivo + ".copia")
+	return DirAccess.rename_absolute(arquivo + ".novo", arquivo) == OK
+
+
+## O que o jogador guarda para levar o nome a outro computador. Quem tem o código é o dono do nome.
+func codigo() -> String:
+	return "WHEY-" + chave.to_upper()
+
+
+## Troca o jogador deste computador pelo dono do código. Texto do erro, ou vazio se deu certo.
+func recuperar(texto: String) -> String:
+	var limpo := texto.strip_edges().to_lower().trim_prefix("whey-")
+	for x in [" ", "-", "\n", "\t", "\r"]:
+		limpo = limpo.replace(x, "")
+	if limpo.length() != 64 or not limpo.is_valid_hex_number():
+		return "Este código está incompleto. Ele começa com WHEY- e tem mais 64 letras e números"
+	var r := await _pedir("/recuperar", {"chave": limpo})
+	if r.codigo != 200:
+		return "O servidor ainda não tem esta função. Tente mais tarde" if r.dados.get("erro", "") == "não existe" else r.dados.get("erro", "Sem internet: não consegui conferir o código")
+	chave = limpo
+	nome = r.dados.nome
+	porta = int(r.dados.porta)
+	senha_porta = ""
+	senha_foi = porta == 2      # o servidor continua com ela
+	respondeu = true
+	soube_mapa = true
+	soube_porta = true
+	perdeu = false
+	gravar()
+	gravar()      # a cópia também passa a ser deste jogador
+	_espera_envio = 0.0
+	return ""
 
 
 func definir_mapa(liga: bool) -> void:
@@ -220,6 +288,7 @@ func apagar_dados() -> String:
 	senha_porta = ""
 	senha_foi = false
 	gravar()
+	gravar()      # nem na cópia fica a chave de antes
 	return ""
 
 
@@ -467,6 +536,8 @@ func visitar(quem: String, senha := "") -> String:
 		return d.erro
 	if visita.is_empty() and Partida.tempo > 0.0 and not mundo.salvar():
 		return "Não consegui salvar a sua partida. Veja se há espaço no disco"
+	if visita.is_empty():
+		meu_inicio = Partida.inicio if Partida.tempo > 0.0 and Partida.tempo_final <= 0.0 else 0.0
 	mundo.sala.sair()
 	visita = d
 	recarregar.call()
@@ -476,6 +547,7 @@ func visitar(quem: String, senha := "") -> String:
 func voltar() -> void:
 	mundo.sala.sair()
 	visita = {}
+	meu_inicio = 0.0
 	voltou = true
 	recarregar.call()
 
@@ -484,8 +556,8 @@ func voltar() -> void:
 ## Texto do erro, ou vazio se deu certo.
 func definir_porta(qual: int, senha := "") -> String:
 	senha = senha.strip_edges()
-	if qual == 2 and senha.length() < 3:
-		return "A senha precisa ter de 3 a 20 letras ou números"
+	if qual == 2 and senha.length() < 5:
+		return "A senha precisa ter de 5 a 20 letras ou números"
 	var antes := [porta, senha_porta, senha_foi]
 	porta = qual
 	if qual == 2:

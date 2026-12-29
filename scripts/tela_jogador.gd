@@ -14,6 +14,9 @@ var _entrar: Button
 var _sem: Button
 var _apagar: Button
 var _certeza := false
+var _codigo: Button            # copia o código do jogador, ou abre o campo para usar um
+var _tenho: Button
+var _campo := LineEdit.new()
 
 
 func _init(h: Hud) -> void:
@@ -46,6 +49,16 @@ func _ready() -> void:
 		_nome.add_theme_stylebox_override(e, s)
 	_nome.text_submitted.connect(func(_t: String) -> void: _confirmar())
 	v.add_child(_nome)
+	_campo.placeholder_text = "Cole aqui o código, que começa com WHEY-"
+	_campo.custom_minimum_size = Vector2(760, 50)
+	_campo.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_campo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_campo.add_theme_font_size_override("font_size", 16)
+	_campo.add_theme_color_override("font_placeholder_color", Color("a3bac2"))
+	for e: String in ["normal", "focus"]:
+		_campo.add_theme_stylebox_override(e, _nome.get_theme_stylebox(e))
+	_campo.text_submitted.connect(func(_t: String) -> void: _confirmar())
+	v.add_child(_campo)
 	_aceito.text = DADOS
 	_aceito.add_theme_font_size_override("font_size", 15)
 	_aceito.add_theme_constant_override("h_separation", 14)
@@ -68,8 +81,44 @@ func _ready() -> void:
 	_sem.pressed.connect(_sem_ranking)
 	_apagar = hud._botao_grande(h, Color("7a2f28"))
 	_apagar.pressed.connect(_apagar_dados)
+	var hc := HBoxContainer.new()
+	hc.alignment = BoxContainer.ALIGNMENT_CENTER
+	hc.add_theme_constant_override("separation", 18)
+	v.add_child(hc)
+	_codigo = _botao_menor(hc)
+	_codigo.pressed.connect(_copiar)
+	_tenho = _botao_menor(hc)
+	_tenho.pressed.connect(func() -> void: _pedir_codigo(not _campo.visible))
 	hud._rotulo(v, "Você pode mudar isto ou apagar os seus dados quando quiser, no menu (Esc).", 14, Hud.CLARO, HORIZONTAL_ALIGNMENT_CENTER)
 	visible = false
+
+
+func _botao_menor(pai: Control) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(260, 42)
+	Estilo.botao(b, Color("24404e"), 16)
+	pai.add_child(b)
+	return b
+
+
+func _copiar() -> void:
+	DisplayServer.clipboard_set(Rede.codigo())
+	_erro.text = "Código copiado. Guarde em um lugar seguro: ele traz o seu nome e os seus tempos em outro computador.\nNão mostre a ninguém. Quem tiver o código fica com o seu nome."
+
+
+## Troca o campo do nome pelo do código.
+func _pedir_codigo(abre: bool) -> void:
+	_campo.visible = abre
+	_nome.visible = not abre
+	_aceito.visible = not abre
+	_campo.text = ""
+	_erro.text = "O nome, os tempos do ranking e a fazenda aberta vêm do código. A partida deste computador não muda." if abre else ""
+	_entrar.text = "Usar o código" if abre else "Guardar" if Rede.nome != "" else "Entrar no ranking"
+	_tenho.text = "Voltar ao nome" if abre else "Tenho um código"
+	_sem.visible = not abre
+	_apagar.visible = not abre and (Rede.nome != "" or Rede.metrica or (Rede.respondeu and Rede.mapa))
+	if abre and is_visible_in_tree():
+		_campo.grab_focus()
 
 
 ## Caixa de marcar bem visível no fundo escuro.
@@ -87,10 +136,11 @@ func abrir() -> void:
 	_aceito.button_pressed = Rede.metrica
 	_erro.text = ""
 	_certeza = false
-	_entrar.text = "Guardar" if Rede.nome != "" else "Entrar no ranking"
+	_codigo.text = "Copiar o meu código"
+	_codigo.visible = Rede.nome != ""
+	_pedir_codigo(false)
 	_sem.text = "Voltar" if Rede.nome != "" else "Jogar sem ranking"
 	_apagar.text = "Apagar meus dados"
-	_apagar.visible = Rede.nome != "" or Rede.metrica or (Rede.respondeu and Rede.mapa)
 	visible = true
 
 
@@ -99,7 +149,7 @@ func _confirmar() -> void:
 		return
 	_entrar.disabled = true
 	_erro.text = "Um momento..."
-	var e := await Rede.escolher(_nome.text, _aceito.button_pressed) if _nome.text.strip_edges() != "" else "Escreva um nome, ou use o botão ao lado"
+	var e: String = await Rede.recuperar(_campo.text) if _campo.visible else await Rede.escolher(_nome.text, _aceito.button_pressed) if _nome.text.strip_edges() != "" else "Escreva um nome, ou use o botão ao lado"
 	_entrar.disabled = false
 	_erro.text = e
 	if e == "":

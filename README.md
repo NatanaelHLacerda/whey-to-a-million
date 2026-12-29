@@ -4,7 +4,7 @@ Jogo de fábrica em primeira pessoa. Monte uma fábrica de whey, da vaca ao cami
 
 ![Fábrica no protótipo](docs/imagens/fabrica.jpg)
 
-Este é o **protótipo 0.16**: as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
+Este é um **protótipo** (versão 0.18): as formas são simples de propósito, para testar se jogar é divertido antes de fazer os modelos finais. As vacas e as plantas são modelos gratuitos (CC0) do Quaternius, e os personagens, da Kenney; veja `modelos/LEIA-ME.md`.
 
 ## Como abrir o código
 
@@ -31,7 +31,8 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 | Botão direito | Lançar o produto, ou cancelar a compra ou a mudança |
 | Roda, R | Aproximar ou afastar; girar a peça ou trocar o lado da esquina |
 | E | Despachar o caminhão, encher o cocho |
-| B, Shift | Loja; repetir a última compra |
+| B, Q | Loja; repetir a última compra |
+| G | Vender a peça que está mudando de lugar, ou a vaca que está na mão, por metade do preço |
 | K | Skills |
 | V | Visitar fazendas e escolher quem entra na sua |
 | F5 | Ver o seu personagem: de costas, de frente e de volta aos olhos |
@@ -46,7 +47,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - Ciclo completo: vaca, posto, receptor, máquina, embaladora, esteira e caminhão
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; cada máquina tem 1 ENTRADA e 1 SAÍDA e só opera ligada, encostada ou por tubo; cada máquina de whey atende até 2 receptores e até 2 embaladoras; com a peça Cruzamento, um tubo passa por cima de outro sem misturar; esteiras com física
-- Saldo negativo, frete, cocho e quebra a cada $ 50.000. A tela mostra quanto a ordenha e a ração custam por minuto
+- Saldo negativo, frete, cocho e quebra a cada $ 50.000 (depois da meta, o intervalo dobra a cada patente). A máquina quebrada fica marcada na tela até o conserto. A tela mostra quanto a ordenha e a ração custam por minuto
 - Cronômetro até $ 1 milhão. Ele não para nem com o jogo fechado: vale o relógio do servidor, e é ele que ordena o ranking. Depois da meta, a partida continua
 - A vaca é comprada junto com a plataforma dela, pela soma dos dois preços
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
@@ -57,11 +58,13 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - Árvore de skills: 8 pontos para 12 skills, com aviso grande a cada ponto e a barra da próxima
 - 1 em cada 20 potes cai nas curvas, mesmo cercadas de peças
 - A esteira que termina na rua, em frente a um caminhão, empilha os potes nele. Com 100, ele sai sozinho; enquanto não volta, os potes esperam na esteira
-- 200 objetos no chão param as embaladoras, com aviso na tela; o que anda nas esteiras não conta
+- 200 objetos no chão, ou 400 potes ao todo, param as embaladoras, com aviso na tela e em GARGALO
 - Alimentador (6 vacas), esteira rápida (arraste por cima da normal para trocar) e caminhão extra (vaga encostada na rua)
 - Salvamento automático e único: a cada 10 segundos, em compra, skill ou venda, ao abrir o menu e ao fechar
+- Uma janela por vez: a segunda não abre a partida enquanto a primeira estiver viva, e nenhuma grava por cima de uma partida mais nova
+- O nome fica em dois arquivos no computador, e o código do jogador (Ranking e dados) devolve o nome em outro
 - Sem pausa: a fábrica continua com o menu aberto (Esc), nas telas de prêmio e com o jogo minimizado
-- Visitas (tecla V): lista das fazendas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. Toda fazenda de quem tem nome recebe visitas; o dono pode pôr campainha ou senha. A visita só anda e olha
+- Visitas (tecla V): lista das fazendas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. Toda fazenda de quem tem nome recebe visitas; o dono pode pôr campainha ou senha, de 5 a 20 letras. A visita só anda e olha
 - Voz nas visitas: microfone aberto para quem está a até 10 metros, saindo de onde o personagem está. Na primeira vez o jogo pergunta a idade; menor de idade começa com a voz desligada
 - Site que vende o jogo por Pix (R$ 19,90) e dá um cupom, que também pode ser presente. O instalador para Windows e para Ubuntu põe o lançador, que baixa, atualiza e desinstala o jogo. O download pede o cupom: veja `site/LEIA-ME.md`
 - Atualização obrigatória: quando a versão nova está no ar, o servidor recusa as antigas. O jogo salva, para e pede para atualizar; o botão Atualizar agora baixa a versão nova, troca os arquivos e abre de novo, com ou sem o lançador
@@ -95,7 +98,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python, com as regras da versão 0.7 |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
-Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, das visitas, da porta e da voz sobem um servidor local e precisam de Python com `boto3`, `moto` e `websockets` (variável `PYTHON`)
+Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, das visitas, da porta, do código e da voz sobem um servidor local e precisam de Python com `boto3`, `moto` e `websockets` (variável `PYTHON`)
 
 Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que avisa o site que há versão nova. Se a mudança mexe no tempo até a meta (preços, produção), mude também `REGRAS` em `scripts/dados.gd`: começa um ranking novo, e as partidas antigas ficam fora dele.
 

@@ -46,7 +46,7 @@ func reiniciar() -> void:
 	inicio = 0.0
 	tempo_final = 0.0
 	jogando = false
-	compradas = {"posto": 1}         # o do começo conta no aumento de 5%
+	compradas = {"posto": 1, "esteira": 0, "tubo": 0, "rapida": 0}      # o posto do começo conta no aumento de 5%. Dos metros, só os pagos
 	metros_gratis = Dados.METROS_GRATIS
 	potes_vendidos = 0
 	skills.clear()
@@ -65,6 +65,8 @@ func reiniciar() -> void:
 
 ## O cronômetro da corrida até a meta: conta também com o jogo fechado. O servidor confere pelo relógio dele.
 func cronometro() -> float:
+	if visitando:      # na fazenda de outro, o que corre é o da minha partida, que ficou salva
+		return maxf(0.0, Rede.relogio.call() - Rede.meu_inicio) if Rede.meu_inicio > 0.0 else 0.0
 	if tempo_final > 0.0:
 		return tempo_final
 	return maxf(tempo, Rede.relogio.call() - inicio) if inicio > 0.0 else tempo
@@ -148,11 +150,29 @@ func comprar(tipo: String, n := 1) -> bool:
 	if not _cobrar(valor):
 		return false
 	if metro:
-		metros_gratis -= mini(n, _gratis(tipo))
+		var gratis := mini(n, _gratis(tipo))
+		metros_gratis -= gratis
+		compradas[tipo] = compradas.get(tipo, 0) + n - gratis      # os pagos: só eles voltam em dinheiro
 	else:
 		compradas[tipo] = compradas.get(tipo, 0) + 1
 	mudou.emit()
 	return true
+
+
+## Quanto volta ao vender uma unidade: metade do que custaria a última comprada. O que veio de graça não volta.
+func revenda(tipo: String, depois := 0) -> float:
+	var n: int = compradas.get(tipo, 0) - depois
+	return floorf(preco(tipo, -1 - depois) * Dados.REVENDA) if n > (1 if tipo == "posto" else 0) else 0.0
+
+
+func devolver(tipo: String) -> float:
+	var valor := revenda(tipo)
+	if valor > 0.0:
+		compradas[tipo] -= 1
+	elif tipo in Dados.COM_METROS_GRATIS:
+		metros_gratis = mini(metros_gratis + 1, Dados.METROS_GRATIS)
+	saldo += valor
+	return valor
 
 
 func gastar(valor: float, com := "") -> void:
@@ -187,8 +207,7 @@ func vender(potes: int) -> void:
 	while pontos_ganhos < Dados.PONTOS_EM.size() and faturamento >= Dados.PONTOS_EM[pontos_ganhos]:
 		pontos_ganhos += 1
 		ganhou_ponto.emit()
-	var cada := Dados.QUEBRA_A_CADA * (Dados.SK_QUEBRA if tem("manutencao") else 1.0)
-	for i in range(int(antes / cada) + 1, int(faturamento / cada) + 1):
+	for i in range(quebras_ate(antes) + 1, quebras_ate(faturamento) + 1):
 		quebrou.emit(i)
 	if antes < Dados.META and faturamento >= Dados.META:
 		tempo_final = cronometro()
@@ -197,6 +216,19 @@ func vender(potes: int) -> void:
 		if antes < Dados.PATENTES[i].meta and faturamento >= Dados.PATENTES[i].meta:
 			promovido.emit(i)
 	mudou.emit()
+
+
+## Quantas máquinas já quebraram quando o faturamento chega a este valor. O intervalo dobra a cada patente.
+func quebras_ate(fat: float) -> int:
+	var cada := Dados.QUEBRA_A_CADA * (Dados.SK_QUEBRA if tem("manutencao") else 1.0)
+	var n := 0
+	for i in Dados.PATENTES.size():
+		var de: float = Dados.PATENTES[i].meta
+		if fat < de:
+			break
+		var ate: float = Dados.PATENTES[i + 1].meta if i + 1 < Dados.PATENTES.size() else INF
+		n += int((minf(fat, ate) - de) / (cada * (1 << i)))
+	return n
 
 
 ## 0 = Bronze. Sai direto do faturamento, então não precisa ser salva.

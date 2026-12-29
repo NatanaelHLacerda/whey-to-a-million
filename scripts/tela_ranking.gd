@@ -1,5 +1,5 @@
 class_name TelaRanking
-extends CenterContainer
+extends ColorRect
 ## Tecla TAB: os 100 melhores do mundo, com a planta e as skills de cada um. Não para o relógio.
 
 var hud: Hud
@@ -21,25 +21,24 @@ func _init(h: Hud) -> void:
 
 
 func _ready() -> void:
+	color = Color(0.05, 0.08, 0.1, 0.45)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", hud._fundo(Color(Hud.NAVY, 0.97), 12, 22))
-	add_child(p)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	p.add_child(v)
-	hud._rotulo(v, "RANKING MUNDIAL", 24)
-	_meu = hud._rotulo(v, "", 16, Color("ffc46b"))
+	var c := CenterContainer.new()
+	add_child(c)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var v: VBoxContainer = Estilo.janela(c, "RANKING MUNDIAL", "TAB", func() -> void: hud.abrir_ranking(false))[0]
+	v.add_theme_constant_override("separation", 8)
+	_meu = hud._rotulo(v, "", 16, Color("8a4b10"))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 22)
 	v.add_child(h)
 	var esq := VBoxContainer.new()
 	h.add_child(esq)
-	_estado = hud._rotulo(esq, "", 16, Hud.CLARO)
+	_estado = hud._rotulo(esq, "", 16, Estilo.TINTA_2)
 	_estado.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_estado.custom_minimum_size.x = 390
 	var s := ScrollContainer.new()
-	s.custom_minimum_size = Vector2(400, 500)
+	s.custom_minimum_size = Vector2(400, 460)
 	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	esq.add_child(s)
@@ -51,7 +50,7 @@ func _ready() -> void:
 	dir.custom_minimum_size.x = 700
 	dir.add_theme_constant_override("separation", 8)
 	h.add_child(dir)
-	_titulo = hud._rotulo(dir, "", 18)
+	_titulo = hud._rotulo(dir, "", 18, Estilo.TINTA)
 	_planta = Planta.new()
 	_planta.custom_minimum_size = Vector2(700, 400)
 	_planta.clip_contents = true
@@ -59,10 +58,10 @@ func _ready() -> void:
 	_legenda = HFlowContainer.new()
 	_legenda.add_theme_constant_override("h_separation", 14)
 	dir.add_child(_legenda)
-	_skills = hud._rotulo(dir, "", 14, Color("cfe6ee"))
+	_skills = hud._rotulo(dir, "", 14, Estilo.TINTA_2)
 	_skills.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_skills.custom_minimum_size = Vector2(700, 42)
-	hud._rotulo(v, "O relógio da partida continua andando.   [TAB] fecha", 13, Hud.CLARO)
+	hud._rotulo(v, "O relógio da partida continua andando.", 13, Estilo.TINTA_2)
 	visible = false
 
 
@@ -121,7 +120,7 @@ func _pintar(d: Dictionary, estado: String) -> void:
 func _cores() -> void:
 	for b in _lista.get_children():
 		if b is Button and b.has_meta("reg"):
-			var cor: Color = Hud.TEAL if b.get_meta("reg") == _escolhido else Color("6b5420") if b.get_meta("meu") else Color("24404e")
+			var cor: Color = Estilo.VERDE if b.get_meta("reg") == _escolhido else Color("9a5b12") if b.get_meta("meu") else Color("a07a4c")
 			for e: String in ["normal", "hover", "pressed"]:
 				b.add_theme_stylebox_override(e, hud._fundo(cor if e == "normal" else cor.lightened(0.12), 7, 8))
 
@@ -165,4 +164,4 @@ func _mostrar_planta(lista: Array) -> void:
 		q.custom_minimum_size = Vector2(12, 12)
 		q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		h.add_child(q)
-		hud._rotulo(h, "%s %d%s" % [Dados.PECAS[t].nome, n[t], " m" if t in Dados.POR_METRO else ""], 13)
+		hud._rotulo(h, "%s %d%s" % [Dados.PECAS[t].nome, n[t], " m" if t in Dados.POR_METRO else ""], 13, Estilo.TINTA)

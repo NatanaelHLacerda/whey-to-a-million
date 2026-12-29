@@ -6,7 +6,7 @@ O que fica na tabela (pk / sk):
   JOG#<jogador> / A              nome do jogador
   JOG#<jogador> / PAR#<partida>  até onde a partida chegou e se ainda vale para o ranking
   JOG#<jogador> / MEL#<versão>   melhor tempo do jogador naquela versão
-  NOME#<nome>   / A              de quem é o nome
+  NOME#<nome>   / A              de quem é o nome. Um nome com I, l, 1 ou 0 ocupa também o que ele parece ser
   RANK#<versão> / <tempo...>     a lista em ordem de tempo
   REG#<registro>/ A              skills e planta da fábrica
   MET#<versão>  / A e B          somas das métricas, sem ligação com o jogador
@@ -16,6 +16,7 @@ O que fica na tabela (pk / sk):
   SALA#<dono>   / <jogador>      quem está na fazenda agora e por onde anda. Vale por segundos
   PORTA#<dono>  / <jogador>      quem tocou a campainha ou já pode entrar numa fazenda trancada. Vale por minutos
   GENTE         / <dono>         quantas pessoas há em cada fazenda agora
+  LOTA#<dono>   / A              muda a cada entrada: duas pessoas não ocupam o mesmo lugar ao mesmo tempo
   VOZ#<dono>    / <jogador>      a ligação de voz de quem está na fazenda e quem ele silenciou
   VOZ           / <dia>          quantas mensagens de voz passaram no dia. A voz em si nunca é guardada
   SITE          / A              o endereço do site e a versão do jogo que está nele: é a que todos precisam ter
@@ -26,11 +27,14 @@ O que fica na tabela (pk / sk):
 O site (pasta site) guarda na mesma tabela SESSAO#, PEDIDO#, CHAVE#, VALE# e LIMITE#: veja site/loja.py.
 """
 import base64
+import bisect
+import functools
 import hashlib
 import hmac
 import json
 import math
 import os
+import random
 import re
 import secrets
 import time
@@ -51,7 +55,7 @@ CAPITAL = 4000
 PONTOS_EM = [5e3, 2e4, 5e4, 1e5, 1.75e5, 2.75e5, 4e5, 5.5e5]
 RAMOS = [["pasto", "negociador", "obra", "rebanho"], ["reguladas", "lote", "transporte", "maxima"], ["coleta", "firme", "manutencao", "concentrado"]]
 SKILLS = [s for r in RAMOS for s in r]
-GARGALOS = ["vacas", "encaixe", "ração", "chão cheio", "leite", "coleta", "máquinas", "embaladoras", "caminhões"]
+GARGALOS = ["vacas", "encaixe", "ração", "chão cheio", "leite", "coleta", "máquinas", "embaladoras", "caminhões", "esteiras cheias"]
 # Igual a PLANTA em dados.gd. A encaixotadora saiu do jogo, mas o lugar dela na lista fica.
 PECAS = ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga", "cruzamento"]
 
@@ -66,7 +70,8 @@ DEIXA_MS = 120_000           # quem foi aceito numa fazenda trancada tem este te
 TOCA_MS = 8_000              # a campainha toca enquanto a visita espera; parou de pedir, parou de tocar
 RECUSA_MS = 60_000           # quem não foi aceito só toca de novo depois disto
 CONTAR_MS = 20_000           # de quanto em quanto tempo a sala confere a porta e conta as pessoas
-LOTACAO = 12                 # pessoas em uma fazenda, com o dono
+LOTACAO = 12                 # pessoas em uma fazenda, com o dono: o lugar dele fica guardado
+SENHA_PORTA = 5              # letras, no mínimo. As mais curtas, de antes da 0.18, continuam valendo
 VOZ_CM = 1200                # a voz vai a quem está a até 12 m. O jogo corta em 10: a folga é para quem está andando
 VOZ_LETRAS = 4000            # 0,2 segundo de voz tem perto de 2.200
 VOZ_POR_DIA = 300_000        # mensagens por dia em todas as fazendas: perto de 50 centavos de dólar
@@ -87,44 +92,75 @@ agora = time.time
 
 # ------------------------------------------------------------------ o máximo que uma fábrica pode vender
 
-def _custos():
-    """Dinheiro mínimo para produzir n potes por minuto, como se todas as skills viessem de graça desde o
-    começo. É folgado de propósito: só acusa o que é impossível."""
+def _custos(tem):
+    """Dinheiro mínimo para ter uma fábrica de n potes por minuto com estas skills. É folgado de propósito: não conta
+    tubo, esteira, caminhão nem comida, então só acusa o que é impossível."""
     vacas = {"gir": (5, 800, 1), "girolando": (7.5, 1900, 1), "jersey": (10, 4600, 2), "pardo": (12.5, 4800, 1), "holandesa": (15, 6200, 1)}
-    tem = {v: 0 for v in vacas}
-    leite, custo_leite, cercados = 3.6, 0.0, 0.0      # a vaca, o posto, a máquina e a embaladora do começo são grátis
-    maq, emb, custo_maq, custo_emb = 1, 1, 0.0, 0.0
+    n = dict.fromkeys(vacas, 0)
+    litro = 60 / (120 if "concentrado" in tem else 150) * 1.2 ** (("pasto" in tem) + ("rebanho" in tem))      # potes por minuto a cada litro por segundo
+    cabe = 1.25 ** (("reguladas" in tem) + ("maxima" in tem))
+    vaca, obra, lote = 0.75 if "negociador" in tem else 1, 0.6 if "obra" in tem else 1, 0.7 if "lote" in tem else 1
+    leite, cercados, custo = 5 * litro, 0.0, 0.0      # a vaca, o posto, o receptor, a máquina e a embaladora do começo são grátis
+    # potes por minuto, preço, quantas já aumentaram o preço
+    linha = [[10 * cabe, 3000, 1], [80 * cabe, 3000, 0], [10 * cabe, 6500, 0], [15 * cabe, 4500, 0]]
+    tenho = [x[0] for x in linha]
     custos = []
     for ppm in range(0, 1500):
         while leite < ppm:
             def preco(v):
-                return vacas[v][1] * 0.75 * 1.05 ** tem[v] + 2300 * 0.6 * 1.05 ** cercados / vacas[v][2]
+                return vacas[v][1] * vaca * 1.05 ** n[v] + 2300 * obra * 1.05 ** cercados / vacas[v][2]
             v = min(vacas, key=lambda x: preco(x) / vacas[x][0])
-            custo_leite += preco(v)
-            leite += vacas[v][0] * 0.72
-            tem[v] += 1
+            custo += preco(v)
+            leite += vacas[v][0] * litro
+            n[v] += 1
             cercados += 1 / vacas[v][2]
-        while maq * 15.625 < ppm:
-            custo_maq += 6500 * 0.7 * 1.05 ** (maq - 1)
-            maq += 1
-        while emb * 23.4375 < ppm:
-            custo_emb += 4500 * 0.7 * 1.05 ** (emb - 1)
-            emb += 1
-        custos.append(custo_leite + custo_maq + custo_emb)
-        if custos[-1] > 3 * META:
+        for k, x in enumerate(linha):
+            while tenho[k] < ppm:
+                custo += x[1] * lote * 1.05 ** x[2]
+                x[2] += 1
+                tenho[k] += x[0]
+        custos.append(custo)
+        if custo > 3 * META:
             break
     return custos
 
 
-CUSTOS = _custos()
+@functools.lru_cache(None)
+def _escolhas(pontos):
+    """Os custos com cada jeito de gastar esses pontos. Um jeito que tem tudo o que outro tem dispensa o outro."""
+    uteis = {"pasto", "negociador", "obra", "rebanho", "reguladas", "lote", "maxima", "concentrado"}      # as que mudam o custo
+    jeitos = {frozenset(s for r, n in zip(RAMOS, (a, b, pontos - a - b)) for s in r[:n]) & uteis
+              for a in range(5) for b in range(5) if 0 <= pontos - a - b <= 4}
+    return [_custos(j) for j in jeitos if not any(j < outro for outro in jeitos)]
 
 
-def ppm_maximo(dinheiro):
-    a, b = 0, len(CUSTOS) - 1
-    while a < b:
-        meio = (a + b + 1) // 2
-        a, b = (meio, b) if CUSTOS[meio] <= dinheiro else (a, meio - 1)
-    return a + 1
+@functools.lru_cache(4096)
+def _ppm(centenas, pontos):
+    return max(bisect.bisect_right(c, centenas * 100) for c in _escolhas(pontos))
+
+
+def ppm_maximo(dinheiro, pontos=len(PONTOS_EM)):
+    """Potes por minuto da melhor fábrica possível com esse dinheiro e esses pontos de skill."""
+    return _ppm(int(dinheiro) // 100 + 1, pontos)
+
+
+def pontos_com(fat):
+    return sum(fat >= x for x in PONTOS_EM)
+
+
+def planta_possivel(planta, sk, dinheiro, media):
+    """A fábrica enviada cabe no dinheiro que a partida deu e consegue fazer a média de potes por minuto dela?
+    Uma peça de cada tipo a mais ou a menos é folga: pode estar na mão do jogador."""
+    n = dict.fromkeys(PECAS, 0)
+    for tipo in planta[::4]:
+        n[PECAS[tipo]] += 1
+    lote, custo = 0.7 if "lote" in sk else 1, 0
+    for peca, preco, gratis in (("posto", 3000, 1), ("receptor", 3000, 1), ("maquina", 6500, 1), ("embaladora", 4500, 1), ("cercado", 2300 * 0.6, 1)):
+        for k in range(max(0, n[peca] - gratis - 1)):
+            custo += preco * (lote if peca != "cercado" else 1) * 1.05 ** k
+    cabe = 1.25 ** (("reguladas" in sk) + ("maxima" in sk))
+    teto = min((n["posto"] + 1) * 10, (n["maquina"] + 1) * 10, (n["embaladora"] + 1) * 15) * cabe
+    return custo <= dinheiro and media <= teto
 
 
 # ------------------------------------------------------------------ banco
@@ -233,7 +269,7 @@ def conferir(par, versao, crono, tempo, fat, ms):
         fora += andou
     if fora > SEM_INTERNET_MS:
         motivo = motivo or "internet"
-    potes = int(p["potes"]) + ppm_maximo(CAPITAL + max(fat, int(p["fat"]))) * max(0, andou) // 60       # em milésimos de pote
+    potes = int(p["potes"]) + ppm_maximo(CAPITAL + max(fat, int(p["fat"])), pontos_com(max(fat, int(p["fat"])))) * max(0, andou) // 60       # em milésimos de pote
     if fat > POTE * (potes / 1000 + 40):
         motivo = motivo or "faturamento"
     # sem internet no fim, o tempo que o jogo diz só vale até onde dá para conferir: o último sinal mais o que foi jogado depois
@@ -288,8 +324,8 @@ def medir(p, d, antes):
     if not p.get("metrica"):
         p["metrica"] = True
         a["comecou"] = 1
-        p["pts"] = sum(p["fat"] >= x for x in PONTOS_EM) if antes else 0
-    pts = sum(p["fat"] >= x for x in PONTOS_EM)
+        p["pts"] = pontos_com(p["fat"]) if antes else 0
+    pts = pontos_com(p["fat"])
     for i in range(int(p["pts"]), pts):
         a[f"p{i}_n"], a[f"p{i}_t"] = 1, p["tempo"] // 1000
     p["pts"] = max(pts, int(p["pts"]))
@@ -320,6 +356,8 @@ def fim(d):
     def terminar(p, soma):
         if p["fat"] < META:
             raise Erro(400, "a meta ainda não foi batida")
+        if not planta_possivel(planta, sk, CAPITAL + p["fat"], p["fat"] / POTE / max(1, p["tempo"] / 60_000)):
+            p["motivo"] = p["motivo"] or "faturamento"
         p["fim"] = min(p["crono"], 10 ** 10 - 1)      # cabe nos 10 algarismos da ordem do ranking
         p["quando"] = int(agora() * 1000)
         if p.get("metrica"):
@@ -415,8 +453,8 @@ def fazenda(d):
     porta, trava = inteiro({"porta": 0, **d}, "porta", 0, 2), (velha or {}).get("trava", "")
     if porta == 2 and "senha" in d:      # só vem quando muda
         senha = d["senha"].strip() if isinstance(d["senha"], str) else ""
-        if not 3 <= len(senha) <= 20:
-            raise Erro(400, "A senha precisa ter de 3 a 20 letras ou números")
+        if not SENHA_PORTA <= len(senha) <= 20:
+            raise Erro(400, f"A senha precisa ter de {SENHA_PORTA} a 20 letras ou números")
         sal = os.urandom(16)
         trava = sal.hex() + embaralhar(senha, sal).hex()
     if porta == 2 and not trava:
@@ -444,6 +482,7 @@ def fechar(jog):
         if velha:
             lote.delete_item(Key={"pk": "FAZENDAS", "sk": velha["ordem"]})
         lote.delete_item(Key={"pk": "GENTE", "sk": jog})
+        lote.delete_item(Key={"pk": "LOTA#" + jog, "sk": "A"})
         for i in tudo_de("SALA#" + jog) + tudo_de("PORTA#" + jog):
             lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
     return {"fechada": True}
@@ -550,7 +589,18 @@ def atender_porta(d):
 
 def sala(d):
     """Uma vez por segundo: deixo por onde andei e levo por onde os outros andaram."""
-    jog, dono, ms = quem(d), texto(d, "dono", JOGADOR), int(agora() * 1000)
+    jog, dono = quem(d), texto(d, "dono", JOGADOR)
+    for _ in range(30):      # quem chega junto com outro confere de novo se ainda há lugar
+        r = _na_sala(d, jog, dono, int(agora() * 1000))
+        if r:
+            return r
+        time.sleep(random.uniform(0.01, 0.08))
+    raise Erro(503, "tente de novo")
+
+
+def _na_sala(d, jog, dono, ms):
+    """Vazio se outra pessoa entrou no mesmo instante."""
+    lota = None if d.get("sair") else pegar("LOTA#" + dono)      # antes da lista: ela já traz quem entrou até aqui
     todos = tudo_de("SALA#" + dono, ConsistentRead=True)
     outros = [i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] != jog]
     eu = next((i for i in todos if int(i["t"]) > ms - NA_SALA_MS and i["sk"] == jog), None)
@@ -560,7 +610,8 @@ def sala(d):
         contar(dono, outros, ms)
         return {"saiu": True}
     nome = eu["nome"] if eu else ""
-    if not eu or int(eu["t"]) // CONTAR_MS != ms // CONTAR_MS:
+    faz, hora_de_contar = None, not eu or int(eu["t"]) // CONTAR_MS != ms // CONTAR_MS
+    if hora_de_contar:
         conta = pegar("JOG#" + jog)
         if not conta:
             raise Erro(409, "Escolha um nome primeiro")
@@ -569,18 +620,25 @@ def sala(d):
             raise Erro(404, "Esta fazenda está fechada")
         if not eu and not liberado(faz, dono, jog, ms):
             raise Erro(403, "Esta fazenda está trancada")
-        if not eu and jog != dono and len(outros) >= LOTACAO:
+        if not eu and jog != dono and sum(i["sk"] != dono for i in outros) >= LOTACAO - 1:
             raise Erro(409, "Esta fazenda está cheia")
         nome = conta["nome"]
+    passos = lista_de_numeros(d, "passos", 5, 100, 100_000)      # há quantos ms, x, y, z em cm, giro em graus
+    aqui = {"pk": "SALA#" + dono, "sk": jog, "nome": nome, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
+            "cara": inteiro(d, "cara", 0, PERSONAGENS - 1), "fala": inteiro(d, "fala", 0, FALAS), "vez": inteiro(d, "vez", 0, 10 ** 9), "v": inteiro(d, "v", 0, 10 ** 15)}
+    if eu or jog == dono:
+        tabela.put_item(Item=aqui)
+    elif not juntas(("Put", {"Item": aqui}),
+                    ("Put", {"Item": {"pk": "LOTA#" + dono, "sk": "A", "vez": secrets.token_hex(8), "expira": ms // 1000 + 3600},
+                             "ConditionExpression": Attr("vez").eq(lota["vez"]) if lota else Attr("pk").not_exists()})):
+        return None
+    if hora_de_contar:
         if faz.get("porta") and jog != dono:      # se a internet dela piscar, ela volta sem tocar de novo
             deixar(dono, jog, ms)
         contar(dono, outros + [{"sk": jog}], ms)
         for i in todos:
             if int(i["t"]) < ms - 4 * NA_SALA_MS and i["sk"] != jog:
                 tabela.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
-    passos = lista_de_numeros(d, "passos", 5, 100, 100_000)      # há quantos ms, x, y, z em cm, giro em graus
-    tabela.put_item(Item={"pk": "SALA#" + dono, "sk": jog, "nome": nome, "t": ms, "expira": ms // 1000 + 3600, "passos": json.dumps(passos, separators=(",", ":")),
-                          "cara": inteiro(d, "cara", 0, PERSONAGENS - 1), "fala": inteiro(d, "fala", 0, FALAS), "vez": inteiro(d, "vez", 0, 10 ** 9), "v": inteiro(d, "v", 0, 10 ** 15)})
     toca = []
     if jog == dono and d.get("porta") == 1:
         toca = [{"jogador": i["sk"], "nome": i["nome"]} for i in tudo_de("PORTA#" + dono, ConsistentRead=True) if i["estado"] == "toca" and int(i["t"]) > ms - TOCA_MS][:5]
@@ -685,27 +743,61 @@ def miolo(nome):
     return "".join(c for c in unicodedata.normalize("NFKD", nome).casefold() if c.isalnum())
 
 
+def parece(nome):
+    """O que se lê de longe: I maiúsculo, l e 1 são o mesmo risco, e 0 é igual a O."""
+    return "".join("l" if c in "Il1" else "o" if c == "0" else c.casefold() for c in unicodedata.normalize("NFKD", nome) if c.isalnum())
+
+
+# Palavras que não entram nem no meio de um nome, e as que só não valem como palavra inteira, porque aparecem dentro de outras.
+FEIAS = ("caralh", "porra", "bucet", "piroca", "boquet", "arrombad", "viado", "viadin", "putari", "filhodaput", "filhadaput", "foder", "fodase", "fodid", "vagabund", "estupr", "pedofil",
+         "hitler", "nazis", "macacopreto", "pretomacaco", "fuck", "nigg", "faggot", "pussy", "xoxot", "xereca", "punhet", "cuzao", "cuzinh", "merda", "retardad", "mongoloid", "kukluxklan")
+FEIAS_SOZINHAS = {"cu", "puta", "puto", "putas", "putos", "pica", "rola", "foda", "bosta", "nazi", "sexo", "porno", "bicha", "sapatao", "crioulo", "corno", "vadia", "rape", "cock", "dick", "shit", "bitch", "cunt", "slut", "whore", "fdp", "vsf", "pqp", "tnc"}
+RESERVADOS = ("admin", "moderador", "suporte", "support", "oficial", "official", "wheytoamillion", "servidor", "desenvolvedor")
+RESERVADOS_SOZINHOS = {"adm", "mod", "staff", "sistema", "system", "equipe", "bloqueado"}
+TROCAS = str.maketrans("013457@$", "oieastas")
+
+
+def nome_proibido(nome):
+    """Confere também com números no lugar de letras e com as letras separadas ou repetidas."""
+    simples = "".join(c for c in unicodedata.normalize("NFKD", nome).casefold() if not unicodedata.combining(c))
+    for jeito in (simples, simples.translate(TROCAS)):
+        palavras = re.findall(r"[a-z0-9]+", jeito)
+        junto = "".join(palavras)
+        curto = re.sub(r"(.)\1+", r"\1", junto)
+        soltas = set(palavras) | {junto, re.sub(r"\d+$", "", junto), curto}
+        if any(x in y for x in FEIAS + RESERVADOS for y in (junto, curto)) or soltas & (FEIAS_SOZINHAS | RESERVADOS_SOZINHOS):
+            return True
+    return False
+
+
 def dar_nome(d):
     nome = " ".join(unicodedata.normalize("NFC", d["nome"]).split()) if isinstance(d.get("nome"), str) else ""
     m = miolo(nome)
     if not re.fullmatch(r"[\w .\-]{3,16}", nome) or not 3 <= len(m) <= 40:
         raise Erro(400, "O nome precisa ter de 3 a 16 letras ou números")
-    return trocar_nome(quem(d), nome, m)
+    jog = quem(d)
+    eu = pegar("JOG#" + jog)
+    if not eu or eu["nome"] != nome:      # quem já tinha o nome antes desta regra continua com ele
+        if not all(c in "0123456789 _.-" or unicodedata.name(c, "").startswith("LATIN ") for c in nome):
+            raise Erro(400, "Use só letras de A a Z, com ou sem acento, e números")
+        if nome_proibido(nome):
+            raise Erro(400, "Este nome não pode ser usado. Escolha outro")
+    return trocar_nome(jog, nome, m)
 
 
 def trocar_nome(jog, nome, m, bloquear=False):
     eu = pegar("JOG#" + jog)
     antigo = eu["miolo"] if eu else None
-    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "A", "nome": nome, "miolo": m},
+    tinha = {antigo, eu.get("parece", antigo)} if eu else set()
+    quero = {m, parece(nome)}
+    acoes = [("Put", {"Item": {"pk": "JOG#" + jog, "sk": "A", "nome": nome, "miolo": m, "parece": parece(nome)},
                       "ConditionExpression": Attr("miolo").eq(antigo) if eu else Attr("pk").not_exists()})]
-    if m != antigo:
-        acoes.append(("Put", {"Item": {"pk": "NOME#" + m, "sk": "A", "dono": jog}, "ConditionExpression": Attr("pk").not_exists()}))
-        if eu and bloquear:
-            acoes.append(("Put", {"Item": {"pk": "NOME#" + antigo, "sk": "A", "dono": "bloqueado"}}))
-        elif eu:
-            acoes.append(("Delete", {"Key": {"pk": "NOME#" + antigo, "sk": "A"}}))
+    for n in sorted(quero):
+        acoes.append(("Put", {"Item": {"pk": "NOME#" + n, "sk": "A", "dono": jog}, "ConditionExpression": Attr("pk").not_exists() | Attr("dono").eq(jog)}))
+    for n in sorted(tinha - quero):
+        acoes.append(("Put", {"Item": {"pk": "NOME#" + n, "sk": "A", "dono": "bloqueado"}}) if bloquear else ("Delete", {"Key": {"pk": "NOME#" + n, "sk": "A"}}))
     if not juntas(*acoes):
-        raise Erro(409, "Este nome já tem dono")
+        raise Erro(409, "Este nome já tem dono, ou é igual ao de outro jogador à primeira vista")
     melhores = tudo_de("JOG#" + jog, KeyConditionExpression=Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("MEL#"))
     for onde in [{"pk": "JOG#" + jog, "sk": "FAZ"}] + [{"pk": "RANK#" + m["sk"][4:], "sk": m["ordem"]} for m in melhores]:
         try:
@@ -714,6 +806,15 @@ def trocar_nome(jog, nome, m, bloquear=False):
             if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
                 raise
     return {"nome": nome}
+
+
+def recuperar(d):
+    """Quem tem o código do jogador recebe de volta o nome e a porta da fazenda, para continuar em outro computador."""
+    jog = quem(d)
+    eu = pegar("JOG#" + jog)
+    if not eu:
+        raise Erro(404, "Este código não é de nenhum jogador")
+    return {"nome": eu["nome"], "porta": int((pegar("JOG#" + jog, "FAZ") or {}).get("porta", 0))}
 
 
 def apagar(d):
@@ -729,7 +830,8 @@ def apagar(d):
                 lote.delete_item(Key={"pk": "RANK#" + i["sk"][4:], "sk": i["ordem"]})
                 lote.delete_item(Key={"pk": "REG#" + i["reg"], "sk": "A"})
             elif i["sk"] == "A":
-                lote.delete_item(Key={"pk": "NOME#" + i["miolo"], "sk": "A"})
+                for n in {i["miolo"], i.get("parece", i["miolo"])}:
+                    lote.delete_item(Key={"pk": "NOME#" + n, "sk": "A"})
             lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
     return {"apagados": len(itens)}
 
@@ -875,15 +977,26 @@ def entrar(d, ip, campo):
 
 
 def tentar(ip, confere, erro):
-    """Depois de 10 erros, o endereço espera 10 minutos."""
-    chave = {"pk": "IP#" + hashlib.sha256(ip.encode()).hexdigest()[:24], "sk": "A"}
-    i = pegar(chave["pk"])
-    vivo = i and int(i["expira"]) > agora()
-    if vivo and int(i["erros"]) >= 10:
+    """Depois de 10 erros, o endereço espera 10 minutos. O erro é contado antes de conferir, e devolvido se a senha
+    estava certa: assim, muitas tentativas ao mesmo tempo não passam do limite."""
+    chave, seg = {"pk": "IP#" + hashlib.sha256(ip.encode()).hexdigest()[:24], "sk": "A"}, int(agora())
+
+    def contar_erro(como, valores, se):
+        try:
+            tabela.update_item(Key=chave, UpdateExpression=como, ExpressionAttributeValues=valores, ConditionExpression=se)
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+            return False
+
+    velho = Attr("pk").not_exists() | Attr("expira").lte(seg)
+    if not contar_erro("SET erros = :um, expira = :e", {":um": 1, ":e": seg + 600}, velho) and \
+            not contar_erro("SET expira = :e ADD erros :um", {":um": 1, ":e": seg + 600}, Attr("erros").lt(10)):
         raise Erro(429, "Muitas tentativas. Espere 10 minutos")
     if not confere():
-        tabela.put_item(Item={**chave, "erros": int(i["erros"]) + 1 if vivo else 1, "expira": int(agora()) + 600})
         raise Erro(403, erro)
+    contar_erro("ADD erros :um", {":um": -1}, Attr("erros").gt(0))
 
 
 def painel_dados(d):
@@ -940,7 +1053,7 @@ def atender(metodo, caminho, q, corpo, ip):
         if caminho == "/site":
             return site()
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/recuperar": recuperar, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
     if caminho == "/entrar":
         acao = lambda d: bater(d, ip)
     if metodo != "POST" or not acao:

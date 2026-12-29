@@ -35,7 +35,8 @@ const LIMITE_SOLTOS := 200       # objetos no chão: acima disto, as embaladoras
 const LIMITE_TOTAL := 400        # chão + esteiras: segurança para o jogo não ficar lento
 const VAO_POTE := 0.49           # metros entre potes na esteira: dá 120 potes/min a 1 m/s e 240 a 2 m/s
 const PILHA := 20
-const QUEBRA_A_CADA := 50_000.0
+const QUEBRA_A_CADA := 50_000.0  # até a meta. Depois, dobra a cada patente: senão a fábrica grande quebraria sem parar
+const REVENDA := 0.5             # do preço da última unidade comprada
 
 # Jogador
 const VELOCIDADE := 5.0
@@ -180,8 +181,9 @@ const QUEBRAM := ["posto", "maquina", "embaladora"]
 const PLANTA := ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga", "cruzamento"]
 
 
+## O espaço depois do $ é dos que não quebram a linha.
 static func dinheiro(v: float) -> String:
-	return ("-" if roundi(v) < 0 else "") + "$ " + milhar(v)
+	return ("-" if roundi(v) < 0 else "") + "$\u00a0" + milhar(v)
 
 
 ## 1234567 vira 1.234.567
