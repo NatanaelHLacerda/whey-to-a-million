@@ -17,6 +17,7 @@ import loja
 import paginas
 
 T = [1_800_000_000.0]
+conta.LIGADA = False      # os testes de antes da conta seguem como eram; `contas` liga
 # anota o que o site pede ao banco, para comparar com o que a AWS vai deixar (modelo.yaml)
 USOU, _site = set(), threading.local()
 
@@ -450,7 +451,7 @@ def permissoes():
     deixa = set(re.findall(r"dynamodb:(\w+Item)", m))
     onde = set(re.findall(r"(\w+#\*|SITE)", m.split("LeadingKeys")[1].split("]")[0]))
     print("   ", sorted(USOU))
-    ok("StringEquals: {'ses:FromAddress': !Ref Remetente}" in m and m.count("ses:") == 3, "e-mail, só pelo remetente escolhido")
+    ok("ses:" not in m, "o site não envia e-mail")
     docker = open(os.path.join(local.AQUI, "Dockerfile"), encoding="utf-8").read()
     vao = re.search(r"^COPY (.+) \./$", docker, re.M)[1].replace("*", "").split() + ["estatico"]
     deixados = open(os.path.join(local.AQUI, ".dockerignore"), encoding="utf-8").read().split()
@@ -461,90 +462,101 @@ def permissoes():
 def contas():
     print("Contas")
     n = Navegador()
-    ok(all(n.pedir("GET", c) == 404 for c in app.CONTAS) and n.manda("/entrar", email="a@b.com") == 404 and "/conta" not in n.ver("/") and "/conta" not in n.ver("/privacidade"), "sem remetente, a conta não existe no site")
-    ok(n.pedir("POST", "/api/entrar", "{}", origem="") in (403, 404) and json.loads(n.ver("/versao.json"))["contas"] is False, "nem para o lançador")
-    os.environ["REMETENTE"] = "nao-responda@site.exemplo"
-    cartas, verdadeiro = [], conta.enviar
-    conta.enviar = lambda para, codigo: cartas.append((para, codigo))
-    conta.espera = lambda: None
+    conta.LIGADA = False
+    ok(all(n.pedir("GET", c) == 404 for c in app.CONTAS) and n.manda("/entrar", usuario="ana") == 404 and "/conta" not in n.ver("/") and "/conta" not in n.ver("/privacidade"), "com a conta desligada, ela não existe no site")
+    ok(n.pedir("POST", "/api/entrar", "{}", origem="") in (403, 404) and json.loads(n.ver("/versao.json"))["login"] is False, "nem para o lançador")
+    conta.LIGADA = True
+    ok(json.loads(n.ver("/versao.json"))["login"] is True and "contas" not in json.loads(n.texto), "ligada, só o lançador novo oferece a conta: o antigo pediria um código que não existe mais")
+    SENHA = "vaca-malhada-7"
+    codigos = {}
 
-    def pede(n, email, criar=False, ip=None, **k):
-        return n.pedir("POST", "/criar-conta" if criar else "/entrar", {"email": email, **({"aceito": "sim"} if criar else {}), **k}, ip=ip or os.urandom(4).hex())
+    def pede(n, usuario, criar=False, ip=None, senha=SENHA, **k):
+        r = n.pedir("POST", "/criar-conta" if criar else "/entrar", {"usuario": usuario, "senha": senha, **({"aceito": "sim"} if criar else {}), **k}, ip=ip or os.urandom(4).hex())
+        m = re.search(r"CONTA(-[A-Z0-9]{4}){4}", n.texto)
+        if r == 200 and m:
+            codigos[usuario] = m[0]
+        return r
 
-    def entra(email, criar=False, n=None, **k):
+    def entra(usuario, criar=False, n=None, **k):
         n = n or Navegador()
-        assert pede(n, email, criar, **k) == 303, n.texto
-        assert n.manda("/entrar/codigo", codigo=cartas[-1][1]) == 303, n.texto
+        assert pede(n, usuario, criar, **k) == (200 if criar else 303), n.texto
         return n
 
     banco = lambda pk: loja.pegar(pk)
+    sem_conta = lambda: not any(i["pk"].startswith(("CONTA#", "EMAIL#")) for i in loja.tabela.scan()["Items"])
     a = Navegador()
-    ok(a.pedir("GET", "/conta") == 303 and a.cab["location"] == "/entrar" and a.pedir("GET", "/entrar") == a.pedir("GET", "/criar-conta") == 200, "sem entrar, a conta leva à entrada")
-    ok(pede(a, "ana@exemplo.com", True, aceito="") == 400 and not cartas, "sem aceitar os termos, nada é enviado")
-    ruins = ["", "ana", "ana@", "ana@x", "a b@x.com", "ana@x.com\r\nBcc: z@z.com", "ana@x.com,z@z.com", "<ana@x.com>", "a" * 65 + "@x.com", "ana@-x.com"]
-    ok(all(pede(a, r, True) == 400 for r in ruins) and not cartas, "e-mail torto não passa")
-    ok(pede(a, "  Ana@Exemplo.com ", True, volta="/comprar") == 303 and cartas[-1][0] == "ana@exemplo.com" and re.fullmatch(r"\d{6}", cartas[-1][1]), "o código vai para o e-mail, sem espaços nem maiúsculas")
-    ok("HttpOnly" in a.biscoito and "Secure" in a.biscoito and "ana@exemplo.com" in a.ver("/entrar/codigo") and cartas[-1][1] not in a.texto, "a página mostra o e-mail e nunca o código")
-    ok('href="/criar-conta?volta=%2Fcomprar">Pedir outro código' in a.texto, "quem está criando a conta pede outro código no cadastro")
-    certo = cartas[-1][1]
-    errado = f"{(int(certo) + 1) % 10 ** 6:06}"
-    ok(Navegador().manda("/entrar/codigo", codigo=certo) == 400, "o código só vale no navegador que pediu")
+    ok(a.pedir("GET", "/conta") == 303 and a.cab["location"] == "/entrar" and a.pedir("GET", "/entrar") == a.pedir("GET", "/criar-conta") == a.pedir("GET", "/entrar/senha") == 200, "sem entrar, a conta leva à entrada")
+    ok(pede(a, "ana", True, aceito="") == 400 and sem_conta(), "sem aceitar os termos, nada é criado")
+    ok(all(pede(a, r, True) == 400 for r in ("", "an", "ana@exemplo.com", "a na", "aná", "-ana", "a" * 21, "<b>ana</b>", "an\r\na")) and sem_conta(), "nome de usuário torto não passa")
+    ok(all(pede(a, "ana", True, senha=r) == 400 for r in ("", "curta12", "12345678", "Senha123", "aaaaaaaaaa", "minha-ANA-7", "x" * 101)) and sem_conta() and "CONTA-" not in a.texto, "senha curta, comum ou com o nome não passa")
+    ok('type="password"' in a.ver("/criar-conta") and a.pedir("POST", "/criar-conta", {"usuario": "ana", "senha": SENHA, "aceito": "sim"}, origem="https://mal.exemplo") == 403 and sem_conta(), "outro site não cria conta")
     velha = a.sessao
-    ok(a.manda("/entrar/codigo", codigo=errado) == 400 and a.manda("/entrar/codigo", codigo=certo[:3] + " " + certo[3:]) == 303 and a.cab["location"] == "/comprar", "o errado não entra; o certo entra e volta para onde a pessoa estava")
-    ok(a.sessao != velha and a.pedir("GET", "/conta") == 200 and "ana@exemplo.com" in a.texto, "a sessão é outra depois de entrar")
+    ok(pede(a, "  Ana ", True, volta="/comprar") == 200 and "Guarde este código" in a.texto and 'href="/comprar">Já guardei' in a.texto, "o cadastro mostra o código de recuperação e volta para onde a pessoa estava")
+    codigos["ana"] = codigos.pop("  Ana ")
+    ok("HttpOnly" in a.biscoito and "Secure" in a.biscoito and a.sessao != velha and a.pedir("GET", "/conta") == 200 and "<b>ana</b>" in a.texto and codigos["ana"] not in a.texto, "já entra na conta, e o código não aparece de novo")
+    tudo = str(loja.tabela.scan()["Items"])
+    ok(SENHA not in tudo and codigos["ana"] not in tudo and codigos["ana"][6:].replace("-", "") not in tudo, "o banco não guarda a senha nem o código às claras")
     b = Navegador()
-    b.sessao = velha
-    ok(b.manda("/entrar/codigo", codigo=certo) == 400 and b.pedir("GET", "/conta") == 303, "o mesmo código não serve duas vezes, e a sessão de antes não entra junto")
+    ok(pede(b, "ANA", True, senha="outra-senha-9") == 400 and "já existe" in b.texto and pede(b, "ana") == 303 and b.pedir("GET", "/conta") == 200, "o mesmo nome não se cadastra duas vezes, e quem já existe continua com a sua senha")
+    x, y = Navegador(), Navegador()
+    ok(pede(x, "ana", senha="errada-mesmo") == 400 and pede(y, "ninguem") == 400 and x.texto == y.texto.replace('value="ninguem"', 'value="ana"') and "errada-mesmo" not in x.texto and x.pedir("GET", "/conta") == 303, "senha errada e usuário que não existe recebem a mesma resposta")
+    vezes, certa = [], conta._embaralhar
+    conta._embaralhar = lambda *k: vezes.append(1) or certa(*k)
+    pede(y, "ninguem")
+    pede(y, "ana", senha="errada-mesmo")
+    conta._embaralhar = certa
+    ok(len(vezes) == 2, "e o site faz a mesma conta nos dois casos, para o tempo não contar quem existe")
+    ok(pede(Navegador(), "ana", volta="https://mal.exemplo") == 303 and (lambda n: (pede(n, "ana", volta="//mal.exemplo"), n.cab["location"])[1])(Navegador()) == "/conta", "a volta nunca leva para outro site")
+    ok(pede(Navegador(), "zoe", True, senha="cafe\u0301-da-manha") == 200 and pede(Navegador(), "zoe", senha="caf\u00e9-da-manha") == 303, "acento digitado de outro jeito é a mesma senha")
 
+    # esqueci a senha
+    muda = lambda n, usuario, codigo, senha, ip=None: n.pedir("POST", "/entrar/senha", {"usuario": usuario, "codigo": codigo, "senha": senha}, ip=ip or os.urandom(4).hex())
+    T[0] += 7200
     n = Navegador()
-    pede(n, "ana@exemplo.com")
-    certo = cartas[-1][1]
-    errado = f"{(int(certo) + 1) % 10 ** 6:06}"
-    ok([n.manda("/entrar/codigo", codigo=errado) for _ in range(5)] == [400] * 5 and n.manda("/entrar/codigo", codigo=certo) == 400 and "muitas tentativas" in n.texto, "depois de 5 erros, nem o código certo entra")
-    n = Navegador()
-    pede(n, "ana@exemplo.com")
-    T[0] += 601
-    ok(n.manda("/entrar/codigo", codigo=cartas[-1][1]) == 400 and n.pedir("GET", "/entrar/codigo") == 303, "depois de 10 minutos, o código não vale")
-
-    q, x, y = len(cartas), Navegador(), Navegador()
-    pede(x, "ninguem@exemplo.com")
-    igual = x.ver("/entrar/codigo").replace("ninguem@", "ana@")
-    ok(len(cartas) == q and pede(y, "ana@exemplo.com") == 303 and y.ver("/entrar/codigo") == igual and len(cartas) == q + 1, "o site não revela se um e-mail tem conta")
-    ok(all(x.manda("/entrar/codigo", codigo=c) == 400 for c in ("nenhum", "", "000000")) and not banco("EMAIL#" + loja._resumo("ninguem@exemplo.com")), "e quem não tem conta não entra")
+    ok(muda(n, "ana", "CONTA-" + "-".join(["2222"] * 4), "senha-nova-1") == 400 and muda(n, "ninguem", codigos["ana"], "senha-nova-1") == 400 and muda(n, "ana", "", "senha-nova-1") == 400 and muda(n, "ana", codigos["ana"], "curta") == 400 and pede(Navegador(), "ana") == 303, "código errado ou senha nova ruim não mudam nada")
+    ok(muda(n, " Ana", codigos["ana"].lower().replace("-", " "), "senha-nova-1") == 200 and n.pedir("GET", "/conta") == 200 and a.pedir("GET", "/conta") == 303 and pede(Navegador(), "ana") == 400 and pede(Navegador(), "ana", senha="senha-nova-1") == 303, "o certo troca a senha, entra e derruba quem estava dentro")
+    muda(m := Navegador(), "ana", codigos["ana"], "senha-nova-2")
+    ok("não está certo" in m.texto, "o código só serve uma vez")
+    ok(n.manda("/conta/senha", atual="errada-mesmo", senha=SENHA) == 400 and n.manda("/conta/senha", atual="senha-nova-1", senha="12345678") == 400 and n.pedir("GET", "/conta") == 200, "trocar a senha pede a atual e recusa a fácil")
+    m = entra("ana", senha="senha-nova-1")
+    ok(n.manda("/conta/senha", atual="senha-nova-1", senha=SENHA) == 200 and "CONTA-" in n.texto and n.pedir("GET", "/conta") == 200 and m.pedir("GET", "/conta") == 303, "trocada, os outros navegadores saem e este continua")
+    ok(Navegador().pedir("POST", "/conta/senha", {"atual": SENHA, "senha": "senha-nova-3"}) == 303 and pede(Navegador(), "ana") == 303, "sem entrar, ninguém troca a senha")
 
     T[0] += 7200
-    q = len(cartas)
-    ok([pede(Navegador(), "ana@exemplo.com") for _ in range(7)] == [303] * 5 + [400] * 2 and len(cartas) == q + 5, "são 5 códigos por hora para o mesmo e-mail")
-    ok([pede(Navegador(), f"p{i}@exemplo.com", True, ip="9.9.9.9") for i in range(22)] == [303] * 20 + [400] * 2, "e 20 por hora do mesmo lugar")
+    ok([pede(Navegador(), "ana", senha="chute-%d-x" % i) for i in range(20)] == [400] * 20 and (lambda n: (pede(n, "ana"), n.texto)[1])(Navegador()).count("muitas tentativas") == 1, "são 20 tentativas por hora na mesma conta: depois, nem a senha certa entra")
+    ok(n.pedir("GET", "/conta") == 200, "quem já estava dentro não é afetado")
     T[0] += 7200
+    ok([pede(Navegador(), f"p{i}", ip="9.9.9.9") for i in range(32)] == [400] * 32 and "muitas tentativas" in (lambda n: (pede(n, "ana", ip="9.9.9.9"), n.texto)[1])(Navegador()) and pede(Navegador(), "ana", ip="8.8.8.8") == 303, "e 30 do mesmo lugar")
+    ok([pede(Navegador(), f"casa{i}", True, ip="7.7.7.7") for i in range(12)] == [200] * 10 + [400] * 2, "são 10 cadastros por hora do mesmo lugar")
     teto, conta.NO_DIA = conta.NO_DIA, 0
-    ok(pede(Navegador(), "z@exemplo.com", True) == 400 and "amanhã" in (lambda n: (pede(n, "z@exemplo.com", True), n.texto)[1])(Navegador()), "e há um teto por dia no site inteiro")
+    ok(pede(Navegador(), "zilda", True) == 400 and "amanhã" in (lambda n: (pede(n, "zilda", True), n.texto)[1])(Navegador()), "e há um teto por dia no site inteiro")
     conta.NO_DIA = teto
+    T[0] += 7200
 
     # compra dentro da conta
     ok("Criar conta" in Navegador().ver("/comprar") and Navegador().pedir("POST", "/comprar", PAGA) == 400, "sem conta, a compra pede para entrar")
-    a, c = pix(n=entra("ana@exemplo.com"))
+    a, c = pix(n=entra("ana"))
     ok(recebe(c) == 200 and "O jogo é seu" in a.ver(), "a compra feita na conta libera o jogo")
     cupom = c["externalReference"]
-    numero = banco("EMAIL#" + loja._resumo("ana@exemplo.com"))["conta"]
+    numero = banco("EMAIL#" + loja._resumo("ana"))["conta"]
     ok(banco("CHAVE#" + cupom)["conta"] == numero, "o cupom nasce ligado à conta")
-    outro = entra("ana@exemplo.com")
+    outro = entra("ana")
     ok(loja.bonito(cupom) in outro.ver() and "As suas compras" in outro.texto and "guardado" in outro.ver("/conta"), "em outro navegador, a mesma conta mostra a compra e o cupom")
     ok(abre(cupom), "e o cupom continua abrindo o lançador")
-    bia = entra("bia@exemplo.com", True)
+    bia = entra("bia", True)
     ok(bia.manda("/baixar/codigo", codigo=cupom) == 400 and "outra conta" in bia.texto and loja.bonito(cupom) not in bia.ver(), "o cupom de uma conta não entra em outra")
-    ok("ana@exemplo.com" not in bia.ver("/conta") and cupom not in bia.ver("/conta/dados"), "uma conta não vê nada da outra")
+    ok("<b>ana</b>" not in bia.ver("/conta") and cupom not in bia.ver("/conta/dados"), "uma conta não vê nada da outra")
     ok(bia.manda("/baixar/devolver", n=cupom, certeza="sim") == 400 and c["status"] == "RECEIVED", "nem devolve a compra dela")
 
     # quem já tinha comprado sem conta
-    os.environ["REMETENTE"] = ""
+    conta.LIGADA = False
     d, c2 = pix()
     e_, c3 = pix()
     recebe(c2)
-    os.environ["REMETENTE"] = "nao-responda@site.exemplo"
-    ok(d.pedir("GET", "/entrar") == 200 and loja.bonito(c2["externalReference"]) in entra("davi@exemplo.com", True, d).ver(), "a compra feita antes de existir conta entra nela no cadastro")
+    conta.LIGADA = True
+    ok(d.pedir("GET", "/entrar") == 200 and loja.bonito(c2["externalReference"]) in entra("davi", True, d).ver(), "a compra feita antes de existir conta entra nela no cadastro")
     ok("Pix copia e cola" in e_.ver("/comprar"), "quem tem um Pix aberto termina de pagar sem conta")
-    entra("eva@exemplo.com", True, e_)
+    entra("eva", True, e_)
     recebe(c3)
     ok("O jogo é seu" in e_.ver() and "conta" in banco("CHAVE#" + c3["externalReference"]), "e se entrar no meio, o cupom nasce na conta")
     z = Navegador()
@@ -552,22 +564,22 @@ def contas():
     z.manda("/baixar/codigo", codigo="Z" * 16)
     y = Navegador()
     y.manda("/baixar/codigo", codigo="Z" * 16)
-    ok("Z" * 4 in entra("zeca@exemplo.com", True, z).ver() and "O jogo é seu" not in entra("yuri@exemplo.com", True, y).ver(), "o mesmo cupom em dois navegadores fica só com a primeira conta")
+    ok("Z" * 4 in entra("zeca", True, z).ver() and "O jogo é seu" not in entra("yuri", True, y).ver(), "o mesmo cupom em dois navegadores fica só com a primeira conta")
 
     # sair, dados e apagar
     m = json.loads(outro.ver("/conta/dados"))
-    ok(m["email"] == "ana@exemplo.com" and m["cupons"] == [loja.bonito(cupom)] and len(m["compras"]) == 1 and "attachment" in outro.cab["content-disposition"], "a pessoa baixa os dados dela")
+    ok(m["usuario"] == "ana" and m["cupons"] == [loja.bonito(cupom)] and len(m["compras"]) == 1 and "attachment" in outro.cab["content-disposition"], "a pessoa baixa os dados dela")
     ok(outro.manda("/conta/sair") == 303 and outro.pedir("GET", "/conta") == 303 and a.pedir("GET", "/conta") == 200, "sair vale só para aquele navegador")
-    outro = entra("ana@exemplo.com")
-    ok(outro.manda("/conta/sair-de-todos") == 303 and a.pedir("GET", "/conta") == 303 and "O jogo é seu" not in a.ver() and entra("ana@exemplo.com").pedir("GET", "/conta") == 200, "sair de todos derruba os outros, e dá para entrar de novo")
+    outro = entra("ana")
+    ok(outro.manda("/conta/sair-de-todos") == 303 and a.pedir("GET", "/conta") == 303 and "O jogo é seu" not in a.ver() and entra("ana").pedir("GET", "/conta") == 200, "sair de todos derruba os outros, e dá para entrar de novo")
     T[0] += 7200
-    a = entra("ana@exemplo.com")
+    a = entra("ana")
     ok(a.pedir("POST", "/conta/apagar", {"certeza": "sim"}, origem="https://mal.exemplo") == 403 and a.manda("/conta/apagar") == 400 and a.pedir("GET", "/conta") == 200, "outro site não apaga a conta, e é preciso confirmar")
-    ok(a.manda("/conta/apagar", certeza="sim") == 303 and not banco("CONTA#" + numero) and not banco("EMAIL#" + loja._resumo("ana@exemplo.com")) and a.pedir("GET", "/conta") == 303, "apagar some com a conta e o e-mail")
+    ok(a.manda("/conta/apagar", certeza="sim") == 303 and not banco("CONTA#" + numero) and not banco("EMAIL#" + loja._resumo("ana")) and a.pedir("GET", "/conta") == 303, "apagar some com a conta e o nome de usuário")
     ok("conta" not in banco("CHAVE#" + cupom) and "conta" not in banco("PEDIDO#" + cupom) and abre(cupom) and bia.manda("/baixar/codigo", codigo=cupom) == 303, "o cupom continua valendo e fica livre para outra conta")
     tudo = loja.tabela.scan()["Items"]
-    ok(not any("ana@exemplo.com" in str(i) for i in tudo if not i["pk"].startswith("ENTRAR#")), "o e-mail não sobra em outro lugar")
-    ok(all(int(i["expira"]) <= T[0] + 600 for i in tudo if i["pk"].startswith("ENTRAR#")) and not any(cod in str(i) for i in tudo if i["pk"].startswith("ENTRAR#") for _, cod in cartas[-3:]), "os pedidos de código vencem em 10 minutos e não guardam o código às claras")
+    ok(not any(i.get("email") == "ana" or i.get("conta") == numero for i in tudo if not i["pk"].startswith("SESSAO#")), "e nada dela sobra em outro lugar")
+    ok(pede(Navegador(), "ana", True, senha="outra-pessoa-5") == 200 and "O jogo é seu" not in entra("ana", senha="outra-pessoa-5").ver(), "o nome fica livre, e quem o pega começa do zero")
 
     # o lançador
     T[0] += 7200
@@ -577,28 +589,23 @@ def contas():
         n = Navegador()
         return n.pedir("POST", rota, json.dumps(k), origem="", ip=os.urandom(4).hex()), json.loads(n.texto)
 
-    def lancador_entra(email, computador="PC da sala"):
-        passe = fala("/api/entrar", email=email)[1]["passe"]
-        return fala("/api/entrar/codigo", passe=passe, codigo=cartas[-1][1], computador=computador)[1]["acesso"]
+    def lancador_entra(usuario, computador="PC da sala"):
+        return fala("/api/entrar", usuario=usuario, senha=SENHA, computador=computador)[1]["acesso"]
 
-    lia, c = pix(n=entra("lia@exemplo.com", True))
+    lia, c = pix(n=entra("lia", True))
     recebe(c)
     cupom = c["externalReference"]
-    passe = fala("/api/entrar", email="lia@exemplo.com")[1]["passe"]
-    certo = cartas[-1][1]
-    ok(fala("/api/entrar/codigo", passe="x" * 43, codigo=certo)[0] == 400 and fala("/api/entrar/codigo", passe=passe, codigo="1")[0] == 400, "no lançador, código errado ou de outro pedido não entra")
-    s, d = fala("/api/entrar/codigo", passe=passe, codigo=certo, computador="PC <b>da</b> sala")
+    ok(fala("/api/entrar", usuario="lia", senha="errada-mesmo")[0] == fala("/api/entrar", usuario="ninguem", senha=SENHA)[0] == 400 and fala("/api/entrar", usuario="lia", senha="errada-mesmo") == fala("/api/entrar", usuario="ninguem", senha=SENHA), "no lançador, senha errada não entra, e ele não diz se o usuário existe")
+    ok([fala("/api/entrar", **k)[0] for k in ({}, {"usuario": "lia"}, {"usuario": 5, "senha": 5}, {"usuario": ["lia"], "senha": None}, {"email": "lia"})] == [400] * 5, "pedido torto é recusado")
+    s, d = fala("/api/entrar", usuario=" Lia", senha=SENHA, computador="PC <b>da</b> sala")
     acesso = d["acesso"]
-    ok(s == 200 and re.fullmatch(r"[0-9a-f]{64}", acesso) and d["email"] == "lia@exemplo.com" and fala("/api/entrar/codigo", passe=passe, codigo=certo)[0] == 400, "o certo entra, uma vez só")
+    ok(s == 200 and re.fullmatch(r"[0-9a-f]{64}", acesso) and d["usuario"] == "lia", "a certa entra")
     ok(acesso not in str(loja.tabela.scan()["Items"]), "o banco não guarda o acesso às claras")
-    q = len(cartas)
-    s, d = fala("/api/entrar", email="ninguem@exemplo.com")
-    ok(s == 200 and len(cartas) == q and fala("/api/entrar/codigo", passe=d["passe"], codigo="000000")[0] == 400, "sem conta, o lançador não entra nem fica sabendo")
-    ok(fala("/api/conta", acesso=acesso) == (200, {"email": "lia@exemplo.com", "jogo": True}) and fala("/api/conta", acesso="0" * 64)[0] == 401 and fala("/api/conta", acesso=5)[0] == 401, "o lançador sabe se a conta tem o jogo")
+    ok(fala("/api/conta", acesso=acesso) == (200, {"usuario": "lia", "jogo": True}) and fala("/api/conta", acesso="0" * 64)[0] == 401 and fala("/api/conta", acesso=5)[0] == 401, "o lançador sabe se a conta tem o jogo")
     s, d = fala("/api/baixar", acesso=acesso)
     ok(s == 200 and d == {"chave": True, "acesso": True}, "com a conta, baixa sem cupom")
     ok("PC b da b sala" in lia.ver("/conta") and "<b>da</b>" not in lia.texto, "o computador aparece em Minha conta")
-    sem = lancador_entra((entra("sem@exemplo.com", True), "sem@exemplo.com")[1])
+    sem = lancador_entra((entra("sem", True), "sem")[1])
     s, d = fala("/api/baixar", acesso=sem)
     ok(s == 403 and d["acesso"] and "ainda não tem o jogo" in d["erro"], "conta sem o jogo não baixa")
     ok(fala("/api/baixar", acesso=sem, chave=cupom)[0] == 200 and fala("/api/conta", acesso=sem)[1]["jogo"] is False, "o cupom de outra conta ainda baixa, mas não muda de dono")
@@ -610,16 +617,20 @@ def contas():
     bia.manda("/conta/desconectar", n=r)
     ok(fala("/api/conta", acesso=acesso)[0] == 200, "uma conta não desconecta o computador de outra")
     ok(lia.manda("/conta/desconectar", n=r) == 303 and fala("/api/conta", acesso=acesso)[0] == 401 and not banco("ACESSO#" + r) and "PC b da b" not in lia.ver("/conta"), "desconectar em Minha conta corta o computador")
-    acesso = lancador_entra("lia@exemplo.com")
+    acesso = lancador_entra("lia")
+    ok(lia.manda("/conta/senha", atual=SENHA, senha="lia-nao") == 400 and lia.manda("/conta/senha", atual=SENHA, senha="outra-vaca-8") == 200 and fala("/api/conta", acesso=acesso)[0] == 200, "trocar a senha não tira o computador da conta")
+    muda(lia, "lia", re.search(r"CONTA(-[A-Z0-9]{4}){4}", lia.texto)[0], SENHA)
+    ok(fala("/api/conta", acesso=acesso)[0] == 401 and "Nenhum ainda" in lia.ver("/conta"), "recuperar a senha tira")
+    acesso = lancador_entra("lia")
     ok(fala("/api/sair", acesso=acesso)[0] == 200 and fala("/api/conta", acesso=acesso)[0] == 401 and fala("/api/sair", acesso=acesso)[0] == 200, "sair pelo lançador também")
     todos = []
     for i in range(12):
         T[0] += 3600
-        todos.append(lancador_entra("lia@exemplo.com", f"PC {i}"))
+        todos.append(lancador_entra("lia", f"PC {i}"))
     ok([fala("/api/conta", acesso=x)[0] for x in todos] == [401] * 2 + [200] * 10, "são 10 computadores por conta; o mais antigo dá o lugar")
     jog = json.loads(jogo.handler({"requestContext": {"http": {"method": "POST", "sourceIp": "1"}}, "rawPath": "/conta", "body": json.dumps({"acesso": todos[-1], "chave": "d" * 64})})["body"])["jogador"]
     conta.no_jogo("/nome", {"acesso": todos[-1], "nome": "Lia"})
-    lia = entra("lia@exemplo.com")
+    lia = entra("lia")
     ok(jogo.pegar("JOG#" + jog)["nome"] == "Lia" and json.loads(lia.ver("/conta/dados"))["computadores"][0]["nome"] == "PC 11", "o jogo liga o jogador à conta feita no site")
     bom, conta.no_jogo = conta.no_jogo, lambda *a: (_ for _ in ()).throw(OSError())
     ok(lia.manda("/conta/apagar", certeza="sim") == 400 and lia.pedir("GET", "/conta") == 200 and jogo.pegar("JOG#" + jog), "se o servidor do jogo não responde, a conta não é apagada pela metade")
@@ -627,30 +638,9 @@ def contas():
     ok(lia.manda("/conta/apagar", certeza="sim") == 303 and not jogo.tudo_de("JOG#" + jog) and not jogo.pegar("NOME#lia") and fala("/api/conta", acesso=todos[-1])[0] == 401, "apagar a conta leva o jogador, o nome e os computadores")
     ok(not any(i["pk"].startswith("ACESSO#") and i["conta"] not in {x["pk"][6:] for x in loja.tabela.scan()["Items"] if x["pk"].startswith("CONTA#")} for i in loja.tabela.scan()["Items"]), "e nenhum acesso fica sobrando")
 
-    # o e-mail de verdade
-    foi = []
-    class Ses:
-        def send_email(s, **k):
-            foi.append(k)
-    conta._ses, conta.enviar = Ses(), verdadeiro
-    n = Navegador()
-    ok(pede(n, "bia@exemplo.com") == 303 and foi[0]["FromEmailAddress"] == "nao-responda@site.exemplo" and foi[0]["Destination"] == {"ToAddresses": ["bia@exemplo.com"]}, "o e-mail sai do remetente para uma pessoa só")
-    texto = foi[0]["Content"]["Simple"]["Body"]["Text"]["Data"]
-    ok(n.manda("/entrar/codigo", codigo=re.search(r"\d{6}", texto)[0]) == 303 and "10 minutos" in texto and not re.search(r"\d{6}", foi[0]["Content"]["Simple"]["Subject"]["Data"]), "o código do texto entra, e o assunto não o mostra")
-    import boto3
-    from botocore.stub import Stubber
-    ses = boto3.client("sesv2", region_name="sa-east-1")
-    with Stubber(ses) as s:      # confere os nomes dos campos com os da AWS
-        s.add_response("send_email", {"MessageId": "1"})
-        s.add_client_error("send_email", "MessageRejected")
-        conta._ses = ses
-        ok(pede(Navegador(), "bia@exemplo.com") == 303, "a AWS aceita o formato do pedido")
-        n = Navegador()
-        ok(pede(n, "bia@exemplo.com") == 400 and "Não consegui enviar" in n.texto, "se a AWS recusar, a pessoa fica sabendo")
-    conta._ses = None
     texto = "".join(Navegador().ver(c) for c in ("/privacidade", "/ajuda"))
-    ok("código de entrada" in texto and "Preciso de senha" in texto and "/conta" in Navegador().ver("/"), "a privacidade, a ajuda e o menu falam da conta")
-    os.environ["REMETENTE"] = ""
+    ok("nome de usuário" in texto and "Esqueci a senha da conta" in texto and "/conta" in Navegador().ver("/"), "a privacidade, a ajuda e o menu falam da conta")
+    conta.LIGADA = False
 
 
 loja.configurar(SITE, "")

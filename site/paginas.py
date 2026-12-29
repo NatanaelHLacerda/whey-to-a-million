@@ -193,32 +193,46 @@ def _compra(p):
 
 # ------------------------------------------------------------------ conta
 
-def entrar(criar=False, email="", erro="", volta=""):
-    volta = volta if volta in conta.VOLTAS else ""
+def _senha(nome, rotulo, nova):
+    return f'<label for="{nome}">{rotulo}</label><input id="{nome}" name="{nome}" type="password" required maxlength="{conta.SENHA_MAX}" {f"""minlength="{conta.SENHA_MIN}" autocomplete="new-password\"""" if nova else 'autocomplete="current-password"'}>'
+
+
+def _usuario(usuario):
+    return f'<label for="usuario">Nome de usuário</label><input id="usuario" name="usuario" required maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" value="{e(usuario)}">'
+
+
+def entrar(criar=False, usuario="", erro="", volta=""):
+    volta = volta if volta in conta.VOLTAS and volta != "/conta" else ""
     outra = f"?volta={quote(volta, '')}" if volta else ""
     onde, titulo = ("/criar-conta", "Criar conta") if criar else ("/entrar", "Entrar")
-    diz = "A conta guarda as suas compras e os seus cupons. Não precisa de senha: a cada entrada, você recebe um código por e-mail." if criar else "Digite o e-mail da sua conta. Você recebe um código para entrar."
+    diz = "A conta guarda as suas compras, os seus cupons e a sua partida. Não pedimos e-mail." if criar else "Use o mesmo nome de usuário e a mesma senha do lançador."
+    dica = f'<p class="nota">Nome de usuário: de 3 a 20 letras sem acento e números. Não use o seu nome completo nem o seu e-mail.<br>Senha: {conta.SENHA_MIN} letras ou mais. É melhor não repetir a de outro site.</p>' if criar else ""
     caixa = '<label class="caixa"><input type="checkbox" name="aceito" value="sim" required><span>Tenho 18 anos ou mais, ou sou o responsável por quem joga, e aceito os <a href="/termos">termos</a> e a <a href="/privacidade">privacidade</a>.</span></label>' if criar else ""
-    pe = f'Já tem conta? <a href="/entrar{outra}">Entre</a>.' if criar else f'Ainda não tem conta? <a href="/criar-conta{outra}">Crie a sua</a>.'
+    pe = f'Já tem conta? <a href="/entrar{outra}">Entre</a>.' if criar else f'Ainda não tem conta? <a href="/criar-conta{outra}">Crie a sua</a>. <a href="/entrar/senha">Esqueci a senha</a>.'
     return pagina(f"{titulo}: Whey to a Million", f"""<section class="folha"><h1>{titulo}</h1><p>{diz}</p>{_aviso(erro, True)}
-<form method="post" action="{onde}" class="ficha"><input type="hidden" name="volta" value="{e(volta)}"><label for="email">E-mail</label><input id="email" name="email" type="email" required maxlength="254" autocomplete="email" spellcheck="false" value="{e(email)}">
-{caixa}<button class="botao grande">Receber o código</button></form><p>{pe}</p></section>""", "/conta")
+<form method="post" action="{onde}" class="ficha"><input type="hidden" name="volta" value="{e(volta)}">{_usuario(usuario)}{_senha("senha", "Senha", criar)}{dica}
+{caixa}<button class="botao grande">{titulo}</button></form><p>{pe}</p></section>""", "/conta")
 
 
-def codigo(x, erro=""):
-    """Para entrar com um e-mail sem conta, a página é a mesma: o site não conta quem tem conta."""
-    outra = f"?volta={quote(x['volta'], '')}"
-    chegou = "Enviamos um código para" if x["criar"] else "Se houver uma conta com este e-mail, o código foi enviado para"
-    return pagina("Digite o código: Whey to a Million", f"""<section class="folha"><h1>Digite o código</h1><p>{chegou} <b>{e(x["email"])}</b>. Ele vale por {conta.MINUTOS} minutos.</p>{_aviso(erro, True)}
-<form method="post" action="/entrar/codigo" class="linha"><label for="codigo">Código de 6 números</label><input id="codigo" name="codigo" required maxlength="10" inputmode="numeric" autocomplete="one-time-code" placeholder="000000"><button class="botao">Entrar</button></form>
-<p class="nota">Não chegou? Olhe a caixa de spam. Nunca passe este código para ninguém.</p>
-<p><a href="{"/criar-conta" if x["criar"] else "/entrar"}{outra}">Pedir outro código</a>{"" if x["criar"] else f' ou <a href="/criar-conta{outra}">criar uma conta</a>'}.</p></section>""", "/conta")
+def esqueci(usuario="", erro=""):
+    contato = os.environ.get("CONTATO", "")
+    return pagina("Esqueci a senha: Whey to a Million", f"""<section class="folha"><h1>Esqueci a senha</h1><p>Use o código de recuperação que apareceu quando você criou a conta ou trocou a senha.</p>{_aviso(erro, True)}
+<form method="post" action="/entrar/senha" class="ficha">{_usuario(usuario)}<label for="codigo">Código de recuperação</label><input id="codigo" name="codigo" required maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CONTA-ABCD-2345-EFGH-6789">{_senha("senha", "Senha nova", True)}
+<p class="nota">Por segurança, todos os computadores e navegadores saem da conta. Depois, é só entrar de novo com a senha nova.</p><button class="botao grande">Trocar a senha</button></form>
+<p class="nota">Sem o código, não dá para recuperar a conta: não temos o seu e-mail para confirmar que é você. O cupom do jogo continua valendo no lançador.{f" Dúvidas: {e(contato)}." if contato else ""}</p></section>""", "/conta")
+
+
+def guarde(codigo, titulo, volta="/conta"):
+    """Mostrado uma vez só: o banco guarda o código embaralhado."""
+    return pagina(f"{titulo}: Whey to a Million", f"""<section class="folha"><h1>{titulo}</h1><p>Guarde este código. Se você esquecer a senha, só ele devolve a sua conta.</p>
+<label for="recuperar">Código de recuperação</label><div class="linha guarda"><input id="recuperar" readonly value="{e(codigo)}"><button class="botao" type="button" data-copia="recuperar">Copiar</button></div>
+<p class="aviso">Ele aparece só agora. Anote em um lugar seguro e não mostre para ninguém.</p><p><a class="botao grande" href="{e(volta)}">Já guardei, continuar</a></p></section>""", "/conta")
 
 
 def _computadores(eu):
     cs = conta.computadores(eu)
     if not cs:
-        return "<p>Nenhum ainda. Abra o lançador do jogo e entre com o seu e-mail.</p>"
+        return '<p>Nenhum ainda. Abra o lançador do jogo e entre com o seu usuário e a sua senha. Se ele não tiver o botão Entrar na conta, <a href="/baixar">baixe o instalador novo</a>.</p>'
     return "".join(f"""<article class="compra"><p><b>{e(a["computador"])}</b>, desde {dia(a["criado"])}</p><form method="post" action="/conta/desconectar"><input type="hidden" name="n" value="{e(a["n"])}"><button class="liga">Desconectar</button></form></article>""" for a in cs) + '<p class="nota">Um computador desconectado perde o acesso em até 1 minuto. A partida salva nele não é apagada.</p>'
 
 
@@ -228,8 +242,8 @@ def minha_conta(eu, meu, aviso="", ruim=False):
     return pagina("Minha conta: Whey to a Million", f"""<section class="folha" id="conta"><div class="conta"><h1>Minha conta</h1><form method="post" action="/conta/sair"><button class="liga">Sair</button></form></div>{_aviso(aviso, True) if ruim else ""}
 <p><b>{e(eu["email"])}</b></p><p class="nota">Conta criada em {dia(eu["criada"])}.</p>{jogo}</section>
 <section class="folha"><h2>Computadores conectados</h2>{_computadores(eu)}</section>
-<section class="folha"><h2>Segurança e dados</h2><form method="post" action="/conta/sair-de-todos"><button class="botao claro">Sair de todos os navegadores</button></form><p><a href="/conta/dados">Baixar os meus dados</a></p>
-<details><summary>Apagar a conta</summary><form method="post" action="/conta/apagar"><p>O e-mail e a conta somem do site, e não dá para desfazer. Anote os seus cupons antes: eles continuam valendo, mas não vão mais aparecer aqui. O registro das compras fica pelo prazo das regras de impostos.</p><p>O nome no ranking, os tempos e a fazenda aberta para visitas também somem. A cópia da partida que está na conta é apagada; a que está no seu computador fica.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Já anotei os cupons e quero apagar a conta.</span></label><button class="botao claro">Apagar a conta</button></form></details></section>""", "/conta")
+<section class="folha"><h2>Segurança e dados</h2><details><summary>Trocar a senha</summary><form method="post" action="/conta/senha" class="ficha">{_senha("atual", "Senha atual", False)}{_senha("senha", "Senha nova", True)}<p class="nota">Os outros navegadores saem da conta. Você recebe um código de recuperação novo, e o antigo deixa de valer.</p><button class="botao claro">Trocar a senha</button></form></details><form method="post" action="/conta/sair-de-todos"><button class="botao claro">Sair de todos os navegadores</button></form><p><a href="/conta/dados">Baixar os meus dados</a></p>
+<details><summary>Apagar a conta</summary><form method="post" action="/conta/apagar"><p>O nome de usuário e a conta somem do site, e não dá para desfazer. Anote os seus cupons antes: eles continuam valendo, mas não vão mais aparecer aqui. O registro das compras fica pelo prazo das regras de impostos.</p><p>O nome no ranking, os tempos e a fazenda aberta para visitas também somem. A cópia da partida que está na conta é apagada; a que está no seu computador fica.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Já anotei os cupons e quero apagar a conta.</span></label><button class="botao claro">Apagar a conta</button></form></details></section>""", "/conta")
 
 
 # ------------------------------------------------------------------ textos
@@ -243,8 +257,9 @@ def ajuda():
           ("Como uso um cupom?", "Clique em Baixar, digite o cupom e baixe o instalador. O lançador pede o mesmo cupom uma vez, e depois não pede mais. Se já tem o jogo ou o lançador, cole o cupom direto nele."),
           ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite o seu cupom."),
           ("Perdi o meu cupom.", "Ele continua na página Baixar do navegador em que você comprou, por 30 dias." + (f" Se não achar, escreva para {contato} com o comprovante do Pix." if contato else "")),
-          *([("Preciso de senha para a conta?", "Não. Você digita o seu e-mail e recebe um código de 6 números, que vale por 10 minutos. Nunca passe esse código para ninguém."),
-             ("O código da conta não chegou.", "Olhe a caixa de spam e confira se o e-mail está certo. Se você ainda não criou a conta, clique em Criar conta." + fale_)] if conta.ligada() else []),
+          *([("Para que serve a conta?", "Ela guarda as compras, os cupons, o nome do ranking e a partida. Crie aqui no site e entre no lançador com o mesmo usuário e a mesma senha: em outro computador, a sua fazenda volta igual."),
+             ("O meu lançador não tem o botão Entrar na conta.", "Ele é de uma versão anterior. Entre em Baixar e instale o lançador novo por cima. A sua partida não muda."),
+             ("Esqueci a senha da conta.", "Em Conta, clique em Esqueci a senha e use o código de recuperação que apareceu no cadastro. Nós não temos como ver a sua senha." + fale_)] if conta.ligada() else []),
           ("Posso desistir da compra?", "Sim, em até 7 dias. Na página Baixar, em As suas compras, escolha Desistir da compra. O cupom deixa de valer."),
           ("Como o jogo se atualiza?", "Quando sai uma versão nova, o jogo salva a sua partida, para e pede para atualizar. Clique em Atualizar agora: ele baixa a versão nova e abre de novo. O lançador também procura versão nova toda vez que você o abre. Você não precisa baixar nada aqui no site outra vez. Não dá para continuar na versão antiga."),
           ("O lançador não consegue atualizar. E agora?", "Feche o jogo, confira a internet e abra o lançador de novo. Sem internet, dá para jogar a versão instalada, a não ser que o jogo já saiba que saiu uma nova."),
@@ -271,7 +286,7 @@ def termos():
 def _privacidade_conta():
     if not conta.ligada():
         return ""
-    return """<h2>Na conta</h2><ul><li>O seu e-mail, a data do cadastro, as compras, os cupons, o seu jogador, uma cópia da sua partida e o nome dos computadores que entraram pelo lançador. Ficam guardados até você apagar a conta.</li><li>O e-mail serve para enviar o código de entrada e avisos de segurança. Não enviamos propaganda.</li><li>Em Conta, você baixa os seus dados ou apaga a conta na hora.</li></ul>"""
+    return """<h2>Na conta</h2><ul><li>O seu nome de usuário, a senha embaralhada, que nem nós conseguimos ler, a data do cadastro, as compras, os cupons, o seu jogador, uma cópia da sua partida e o nome dos computadores que entraram pelo lançador. Ficam guardados até você apagar a conta.</li><li>A conta não pede e-mail, telefone nem nome verdadeiro.</li><li>Em Conta, você baixa os seus dados ou apaga a conta na hora.</li></ul>"""
 
 
 def privacidade():

@@ -1,139 +1,155 @@
-"""A conta do jogador (ficha 09): cadastro e entrada pelo e-mail, com um código de 6 números. Não existe senha.
+"""A conta do jogador (ficha 09): nome de usuário e senha. Nenhum e-mail é pedido nem enviado.
 
 O que fica na mesma tabela da loja:
-  CONTA#<número>   / A   o e-mail, quando foi criada, os pedidos e os cupons dela
-  EMAIL#<resumo>   / A   de que conta é o e-mail
-  ENTRAR#<passe>   / A   um código pedido. Vale 10 minutos, uma vez, e só no navegador ou no lançador que pediu
+  CONTA#<número>   / A   o nome de usuário (no campo `email`: é por ele que o servidor do jogo sabe que a conta existe), a senha
+                         embaralhada, quando foi criada, os pedidos e os cupons dela
+  EMAIL#<resumo>   / A   de que conta é o nome de usuário
   ACESSO#<resumo>  / A   um computador que entrou pelo lançador. Quem renova o prazo é o servidor do jogo, a cada uso
 
-Sem REMETENTE, o endereço que envia os códigos, nada disto aparece no site.
+Quem esquece a senha entra com o código de recuperação, mostrado uma vez no cadastro.
+Para fechar as contas (na Steam, o login é dela), basta LIGADA = False: nada disto aparece mais no site nem no lançador.
 """
+import hashlib
 import hmac
 import json
 import os
-import random
 import re
 import secrets
-import time
+import unicodedata
 import urllib.request
-from html import escape
 
-import boto3
 from boto3.dynamodb.conditions import Attr
-from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import ClientError
 
 import loja
 from loja import Erro, pegar
 
-MINUTOS = 10
-TENTATIVAS = 5
+LIGADA = True
 HORA = 3600
 ACESSO_DIAS = 90
 COMPUTADORES = 10
-POR_EMAIL, POR_LUGAR, NO_DIA = 5, 20, 1000      # códigos por hora para o mesmo e-mail, por hora do mesmo lugar e por dia no site inteiro
+SENHA_MIN, SENHA_MAX = 8, 100
+CRIAR_POR_LUGAR, ENTRAR_POR_LUGAR, ENTRAR_POR_CONTA, NO_DIA = 10, 30, 20, 1000      # por hora do mesmo lugar, por hora na mesma conta, e cadastros por dia no site inteiro
+COMUNS = {"12345678", "123456789", "1234567890", "87654321", "11111111", "00000000", "password", "password1", "senha123", "senha1234", "minhasenha", "qwertyui", "qwerty123", "abcd1234", "abc12345", "wheytoamillion"}
 VOLTAS = ("/conta", "/baixar", "/comprar", "/comprar?para=presente")
-espera = lambda: time.sleep(random.uniform(0.1, 0.3))
-_ses = None
 
 
 def ligada():
-    return bool(os.environ.get("REMETENTE"))
+    return LIGADA
 
 
-def email_certo(texto):
+def usuario_certo(texto):
     x = str(texto).strip().lower()
-    return x if len(x) <= 254 and re.fullmatch(r"[^@\s<>\"'(),:;\[\]\\]{1,64}@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}", x) else ""
+    return x if re.fullmatch(r"[a-z0-9][a-z0-9_.-]{2,19}", x) else ""
 
 
-def enviar(para, codigo):
-    global _ses
-    _ses = _ses or boto3.client("sesv2", config=Config(connect_timeout=3, read_timeout=8, retries={"total_max_attempts": 2}))
-    texto = f"O seu código é {codigo}. Ele vale por {MINUTOS} minutos.\n\nDigite só no site ou no lançador do Whey to a Million. Nunca passe este código para ninguém, nem para quem disser que é do suporte.\n\nSe não foi você que pediu, ignore esta mensagem."
-    html = "".join(f"<p>{escape(p)}</p>" for p in texto.split("\n\n")).replace(codigo, f'<b style="font-size:24px;letter-spacing:3px">{codigo}</b>')
-    conteudo = lambda t: {"Data": t, "Charset": "UTF-8"}
-    contato = os.environ.get("CONTATO", "")
-    _ses.send_email(FromEmailAddress=os.environ["REMETENTE"], Destination={"ToAddresses": [para]}, **({"ReplyToAddresses": [contato]} if contato else {}),
-                    Content={"Simple": {"Subject": conteudo("Código para entrar no Whey to a Million"), "Body": {"Text": conteudo(texto), "Html": conteudo(html)}}})
+def _embaralhar(senha, sal):
+    return hashlib.scrypt(unicodedata.normalize("NFKC", senha).encode("utf-8", "replace"), salt=sal, n=2 ** 14, r=8, p=5, dklen=32)
 
 
-def _de(email):
-    """O número da conta deste e-mail, ou vazio."""
-    return (pegar("EMAIL#" + loja._resumo(email)) or {}).get("conta", "")
+def _senha_nova(usuario, senha):
+    """O que o banco guarda de uma senha. Recusa as que outra pessoa acertaria de primeira."""
+    if not SENHA_MIN <= len(senha) <= SENHA_MAX:
+        raise Erro(f"A senha precisa ter de {SENHA_MIN} a {SENHA_MAX} letras, números ou sinais.")
+    if senha.lower() in COMUNS or len(set(senha)) < 3 or usuario in senha.lower():
+        raise Erro("Esta senha é fácil de adivinhar. Escolha outra, sem o seu nome de usuário.")
+    sal = secrets.token_bytes(16)
+    return sal.hex() + _embaralhar(senha, sal).hex()
 
 
-def pedir(passe, de_onde, email, criar=False, volta=""):
-    """Manda um código. Devolve o passe, que só o navegador que pediu conhece.
+def _confere(guardada, senha):
+    """Sem conta, faz a mesma conta e demora o mesmo: assim ninguém descobre pelo tempo quem existe."""
+    b = bytes.fromhex(guardada or "00" * 48)
+    igual = hmac.compare_digest(b[16:], _embaralhar(senha[:SENHA_MAX + 1], b[:16]))
+    return igual and bool(guardada)
 
-    Para entrar com um e-mail sem conta, tudo parece igual, mas nada é enviado: assim ninguém descobre aqui quem tem conta.
-    """
-    email = email_certo(email)
-    if not email:
-        raise Erro("Este e-mail não está certo. Confira se faltou alguma letra.")
+
+def _codigo_novo():
+    """O código de recuperação, que a pessoa vê uma vez, e o que o banco guarda dele."""
+    n = loja._codigo()
+    return "CONTA-" + loja.bonito(n), loja._resumo("recuperar/" + n)
+
+
+def _de(usuario):
+    """O número da conta deste usuário, ou vazio."""
+    return (pegar("EMAIL#" + loja._resumo(usuario)) or {}).get("conta", "")
+
+
+def _limite(de_onde, usuario):
+    """Conta a tentativa antes de conferir: muitas ao mesmo tempo não passam do limite."""
     r = loja._resumo
-    if not (loja._cabe("lugar/" + r(loja.segredos()["aviso"] + de_onde)[:24], POR_LUGAR, HORA) and loja._cabe("email/" + r(email)[:24], POR_EMAIL, HORA)):
-        raise Erro("Foram muitos códigos pedidos. Espere uma hora e tente de novo.")
-    if not loja._cabe("codigos", NO_DIA):
-        raise Erro("O site já enviou todos os códigos de hoje. Tente de novo amanhã.")
-    passe = passe if re.fullmatch(r"[\w-]{43}", passe or "") else secrets.token_urlsafe(32)
-    codigo, vai = f"{secrets.randbelow(10 ** 6):06}", criar or bool(_de(email))
-    loja.tabela.put_item(Item={"pk": "ENTRAR#" + r(passe), "sk": "A", "email": email, "codigo": r(passe + codigo) if vai else "nenhum", "criar": criar, "vezes": 0,
-                               "volta": volta if volta in VOLTAS else VOLTAS[0], "expira": int(loja.agora()) + MINUTOS * 60})
-    if not vai:
-        espera()
-        return passe
-    try:
-        enviar(email, codigo)
-    except (ClientError, BotoCoreError) as e:
-        print("ERRO ao enviar código:", type(e).__name__, e.response["Error"]["Code"] if isinstance(e, ClientError) else "", flush=True)      # sem o e-mail da pessoa
-        raise Erro("Não consegui enviar o e-mail agora. Tente de novo em alguns minutos.") from None
-    return passe
+    if not (loja._cabe("entrar/" + r(loja.segredos()["aviso"] + de_onde)[:24], ENTRAR_POR_LUGAR, HORA) and loja._cabe("conta/" + r(usuario)[:24], ENTRAR_POR_CONTA, HORA)):
+        raise Erro("Foram muitas tentativas. Espere uma hora e tente de novo.")
 
 
-def pedido(passe):
-    """O código que este navegador está esperando, se ainda vale."""
-    p = pegar("ENTRAR#" + loja._resumo(passe)) if passe and len(passe) <= 100 else None
-    return p if p and int(p["expira"]) > loja.agora() else None
+def criar(sessao, de_onde, usuario, senha):
+    """Cadastro. Devolve a sessão, já dentro da conta, e o código de recuperação."""
+    u = usuario_certo(usuario)
+    if not u:
+        raise Erro("O nome de usuário precisa ter de 3 a 20 letras sem acento e números. Também vale ponto, traço e _, menos no começo.")
+    if not loja._cabe("cadastro/" + loja._resumo(loja.segredos()["aviso"] + de_onde)[:24], CRIAR_POR_LUGAR, HORA):
+        raise Erro("Foram muitos cadastros daqui. Espere uma hora e tente de novo.")
+    guardada = _senha_nova(u, senha)
+    if _de(u):
+        raise Erro("Este nome de usuário já existe. Escolha outro.")
+    if not loja._cabe("cadastros", NO_DIA):
+        raise Erro("O site já fez todos os cadastros de hoje. Tente de novo amanhã.")
+    n, t, (codigo, resumo) = secrets.token_hex(12), int(loja.agora()), _codigo_novo()
+    c = {"pk": "CONTA#" + n, "sk": "A", "email": u, "senha": guardada, "recuperar": resumo, "criada": t, "aceitou": t, "vez": 0}
+    if not loja.tudo_ou_nada(("Put", {"Item": {"pk": "EMAIL#" + loja._resumo(u), "sk": "A", "conta": n}, "ConditionExpression": Attr("pk").not_exists()}),
+                             ("Put", {"Item": c, "ConditionExpression": Attr("pk").not_exists()})):
+        raise Erro("Este nome de usuário já existe. Escolha outro.")
+    return _entrar(sessao, n, c), codigo
 
 
-def confirmar(passe, codigo):
-    """O código digitado no site. Devolve a sessão nova, já dentro da conta, e para onde ir."""
-    n, c, volta = _conferir(passe, codigo)
-    return _entrar(passe, n, c), volta
-
-
-def _conferir(passe, codigo):
-    velho = Erro("Este código venceu ou já foi usado. Peça outro.")
-    if not pedido(passe):
-        raise velho
-    pk = "ENTRAR#" + loja._resumo(passe)
-    try:      # a tentativa é contada antes de conferir: muitas ao mesmo tempo não passam do limite
-        p = loja.tabela.update_item(Key={"pk": pk, "sk": "A"}, UpdateExpression="ADD vezes :u", ExpressionAttributeValues={":u": 1}, ReturnValues="ALL_NEW",
-                                    ConditionExpression=Attr("codigo").exists() & Attr("vezes").lt(TENTATIVAS))["Attributes"]
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            raise Erro("Foram muitas tentativas. Peça outro código.") from None
-        raise
-    if not hmac.compare_digest(p["codigo"], loja._resumo(passe + re.sub(r"\D", "", str(codigo)[:20]))):
-        raise Erro("O código não é este. Confira o e-mail mais recente." if int(p["vezes"]) < TENTATIVAS else "O código não é este, e as tentativas acabaram. Peça outro.")
-    try:
-        loja.tabela.delete_item(Key={"pk": pk, "sk": "A"}, ConditionExpression=Attr("codigo").eq(p["codigo"]))
-    except ClientError as e:
-        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            raise velho from None
-        raise
-    n = _de(p["email"]) or (_criar(p["email"]) if p["criar"] else "")
+def _conferir(de_onde, usuario, senha):
+    """O número da conta e a conta, se o usuário e a senha estão certos. O erro não diz qual dos dois está errado."""
+    u = usuario_certo(usuario)
+    _limite(de_onde, u or "?")
+    n = _de(u) if u else ""
     c = pegar("CONTA#" + n) if n else None
-    if not c:
-        raise velho      # a conta foi apagada enquanto o código estava no caminho
-    return n, c, p["volta"]
+    if not _confere(c and c.get("senha"), senha):
+        raise Erro("O usuário ou a senha não está certo.")
+    return n, c
 
 
-def _criar(email):
-    n, t = secrets.token_hex(12), int(loja.agora())
-    loja.tudo_ou_nada(("Put", {"Item": {"pk": "EMAIL#" + loja._resumo(email), "sk": "A", "conta": n}, "ConditionExpression": Attr("pk").not_exists()}),
-                      ("Put", {"Item": {"pk": "CONTA#" + n, "sk": "A", "email": email, "criada": t, "aceitou": t, "vez": 0}, "ConditionExpression": Attr("pk").not_exists()}))
-    return _de(email)      # se dois cadastros chegaram juntos, vale o primeiro
+def entrar(sessao, de_onde, usuario, senha):
+    return _entrar(sessao, *_conferir(de_onde, usuario, senha))
+
+
+def recuperar(sessao, de_onde, usuario, codigo, senha):
+    """Senha nova com o código de recuperação. Tudo o que estava conectado sai, porque a senha pode ter vazado. Devolve a sessão e o código novo."""
+    u = usuario_certo(usuario)
+    _limite(de_onde, u or "?")
+    n = _de(u) if u else ""
+    c = pegar("CONTA#" + n) if n else None
+    dado = loja._resumo("recuperar/" + re.sub(r"[^A-Z0-9]", "", codigo.upper())[-16:])
+    if not hmac.compare_digest((c or {}).get("recuperar", "-" * 64), dado):
+        raise Erro("O usuário ou o código não está certo.")
+    c, novo = _trocar(c, senha, Attr("recuperar").eq(dado))
+    for r in c.get("acessos", ()):
+        _soltar(n, r)
+    return _entrar(sessao, n, c), novo
+
+
+def trocar_senha(sessao, de_onde, atual, senha):
+    """Pela Minha conta. Os outros navegadores saem; os computadores com o jogo continuam. Devolve a sessão e o código novo."""
+    c = minha(sessao)
+    n, c = _conferir(de_onde, c["email"], atual)
+    c, novo = _trocar(c, senha, Attr("senha").eq(c["senha"]))
+    return _entrar(sessao, n, c), novo
+
+
+def _trocar(c, senha, se):
+    guardada, (codigo, resumo) = _senha_nova(c["email"], senha), _codigo_novo()
+    try:
+        c = loja.tabela.update_item(Key={"pk": c["pk"], "sk": "A"}, UpdateExpression="SET senha = :s, recuperar = :r ADD vez :u", ExpressionAttributeValues={":s": guardada, ":r": resumo, ":u": 1},
+                                    ConditionExpression=se, ReturnValues="ALL_NEW")["Attributes"]
+    except ClientError as e:
+        if e.response["Error"]["Code"] == "ConditionalCheckFailedException":      # o mesmo código usado duas vezes ao mesmo tempo
+            raise Erro("A senha já foi trocada. Entre com a nova.") from None
+        raise
+    return c, codigo
 
 
 def _entrar(velha, n, c):
@@ -160,9 +176,9 @@ def minha(sessao):
 
 # ------------------------------------------------------------------ os computadores que entraram pelo lançador
 
-def conectar(passe, codigo, computador):
-    """O código digitado no lançador. Devolve o acesso, que só aquele computador guarda, e a conta."""
-    n, c, _ = _conferir(passe, codigo)
+def conectar(de_onde, usuario, senha, computador):
+    """O usuário e a senha digitados no lançador. Devolve o acesso, que só aquele computador guarda, e a conta."""
+    n, c = _conferir(de_onde, usuario, senha)
     acesso, t = secrets.token_hex(32), int(loja.agora())
     r = loja._resumo(acesso)
     antigos = computadores(c)
@@ -232,14 +248,14 @@ def sair_de_todos(sessao):
 def dados(sessao):
     """Tudo o que o site guarda desta pessoa."""
     c, m = minha(sessao), loja.meus(sessao)
-    return {"email": c["email"], "conta_criada_em": int(c["criada"]), "termos_aceitos_em": int(c["aceitou"]),
+    return {"usuario": c["email"], "conta_criada_em": int(c["criada"]), "termos_aceitos_em": int(c["aceitou"]),
             "compras": [{"tipo": p["tipo"], "valor": p["valor"], "situacao": p["estado"], "criada_em": int(p["criado"]), **({"paga_em": int(p["pago_em"])} if "pago_em" in p else {})} for p in m["pedidos"]],
             "computadores": [{"nome": a["computador"], "entrou_em": int(a["criado"])} for a in computadores(c)],
             "cupons": [loja.bonito(k.get("mostra", k["n"])) for k in m["chaves"]]}
 
 
 def apagar(sessao):
-    """Some com a conta, o e-mail e o jogador dela. Os cupons continuam valendo para quem os anotou, e a compra fica pelo prazo dos impostos."""
+    """Some com a conta, o nome de usuário e o jogador dela. Os cupons continuam valendo para quem os anotou, e a compra fica pelo prazo dos impostos."""
     c = minha(sessao)
     if not c:
         return

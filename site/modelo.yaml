@@ -12,7 +12,6 @@ Parameters:
   Vendedor: {Type: String, Default: '', Description: 'Nome e CPF ou CNPJ de quem vende. A lei pede que apareca no site.'}
   Contato: {Type: String, Default: '', AllowedPattern: '|[^@\s]+@[^@\s]+\.[^@\s]+', Description: E-mail de atendimento que aparece no site.}
   BaixarPorDia: {Type: Number, Default: 1000, MinValue: 0, Description: Limite de downloads grandes por dia. Protege a sua conta.}
-  Remetente: {Type: String, Default: '', AllowedPattern: '|[^@\s]+@[^@\s]+\.[^@\s]+', Description: 'E-mail que envia os codigos de entrada, ja confirmado no Amazon SES. Vazio, o site fica sem contas.'}
 Conditions:
   TemImagem: !Not [!Equals [!Ref Imagem, '']]
 Resources:
@@ -206,11 +205,7 @@ Resources:
               - Effect: Allow
                 Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem', 'dynamodb:BatchGetItem']
                 Resource: !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${Tabela}'
-                Condition: {'ForAllValues:StringLike': {'dynamodb:LeadingKeys': ['SESSAO#*', 'PEDIDO#*', 'CHAVE#*', 'VALE#*', 'LIMITE#*', 'CONTA#*', 'EMAIL#*', 'ENTRAR#*', 'ACESSO#*', SITE]}}
-              - Effect: Allow
-                Action: 'ses:SendEmail'
-                Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:*'
-                Condition: {StringEquals: {'ses:FromAddress': !Ref Remetente}}
+                Condition: {'ForAllValues:StringLike': {'dynamodb:LeadingKeys': ['SESSAO#*', 'PEDIDO#*', 'CHAVE#*', 'VALE#*', 'LIMITE#*', 'CONTA#*', 'EMAIL#*', 'ACESSO#*', SITE]}}
               - {Effect: Allow, Action: 'ssm:GetParameters', Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/*'}
               - Effect: Allow
                 Action: 'kms:Decrypt'
@@ -237,7 +232,6 @@ Resources:
           VENDEDOR: !Ref Vendedor
           CONTATO: !Ref Contato
           BAIXAR_POR_DIA: !Ref BaixarPorDia
-          REMETENTE: !Ref Remetente
   Ligacao:
     Type: AWS::ApiGatewayV2::Integration
     Condition: TemImagem

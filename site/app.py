@@ -137,15 +137,13 @@ def _semente(p, d):
 
 
 def conta_do_lancador(p):
-    """O lançador entra na conta. Nada disto usa cookie: quem prova quem é são o passe e, depois, o acesso."""
+    """O lançador entra na conta. Nada disto usa cookie: quem prova quem é são a senha e, depois, o acesso."""
     diz = lambda d, codigo=200: Resposta(json.dumps(d, ensure_ascii=False), codigo, JSON)
     try:
         d = json.loads(p.corpo[:2000])
         if p.caminho == "/api/entrar":
-            return diz({"passe": conta.pedir("", p.de_onde, d["email"])})
-        if p.caminho == "/api/entrar/codigo":
-            acesso, c = conta.conectar(str(d["passe"])[:100], d["codigo"], d.get("computador", ""))
-            return diz({"acesso": acesso, "email": c["email"]})
+            acesso, c = conta.conectar(p.de_onde, d["usuario"], str(d["senha"]), d.get("computador", ""))
+            return diz({"acesso": acesso, "usuario": c["email"]})
         if p.caminho == "/api/sair":
             conta.desligar(d["acesso"])
             return diz({})
@@ -156,7 +154,7 @@ def conta_do_lancador(p):
             conta.trazer(c, d.get("chave"), _semente(p, d))
         except loja.Erro:
             pass      # um cupom que não vale mais não impede de entrar
-        return diz({"email": c["email"], "jogo": bool(conta.cupom_de(conta.do_computador(d["acesso"]) or c))})
+        return diz({"usuario": c["email"], "jogo": bool(conta.cupom_de(conta.do_computador(d["acesso"]) or c))})
     except loja.Erro as e:
         return diz({"erro": str(e)}, 400)
     except (ValueError, KeyError, TypeError):
@@ -229,7 +227,7 @@ def atender(p):
         if c == "/vip":      # quem tem um jogo antigo ainda pode clicar no botão que saiu
             return ir("/")
         if c == "/versao.json":
-            return Resposta(json.dumps({**VERSAO, "novidades": paginas.NOVIDADES[:3], "site": ler("versao.txt").strip(), "contas": conta.ligada()}, ensure_ascii=False), tipo=JSON)
+            return Resposta(json.dumps({**VERSAO, "novidades": paginas.NOVIDADES[:3], "site": ler("versao.txt").strip(), "login": conta.ligada()}, ensure_ascii=False), tipo=JSON)
         if c.startswith("/arquivo/"):
             return arquivo(c[9:]) or nada()
         if c in ("/baixar/windows", "/baixar/linux", "/baixar/outro"):
@@ -256,14 +254,14 @@ def atender(p):
         return Resposta("{}", 200 if bom else 401, JSON)
     if c == "/api/baixar":
         return lancador(p)
-    if conta.ligada() and c in ("/api/entrar", "/api/entrar/codigo", "/api/conta", "/api/sair"):
+    if conta.ligada() and c in ("/api/entrar", "/api/conta", "/api/sair"):
         return conta_do_lancador(p)
     if not p.daqui():
         return Resposta(paginas.recado("Pedido recusado", "Este pedido não veio de uma página do site."), 403)
     return loja_post(p, c, p.campos())
 
 
-CONTAS = ("/criar-conta", "/entrar", "/entrar/codigo", "/conta", "/conta/dados")
+CONTAS = ("/criar-conta", "/entrar", "/entrar/senha", "/conta", "/conta/dados")
 
 
 def _falta_entrar(p):
@@ -275,9 +273,8 @@ def conta_get(p, c):
     eu = conta.minha(p.sessao)
     if c in ("/criar-conta", "/entrar"):
         return ir("/conta") if eu else Resposta(paginas.entrar(c == "/criar-conta", volta=p.q.get("volta", "")))
-    if c == "/entrar/codigo":
-        x = conta.pedido(p.sessao)
-        return Resposta(paginas.codigo(x)) if x else ir("/conta" if eu else "/entrar")
+    if c == "/entrar/senha":
+        return Resposta(paginas.esqueci())
     if not eu:
         return ir("/entrar")
     if c == "/conta/dados":
@@ -286,24 +283,30 @@ def conta_get(p, c):
 
 
 def conta_post(p, c, d):
-    if c in ("/criar-conta", "/entrar"):
-        criar = c == "/criar-conta"
-        try:
-            if criar and d.get("aceito") != "sim":
+    u, senha, volta = d.get("usuario", "")[:60], d.get("senha", ""), d.get("volta", "")
+    volta = volta if volta in conta.VOLTAS else "/conta"
+    try:
+        if c == "/criar-conta":
+            if d.get("aceito") != "sim":
                 raise loja.Erro("Marque a caixa para continuar.")
-            return _com_sessao(p, "/entrar/codigo", conta.pedir(p.sessao, p.de_onde, d.get("email", "")[:300], criar, d.get("volta", "")))
-        except loja.Erro as e:
-            return Resposta(paginas.entrar(criar, d.get("email", "")[:254], str(e), d.get("volta", "")), 400)
-    if c == "/entrar/codigo":
-        x = conta.pedido(p.sessao)
-        try:
-            sessao, volta = conta.confirmar(p.sessao, d.get("codigo", ""))
-            return _com_sessao(p, volta, sessao)
-        except loja.Erro as e:
-            return Resposta(paginas.codigo(x, str(e)) if x else paginas.entrar(False, erro=str(e)), 400)
+            sessao, codigo = conta.criar(p.sessao, p.de_onde, u, senha)
+            return _com_sessao(p, volta, sessao, paginas.guarde(codigo, "Conta criada", volta))
+        if c == "/entrar":
+            return _com_sessao(p, volta, conta.entrar(p.sessao, p.de_onde, u, senha))
+        if c == "/entrar/senha":
+            sessao, codigo = conta.recuperar(p.sessao, p.de_onde, u, d.get("codigo", "")[:60], senha)
+            return _com_sessao(p, volta, sessao, paginas.guarde(codigo, "Senha trocada"))
+    except loja.Erro as e:
+        return Resposta(paginas.esqueci(u, str(e)) if c == "/entrar/senha" else paginas.entrar(c == "/criar-conta", u, str(e), volta), 400)
     eu = conta.minha(p.sessao)
     if not eu:
         return ir("/entrar")
+    if c == "/conta/senha":
+        try:
+            sessao, codigo = conta.trocar_senha(p.sessao, p.de_onde, d.get("atual", ""), d.get("senha", ""))
+            return _com_sessao(p, "/conta", sessao, paginas.guarde(codigo, "Senha trocada"))
+        except loja.Erro as e:
+            return Resposta(paginas.minha_conta(eu, loja.meus(p.sessao), str(e), True), 400)
     if c == "/conta/sair":
         loja.sair(p.sessao)
         return _com_sessao(p, "/", "")
@@ -324,8 +327,8 @@ def conta_post(p, c, d):
     return nada()
 
 
-def _com_sessao(p, para, sessao):
-    r = ir(para)
+def _com_sessao(p, para, sessao, pagina=""):
+    r = Resposta(pagina) if pagina else ir(para)
     fim = ("; Secure" if p.https else "") + "; HttpOnly; SameSite=Lax; Path=/; Max-Age="
     r.biscoitos.append(f"{p.nome}={sessao}{fim}{loja.DIAS_SESSAO * loja.DIA if sessao else 0}")
     return r

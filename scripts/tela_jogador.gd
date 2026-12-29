@@ -142,7 +142,7 @@ static func _caixa(marcada: bool) -> ImageTexture:
 
 func abrir() -> void:
 	_primeira = not Rede.respondeu
-	_convite.text = CONVITE.replace("Não pedimos e-mail nem senha, e recomendamos", "Este computador está na sua conta. O e-mail não aparece para ninguém. Recomendamos") if Rede.na_conta() else CONVITE
+	_convite.text = CONVITE.replace("Não pedimos e-mail nem senha, e recomendamos", "Este computador está na sua conta. O usuário dela não aparece para ninguém. Recomendamos") if Rede.na_conta() else CONVITE
 	_nome.text = Rede.nome
 	_aceito.button_pressed = Rede.metrica
 	_erro.text = ""

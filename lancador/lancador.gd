@@ -1,7 +1,7 @@
 extends Control
 ## O lançador: procura a versão nova no site, baixa, confere e abre o jogo.
 ## O servidor do jogo diz onde fica o site; assim o site pode mudar de endereço sem trocar o lançador.
-## Baixar e atualizar pedem a conta, com um código por e-mail, ou o cupom, uma vez. Com versão nova no site, a antiga não abre.
+## Baixar e atualizar pedem a conta, com usuário e senha, ou o cupom, uma vez. Com versão nova no site, a antiga não abre.
 ## Para testar neste computador: -- --site=http://127.0.0.1:8080 [--jogar]
 
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
@@ -45,14 +45,12 @@ var _usar: Button
 var _entrar: Button
 var _quem: Label
 var _conta: Control        # a janela de entrar
-var _c_texto: Label
 var _c_erro: Label
-var _c_campo: LineEdit
+var _c_usuario: LineEdit
+var _c_senha: LineEdit
 var _c_ir: Button
-var _c_outro: Button       # criar conta no site, ou pedir outro código
 var _c_volta: Button
-var eu := {}               # a conta: acesso e email
-var _passe := ""           # do código pedido
+var eu := {}               # a conta: acesso e usuario. A senha nunca é guardada
 
 
 func _ready() -> void:
@@ -146,7 +144,7 @@ func _atualizar() -> String:
 	if not eu.is_empty() and _tem_contas():
 		var c := await _mandar("/api/conta", {"acesso": eu.acesso, "chave": str(tem.get("chave", "")), "semente": _semente()})
 		if c.codigo == 200:
-			eu.email = str(c.dados.get("email", ""))
+			eu.usuario = str(c.dados.get("usuario", ""))
 			_gravar_conta()
 		elif c.codigo == 401:
 			_esquecer_conta()
@@ -533,7 +531,7 @@ func _montar_certeza() -> void:
 # ------------------------------------------------------------------ conta
 
 func _tem_contas() -> bool:
-	return novo.get("contas") == true
+	return novo.get("login") == true
 
 
 func _gravar_conta() -> void:
@@ -556,7 +554,7 @@ func _pintar_conta() -> void:
 	_entrar.visible = not eu.is_empty() or _tem_contas()
 	_entrar.text = "Entrar na conta" if eu.is_empty() else "Sair da conta"
 	_quem.visible = not eu.is_empty()
-	_quem.text = str(eu.get("email", ""))
+	_quem.text = ("Conta: " + str(eu.get("usuario", ""))) if not eu.is_empty() else ""
 
 
 func _apertou_conta() -> void:
@@ -576,63 +574,35 @@ func _apertou_conta() -> void:
 
 
 func _abrir_conta() -> void:
-	_pedir_email()
-	_conta.visible = true
-	_c_campo.grab_focus()
-
-
-func _pedir_email() -> void:
-	_passe = ""
-	_c_texto.text = "Escreva o e-mail da sua conta. Enviaremos um código de 6 números. Não há senha."
-	_c_campo.text = ""
-	_c_campo.placeholder_text = "voce@exemplo.com"
-	_c_campo.max_length = 254
-	_c_ir.text = "Receber código"
-	_c_outro.text = "Criar conta no site"
+	_c_senha.text = ""
 	_c_volta.text = "Voltar" if _instalado() or str(tem.get("chave", "")) != "" else "Tenho um cupom"
 	_c_erro.text = _aviso
-
-
-func _pedir_numero(email: String) -> void:
-	_c_texto.text = "Se houver uma conta com %s, o código chegou lá. Ele vale por 10 minutos." % email
-	_c_campo.text = ""
-	_c_campo.placeholder_text = "000000"
-	_c_campo.max_length = 12
-	_c_ir.text = "Entrar"
-	_c_outro.text = "Pedir outro código"
-	_c_erro.text = ""
-	_c_campo.grab_focus()
+	_conta.visible = true
+	(_c_usuario if _c_usuario.text == "" else _c_senha).grab_focus()
 
 
 func _conta_ir() -> void:
 	if _c_ir.disabled:
 		return
-	var t := _c_campo.text.strip_edges()
-	if t == "":
+	var u := _c_usuario.text.strip_edges()
+	if u == "" or _c_senha.text == "":
+		_c_erro.text = "Digite o nome de usuário e a senha."
 		return
 	_c_ir.disabled = true
-	_c_outro.disabled = true
 	_c_erro.text = "Um momento..."
-	if _passe == "":
-		var r := await _mandar("/api/entrar", {"email": t})
-		if r.codigo == 200:
-			_passe = str(r.dados.get("passe", ""))
-			_pedir_numero(t)
-		else:
-			_c_erro.text = str(r.dados.get("erro", "O site não respondeu agora. Tente de novo."))
-	else:
-		var r := await _mandar("/api/entrar/codigo", {"passe": _passe, "codigo": t, "computador": _nome_do_computador()})
-		if r.codigo == 200 and str(r.dados.get("acesso", "")).length() == 64:
-			eu = {"acesso": r.dados.acesso, "email": str(r.dados.get("email", ""))}
-			_gravar_conta()
-			_conta.visible = false
-			_recusa = ""
-			_c_erro.text = ""
-			procurar()
-		else:
-			_c_erro.text = str(r.dados.get("erro", "O site não respondeu agora. Tente de novo."))
+	var r := await _mandar("/api/entrar", {"usuario": u, "senha": _c_senha.text, "computador": _nome_do_computador()})
 	_c_ir.disabled = false
-	_c_outro.disabled = false
+	_c_senha.text = ""
+	if r.codigo == 200 and str(r.dados.get("acesso", "")).length() == 64:
+		eu = {"acesso": r.dados.acesso, "usuario": str(r.dados.get("usuario", ""))}
+		_gravar_conta()
+		_conta.visible = false
+		_recusa = ""
+		_c_erro.text = ""
+		procurar()
+		return
+	_c_erro.text = str(r.dados.get("erro", "O site não respondeu agora. Tente de novo."))
+	_c_senha.grab_focus()
 
 
 ## Para a pessoa reconhecer em Minha conta.
@@ -649,35 +619,37 @@ func _montar_conta() -> void:
 		c.reparent(_conta, false)
 		c.position = Vector2(x, y)
 	por.call(_rotulo("Entrar na sua conta", 0, 0, 700, 34, _cartaz, COURO), 80, 70)
-	_c_texto = _rotulo("", 0, 0, 700, 19, _texto, COURO)
-	_c_texto.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	por.call(_c_texto, 80, 134)
-	_c_texto.size = Vector2(700, 60)
-	_c_campo = _novo_campo("", 254)
-	_c_campo.text_submitted.connect(func(_t: String) -> void: _conta_ir())
-	_por(_c_campo, 0, 0, 440, 52)
-	por.call(_c_campo, 80, 212)
-	_c_ir = _novo_botao("", 0, 0, 220, 52, 19, PASTO, Color.WHITE)
+	var l := _rotulo("Use o usuário e a senha que você criou no site.", 0, 0, 700, 19, _texto, COURO)
+	por.call(l, 80, 126)
+	_c_usuario = _novo_campo("nome de usuário", 20)
+	_por(_c_usuario, 0, 0, 440, 52)
+	por.call(_c_usuario, 80, 176)
+	_c_senha = _novo_campo("senha", 100)
+	_c_senha.secret = true
+	_por(_c_senha, 0, 0, 440, 52)
+	por.call(_c_senha, 80, 242)
+	_c_usuario.text_submitted.connect(func(_t: String) -> void: _c_senha.grab_focus())
+	_c_senha.text_submitted.connect(func(_t: String) -> void: _conta_ir())
+	_c_ir = _novo_botao("Entrar", 0, 0, 220, 52, 21, PASTO, Color.WHITE)
 	_c_ir.pressed.connect(_conta_ir)
-	por.call(_c_ir, 536, 212)
+	por.call(_c_ir, 536, 242)
 	_c_erro = _rotulo("", 0, 0, 700, 17, _forte, Color("b3382c"))
 	_c_erro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	por.call(_c_erro, 80, 282)
+	por.call(_c_erro, 80, 308)
 	_c_erro.size = Vector2(700, 50)
-	_c_outro = _novo_botao("", 0, 0, 250, 48, 18, BRINCO, COURO)
-	_c_outro.pressed.connect(func() -> void:
-		if _passe == "":
-			OS.shell_open(str(tem.site) + "/criar-conta")
-		else:
-			_pedir_email())
-	por.call(_c_outro, 80, 360)
-	_c_volta = _novo_botao("", 0, 0, 220, 48, 18, Color("dff0d3"), COURO)
+	var criar := _novo_botao("Criar conta no site", 0, 0, 240, 48, 18, BRINCO, COURO)
+	criar.pressed.connect(func() -> void: OS.shell_open(str(tem.site) + "/criar-conta"))
+	por.call(criar, 80, 380)
+	var esqueci := _novo_botao("Esqueci a senha", 0, 0, 210, 48, 18, Color("dff0d3"), COURO)
+	esqueci.pressed.connect(func() -> void: OS.shell_open(str(tem.site) + "/entrar/senha"))
+	por.call(esqueci, 336, 380)
+	_c_volta = _novo_botao("", 0, 0, 210, 48, 18, Color("dff0d3"), COURO)
 	_c_volta.pressed.connect(func() -> void:
 		_conta.visible = false
 		_quer_cupom = true
 		if _campo.visible:
 			_campo.grab_focus())
-	por.call(_c_volta, 346, 360)
+	por.call(_c_volta, 562, 380)
 	_conta.visible = false
 
 

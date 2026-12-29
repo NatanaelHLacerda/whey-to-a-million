@@ -36,15 +36,15 @@ Para o jogador existe um código só, o cupom. Ele serve no site, no lançador e
 
 ## Contas
 
-A conta (ficha 09, `conta.py`) guarda as compras e os cupons no e-mail da pessoa. Não há senha: cada entrada pede um código de 6 números, que vale 10 minutos.
+A conta (ficha 09, `conta.py`) guarda as compras, os cupons, o jogador e a partida em um nome de usuário com senha. Nenhum e-mail é pedido nem enviado.
 
-- **Desligada até existir um remetente.** Sem o parâmetro `Remetente` da pilha `whey-site`, o site não mostra nada disto. Ele é um endereço já confirmado no Amazon SES, em São Paulo, com o envio liberado para qualquer pessoa.
+- **Para desligar:** `LIGADA = False` no começo de `conta.py`. O site e o lançador deixam de mostrar a conta, e o cupom continua valendo. É o que se faz quando o jogo for para a Steam, que já tem o login dela.
 - **Com ela ligada**, só se compra dentro da conta. O cupom continua valendo sem conta.
-- **Limites:** 5 códigos por hora por e-mail, 20 por hora por lugar e 1.000 por dia no site inteiro (no começo de `conta.py`).
-- **No lançador:** ele entra por `/api/entrar` e `/api/entrar/codigo` e recebe um acesso só daquele computador, que vale 90 dias sem uso. São até 10 por conta, e cada um se desconecta em Minha conta.
+- **Quem esquece a senha** usa o código de recuperação, mostrado uma vez no cadastro. Sem ele não há volta, nem para você: o banco só guarda a senha e o código embaralhados.
+- **Limites:** por hora, 20 tentativas de entrar por conta, 30 por lugar e 10 cadastros por lugar; 1.000 cadastros por dia no site inteiro.
+- **No lançador:** ele entra por `/api/entrar` e recebe um acesso só daquele computador, que vale 90 dias sem uso. São até 10 por conta, e cada um se desconecta em Minha conta. O lançador de antes da versão 3 não mostra a conta: é preciso instalar o novo.
 - **No jogo:** o acesso vai no lugar da chave. Quem liga a conta ao jogador é o servidor do jogo, em `/conta`; o site não lê dados dos jogadores.
 - **A partida:** o jogo manda uma cópia a cada 2 minutos e ao fechar, para `/nuvem`. Ficam as 3 últimas, e a que perdeu o lugar para outra partida. Só some quando a conta é apagada.
-- **Neste computador:** `python3 local.py` não envia e-mail; o código aparece na janela.
 
 ## Versões novas
 
