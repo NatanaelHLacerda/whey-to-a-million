@@ -12,7 +12,7 @@ const LISTA := [
 	{"nome": "Caminhão cheio", "como": "Venda 100 potes ao todo. Com 100 potes na carga, o caminhão sai sozinho.", "premio": "Trator"},
 	{"nome": "Sem gargalo", "como": "Produza 10 potes por minuto. O GARGALO, no alto da tela, diz o que está segurando a fábrica.", "premio": "Pomar"},
 	{"nome": "Cocho sempre cheio", "como": "Ponha um alimentador a até 5 metros das plataformas com vaca.", "premio": "Galinheiro"},
-	{"nome": "Mão na graxa", "como": "A cada $ 50.000, uma máquina quebra. Aperte 2 e segure a chave inglesa nela.", "premio": "Caixa-d'água"},
+	{"nome": "Mão na graxa", "como": "A cada $ 50.000, uma máquina quebra. Aperte 2 e segure a chave de reparo nela.", "premio": "Caixa-d'água"},
 	{"nome": "Rebanho de 10", "como": "Tenha 10 vacas em plataformas de ordenha.", "premio": "Estufa de mudas"},
 	{"nome": "Linha forte", "como": "Produza 30 potes por minuto.", "premio": "Barco no lago"},
 	{"nome": "Especialista", "como": "Escolha 4 skills.", "premio": "Carroça de leite"},

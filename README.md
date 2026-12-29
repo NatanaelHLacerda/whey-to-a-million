@@ -26,10 +26,10 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 | Comando | Função |
 |---|---|
 | W A S D, espaço | Andar e pular |
-| 1, 2 | Manuseio, chave inglesa |
+| 1, 2, 3 | Pistola de manuseio, chave de reparo, martelo de demolição (segure na peça: ela some e voltam 40% do preço) |
 | Botão esquerdo | Segurar, usar a ferramenta ou colocar a peça comprada. Para mudar uma peça de lugar: segure, leve e solte. Esteira e tubo: clique onde começa e depois em cada ponto do caminho |
 | Botão direito | Lançar o produto, ou cancelar a compra ou a mudança |
-| Roda, R | Aproximar ou afastar; girar a peça ou trocar o lado da esquina |
+| Roda, R | Trocar de ferramenta e, com algo na mão, aproximar ou afastar; girar a peça ou trocar o lado da esquina |
 | E | Despachar o caminhão, encher o cocho |
 | B, Q | Loja; repetir a última compra |
 | G | Vender a peça que está mudando de lugar, ou a vaca que está na mão, por metade do preço |
@@ -40,7 +40,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 | C | Falas prontas para quem está na mesma fazenda |
 | N | Ligar ou desligar o microfone |
 | O | Preferências: voz geral, microfone, volume e quem silenciar |
-| Esc | Menu, e salva a partida |
+| Esc | Menu, e salva a partida. Mostra a produção e o gargalo, e sai da conta |
 
 ## O que já funciona
 
@@ -55,7 +55,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - 16 missões (tecla M), uma por vez. Ensinam o jogo, e cada uma põe um enfeite na fazenda. Não dão dinheiro
 - Patentes (tecla P): Bronze, Prata com $ 1 milhão, Ouro com $ 3 milhões e Diamante com $ 10 milhões. Cada uma muda a fazenda, e a partida continua
 - Loja em cartões, com foto, abas e quanto falta para comprar
-- Árvore de skills: 8 pontos para 12 skills, com aviso grande a cada ponto e a barra da próxima
+- Árvore de skills: 8 pontos para 12 skills, com aviso grande a cada ponto; a próxima aparece na tecla K
 - 1 em cada 20 potes cai nas curvas, mesmo cercadas de peças
 - A esteira que termina na rua, em frente a um caminhão, empilha os potes nele. Com 100, ele sai sozinho; enquanto não volta, os potes esperam na esteira
 - 200 objetos no chão, ou 400 potes ao todo, param as embaladoras, com aviso na tela e em GARGALO

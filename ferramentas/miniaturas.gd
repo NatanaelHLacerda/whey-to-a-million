@@ -1,6 +1,6 @@
 extends Node3D
-## Fotografa cada item da loja e guarda em imagens/loja. Rode de novo se um modelo mudar:
-##   godot res://ferramentas/miniaturas.tscn
+## Fotografa cada item da loja e guarda em imagens/loja, e cada ferramenta em imagens/mao. Rode de novo se um modelo mudar:
+##   godot res://ferramentas/miniaturas.tscn [-- mao]      # mao: só as ferramentas
 func _ready() -> void:
 	var vp := SubViewport.new()
 	vp.size = Vector2i(400, 280)
@@ -22,6 +22,11 @@ func _ready() -> void:
 	var cam := Camera3D.new()
 	cam.fov = 24
 	vp.add_child(cam)
+	await _ferramentas(vp, cam)
+	if "mao" in OS.get_cmdline_user_args():
+		get_tree().quit()
+		return
+	vp.size = Vector2i(400, 280)
 	for id: String in Dados.RACAS.keys() + Dados.PECAS.keys():
 		var n := Node3D.new()
 		vp.add_child(n)
@@ -56,3 +61,39 @@ func _ready() -> void:
 		n.queue_free()
 		await get_tree().process_frame
 	get_tree().quit()
+
+
+## Quadradas, para os lugares da barra.
+func _ferramentas(vp: SubViewport, cam: Camera3D) -> void:
+	vp.size = Vector2i(320, 320)
+	DirAccess.make_dir_recursive_absolute("res://imagens/mao")
+	for i in [1, 2, 3]:
+		var n := Node3D.new()
+		vp.add_child(n)
+		var alvo := Vector3(0, 0.0, 0)
+		var de := Vector3(0.1, 0.12, -1.0)
+		var longe := 1.7
+		match i:
+			1:
+				Fazenda3D.por(n, "mao/puxador", Vector3.ZERO, false)
+				alvo = Vector3(0, -0.06, 0.0)
+				de = Vector3(-1.0, 0.3, -0.45)
+			2:
+				Fazenda3D.por(n, "mao/chave_inglesa", Vector3.ZERO, false)
+				n.rotation_degrees.z = -50
+			3:
+				Jogador.por_martelo(n)
+				n.rotation_degrees.z = -50
+		cam.look_at_from_position(alvo + de.normalized() * longe, alvo)
+		for q in 6:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var foto := vp.get_texture().get_image()
+		var usado := foto.get_used_rect()
+		var lado := maxi(usado.size.x, usado.size.y) + 4
+		var meio := Image.create_empty(lado, lado, false, foto.get_format())      # a ferramenta no meio, enchendo a foto
+		meio.blit_rect(foto, usado, (Vector2i(lado, lado) - usado.size) / 2)
+		meio.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+		meio.save_png("res://imagens/mao/%d.png" % i)
+		n.queue_free()
+		await get_tree().process_frame

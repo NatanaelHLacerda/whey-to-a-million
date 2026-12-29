@@ -159,14 +159,14 @@ func comprar(tipo: String, n := 1) -> bool:
 	return true
 
 
-## Quanto volta ao vender uma unidade: metade do que custaria a última comprada. O que veio de graça não volta.
-func revenda(tipo: String, depois := 0) -> float:
+## Quanto volta ao vender uma unidade: uma parte do que custaria a última comprada. O que veio de graça não volta.
+func revenda(tipo: String, depois := 0, parte := Dados.REVENDA) -> float:
 	var n: int = compradas.get(tipo, 0) - depois
-	return floorf(preco(tipo, -1 - depois) * Dados.REVENDA) if n > (1 if tipo == "posto" else 0) else 0.0
+	return floorf(preco(tipo, -1 - depois) * parte) if n > (1 if tipo == "posto" else 0) else 0.0
 
 
-func devolver(tipo: String) -> float:
-	var valor := revenda(tipo)
+func devolver(tipo: String, parte := Dados.REVENDA) -> float:
+	var valor := revenda(tipo, 0, parte)
 	if valor > 0.0:
 		compradas[tipo] -= 1
 	elif tipo in Dados.COM_METROS_GRATIS:

@@ -713,17 +713,18 @@ func nao_vende(o: Object) -> String:
 
 
 ## Quanto volta pela peça, com as vacas que estão nela.
-func valor_de_venda(o: Object) -> float:
+func valor_de_venda(o: Object, parte := Dados.REVENDA) -> float:
 	if o is Vaca:
-		return Partida.revenda(o.raca)
-	var total := Partida.revenda(o.tipo)
+		return Partida.revenda(o.raca, 0, parte)
+	var total := Partida.revenda(o.tipo, 0, parte)
 	for i in o.vacas.size():
-		total += Partida.revenda(o.vacas[i].raca, i)
+		total += Partida.revenda(o.vacas[i].raca, i, parte)
 	return total
 
 
-## Vende a peça ou a vaca que está na mão do jogador.
-func vender(o: Object) -> bool:
+## Vende a peça ou a vaca que está na mão do jogador, ou a peça que o martelo acabou de tirar do lugar.
+func vender(o: Object, martelo := false) -> bool:
+	var parte := Dados.REVENDA_MARTELO if martelo else Dados.REVENDA
 	var motivo := nao_vende(o)
 	if motivo != "":
 		Partida.aviso.emit(motivo + ": não dá para vender")
@@ -731,19 +732,34 @@ func vender(o: Object) -> bool:
 	var volta := 0.0
 	var nome: String = o.nome()
 	for v: Vaca in ([o] if o is Vaca else o.vacas.duplicate()):
-		volta += Partida.devolver(v.raca)
+		volta += Partida.devolver(v.raca, parte)
 		vacas.erase(v)
 		v.queue_free()
 	if o is Peca:
-		volta += Partida.devolver(o.tipo)
+		volta += Partida.devolver(o.tipo, parte)
 		_racao_vista.erase(o)
 		if o.caminhao:
 			o.caminhao.queue_free()
 		o.queue_free()
-	Partida.aviso.emit("Você vendeu: %s, por %s" % [nome, Dados.dinheiro(volta)] if volta > 0.0 else "Você tirou: %s. Veio de graça, então não volta dinheiro" % nome)
+	Partida.aviso.emit("Você %s: %s, por %s" % ["demoliu" if martelo else "vendeu", nome, Dados.dinheiro(volta)] if volta > 0.0 else "Você tirou: %s. Veio de graça, então não volta dinheiro" % nome)
 	recalcular()
 	Partida.mudou.emit()
 	return true
+
+
+## Por que o martelo não derruba esta peça, ou nada.
+func nao_demole(p: Peca) -> String:
+	if p.caminhao and (p.caminhao.fora or p.caminhao.potes > 0):
+		return "Só dá para demolir o caminhão parado e vazio"
+	return nao_vende(p)
+
+
+## O martelo derruba a peça ali mesmo, com as vacas que estão nela.
+func demolir(p: Peca) -> bool:
+	if nao_demole(p) != "":
+		return false
+	retirar(p)
+	return vender(p, true)
 
 
 ## Tira a peça do mapa enquanto o jogador a carrega. Ela para de produzir, e as vacas vão junto.
@@ -1328,7 +1344,7 @@ func _quebrar(numero: int) -> void:
 	var p: Peca = l[hash([Partida.numero, numero]) % l.size()]
 	p.quebrada = true
 	p.conserto = 0.0
-	Partida.aviso.emit(p.nome() + " quebrou! Use a chave inglesa [2]")
+	Partida.aviso.emit(p.nome() + " quebrou! Use a chave de reparo [2]")
 
 
 ## Um aviso só por vez para todas as plataformas, para não encher a tela.

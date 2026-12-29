@@ -37,6 +37,7 @@ const VAO_POTE := 0.49           # metros entre potes na esteira: dá 120 potes/
 const PILHA := 20
 const QUEBRA_A_CADA := 50_000.0  # até a meta. Depois, dobra a cada patente: senão a fábrica grande quebraria sem parar
 const REVENDA := 0.5             # do preço da última unidade comprada
+const REVENDA_MARTELO := 0.4     # demolir é mais rápido que desmontar, e volta menos: 60% abaixo do preço
 
 # Jogador
 const VELOCIDADE := 5.0
@@ -96,6 +97,8 @@ const SEGUNDOS_POR_HORA := 60.0
 # Escolhas do protótipo: o GDD não define estes valores
 const RECEPTOR_L := 600.0        # leite que cabe parado em um receptor
 const CONSERTO_S := 3.0          # tempo segurando a chave inglesa
+const DEMOLIR_S := 1.0           # tempo segurando o martelo
+const DEMOLIR_METRO_S := 0.3     # em cada metro de esteira ou tubo
 
 ## racao: custo de água + ração a cada 50 L. extra_s: tempo que produz com o cocho vazio.
 const RACAS := {

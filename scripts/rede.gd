@@ -213,6 +213,44 @@ func _sair_da_conta() -> void:
 		novo_jogador()
 
 
+## O nome de usuário que o lançador anotou, ou vazio.
+func usuario() -> String:
+	var j := JSON.new()
+	if FileAccess.file_exists(conta_em) and j.parse(FileAccess.get_file_as_string(conta_em)) == OK and j.data is Dictionary:
+		return str(j.data.get("usuario", ""))
+	return ""
+
+
+## Sair pelo menu do jogo. A partida vai para a conta antes; sem internet, ela continua neste computador e vai quando a pessoa entrar de novo.
+func deixar_conta() -> void:
+	nuvem._fechando = true
+	await get_tree().process_frame
+	await nuvem._ultima()
+	await _avisar_site("/api/sair", {"acesso": acesso})      # se não chegar, dá para desligar em Minha conta
+	if FileAccess.file_exists(conta_em):
+		DirAccess.remove_absolute(conta_em)
+	nuvem._fechando = false
+	var l := lancador()
+	if l != "" and OS.create_process(l, []) > 0:
+		get_tree().quit()
+		return
+	carregar()
+	recarregar.call()
+
+
+func _avisar_site(rota: String, corpo: Dictionary) -> void:
+	if site == "":
+		return
+	var h := HTTPRequest.new()
+	h.timeout = 4.0
+	h.use_threads = true
+	h.max_redirects = 0
+	add_child(h)
+	if h.request(site + rota, ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify(corpo)) == OK:
+		await h.request_completed
+	h.queue_free()
+
+
 func _vestir(n: String, p: int) -> void:
 	nome = n
 	porta = p

@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 PORTA, VERSAO = int(sys.argv[1]), sys.argv[2]
 JOGO, MOTOR = b"jogo novo" * 50_000, b"motor novo" * 50_000
 ARQUIVOS = {"jogo.pck": JOGO, "motor.gz": gzip.compress(MOTOR), "torto.pck": b"x" + JOGO[1:]}
-estado = {"torto": False, "pedidos": []}
+estado = {"torto": False, "pedidos": [], "saiu": []}
 
 
 def versao():
@@ -30,11 +30,14 @@ class Site(BaseHTTPRequestHandler):
         if c in ("torto", "certo"):
             estado["torto"] = c == "torto"
         if c == "pedidos":
-            return self._diz(200, {"pedidos": estado["pedidos"]})
+            return self._diz(200, {"pedidos": estado["pedidos"], "saiu": estado["saiu"]})
         self._diz(200, ARQUIVOS[c] if c in ARQUIVOS else versao())
 
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/sair":
+            estado["saiu"].append(d["acesso"])
+            return self._diz(200, {})
         if d["chave"] != "ABCD2345EFGH6789" or len(d.get("semente", "")) != 64:
             return self._diz(403, {"erro": "Este cupom não vale. Confira as letras.", "chave": False})
         estado["pedidos"].append(d["arquivo"])

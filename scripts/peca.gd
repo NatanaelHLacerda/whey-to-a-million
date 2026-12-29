@@ -94,7 +94,7 @@ func nome() -> String:
 
 func descricao() -> String:
 	if quebrada:
-		return nome() + ": quebrada. Use a chave inglesa [2]"
+		return nome() + ": quebrada. Use a chave de reparo [2]"
 	if falta != "":
 		return "%s sem operar: %s" % [nome(), falta]
 	match tipo:
@@ -269,7 +269,7 @@ func parada() -> bool:
 	return quebrada
 
 
-## A chave inglesa conserta a quebra.
+## A chave de reparo conserta a quebra.
 func usar_chave(dt: float) -> void:
 	conserto += dt
 	if conserto >= Dados.CONSERTO_S:

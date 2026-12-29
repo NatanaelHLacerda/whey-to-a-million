@@ -20,7 +20,7 @@ const FORA := {
 	"vaca": ["cercado", "segurado", "postos", "_anima"],
 	"produto": ["segurado", "espera"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
-	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "vista", "corpo", "_fora"],
+	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "_na_marreta", "_golpes", "_derrubou", "vista", "corpo", "_fora"],
 }
 
 static var arquivo := "user://partida.save"
@@ -250,7 +250,7 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 	for i in sobraram:      # em pé, perto da cerca
 		mundo.criar_produto(mundo.ENTRADA + Vector3(-6.0 + (i % 24) * 0.5, 0.02 + (i / 96) * 0.43, 2.5 + (i / 24 % 4) * 0.5))
 	_por(mundo.jogador, JOGADOR, d.jogador)
-	mundo.jogador.trocar(mini(mundo.jogador.ferramenta, 2))
+	mundo.jogador.trocar(mundo.jogador.ferramenta if mundo.jogador.ferramenta <= 2 else 1)      # ninguém abre a partida com o martelo na mão
 	mundo.jogador.camera.rotation.x = d.olhar
 	for i in d.vacas.size():     # a vaca que estava na mão em cima de um cercado entra nele, como ao soltar
 		if d.vacas[i].na_mao:

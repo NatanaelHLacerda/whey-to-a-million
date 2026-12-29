@@ -1,6 +1,6 @@
 class_name Jogador
 extends CharacterBody3D
-## Primeira pessoa, ou terceira com F5. Ferramentas: 1 manuseio, 2 chave inglesa.
+## Primeira pessoa, ou terceira com F5. Ferramentas: 1 pistola de manuseio, 2 chave de reparo, 3 martelo de demolição.
 
 const SENSIBILIDADE := 0.0022
 const LANCAR := 9.0
@@ -34,6 +34,9 @@ var _molde2 := MeshInstance3D.new()      # o pedaço antes da esquina
 var _seta: MeshInstance3D
 var _raio: MeshInstance3D
 var _modelos := {}
+var _na_marreta: Peca = null     # a peça que está levando marteladas
+var _golpes := 0.0               # há quantos segundos
+var _derrubou := ""              # o tipo do que acabou de cair, até soltar o botão
 
 
 func _init() -> void:
@@ -88,7 +91,7 @@ func _ready() -> void:
 
 
 func _montar_modelos() -> void:
-	for i in [1, 2]:
+	for i in [1, 2, 3]:
 		var n := Node3D.new()
 		n.position = Vector3(0.34, -0.27, -0.62)
 		n.scale = Vector3.ONE * 0.62
@@ -96,6 +99,24 @@ func _montar_modelos() -> void:
 		_modelos[i] = n
 	Fazenda3D.por(_modelos[1], "mao/puxador", Vector3.ZERO, false)
 	Fazenda3D.por(_modelos[2], "mao/chave_inglesa", Vector3.ZERO, false)
+	por_martelo(_modelos[3])
+
+
+## Marreta de cabo de madeira, inclinada como a chave.
+static func por_martelo(pai: Node3D) -> void:
+	var n := Node3D.new()
+	n.rotation_degrees = Vector3(-20, 0, 18)
+	pai.add_child(n)
+	Malhas.cilindro(n, 0.021, 0.46, Vector3(0, -0.02, 0), Color("9a6b3f"), Vector3.ZERO, 0.018)
+	Malhas.cilindro(n, 0.028, 0.035, Vector3(0, -0.245, 0), Color("6b4526"))
+	for i in 4:      # pano na pegada
+		Malhas.cilindro(n, 0.0265, 0.022, Vector3(0, -0.2 + i * 0.027, 0), Color("cdb98a"), Vector3(0, 0, 6 if i % 2 else -5))
+	Malhas.caixa(n, Vector3(0.15, 0.085, 0.085), Vector3(0, 0.2, 0), Color("6d7674"))
+	Malhas.caixa(n, Vector3(0.05, 0.093, 0.093), Vector3(0, 0.2, 0), Color("8f3b26"))
+	for x: float in [-1.0, 1.0]:
+		Malhas.cilindro(n, 0.047, 0.03, Vector3(x * 0.086, 0.2, 0), Color("6d7674"), Vector3(0, 0, 90))
+		Malhas.cilindro(n, 0.056, 0.042, Vector3(x * 0.118, 0.2, 0), Color("9aa3a1"), Vector3(0, 0, 90))
+	Malhas.cilindro(n, 0.015, 0.02, Vector3(0, 0.25, 0), Color("c9955c"))
 
 
 func livre() -> bool:
@@ -163,16 +184,25 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: _botao_esquerdo(e.pressed)
 			MOUSE_BUTTON_RIGHT: _botao_direito(e.pressed)
-			MOUSE_BUTTON_WHEEL_UP: distancia = minf(alcance(), distancia + 0.3)
-			MOUSE_BUTTON_WHEEL_DOWN: distancia = maxf(1.4, distancia - 0.3)
+			MOUSE_BUTTON_WHEEL_UP: _rodar(-1, e.pressed)
+			MOUSE_BUTTON_WHEEL_DOWN: _rodar(1, e.pressed)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_1: trocar(1)
 			KEY_2: trocar(2)
+			KEY_3: trocar(3)
 			KEY_R: _girar()
 			KEY_E: interagir()
 			KEY_Q: repetir_compra()
 			KEY_G: vender()
+
+
+## A roda passa de uma ferramenta para a outra. Com algo na mão, aproxima ou afasta.
+func _rodar(para: int, apertou := true) -> void:
+	if segurando:
+		distancia = clampf(distancia - para * 0.3, 1.4, alcance())
+	elif apertou and construindo == "":
+		trocar(posmod(ferramenta - 1 + para, Barra.FERRAMENTAS.size()) + 1)
 
 
 func _botao_esquerdo(apertou: bool) -> void:
@@ -496,6 +526,8 @@ func _physics_process(dt: float) -> void:
 	alvo = segurando if segurando else mirar()
 	if livre() and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		usar(dt)
+	else:
+		_parar_marreta()
 
 
 func _process(_dt: float) -> void:
@@ -503,6 +535,7 @@ func _process(_dt: float) -> void:
 		corpo.cara = Rede.cara
 		corpo._mexer(Vector2(velocity.x, velocity.z).length(), 0.0 if is_on_floor() else absf(velocity.y) + 1.3)
 		_por_camera()
+	_modelos[3].rotation.x = -absf(sin(_golpes * TAU * 1.5)) * 0.9      # a batida
 	_mostrar_molde()
 	_raio.visible = segurando != null and is_instance_valid(segurando)
 	if _raio.visible:
@@ -513,10 +546,58 @@ func _process(_dt: float) -> void:
 		_raio.global_basis = Basis(Quaternion(Vector3.UP, eixo)).scaled_local(Vector3(1, a.distance_to(b), 1))
 
 
-## Botão esquerdo segurado com a chave.
+## Botão esquerdo segurado com a chave ou com o martelo.
 func usar(dt: float) -> void:
 	if ferramenta == 2 and alvo is Peca and alvo.parada():
 		alvo.usar_chave(dt)
+	elif ferramenta == 3:
+		_martelar(dt)
+
+
+## A peça na mira do martelo. O caminhão extra é a vaga dele; o primeiro caminhão não tem vaga e fica.
+func _a_demolir() -> Peca:
+	if ferramenta != 3:
+		return null
+	return alvo if alvo is Peca else alvo.vaga if alvo is Caminhao else null
+
+
+func _tempo_de_demolir(p: Peca) -> float:
+	return Dados.DEMOLIR_METRO_S if p.tipo in Dados.POR_METRO else Dados.DEMOLIR_S
+
+
+## Segurar derruba uma peça só. Esteira e tubo vão metro a metro, para limpar uma linha inteira de uma vez.
+func _martelar(dt: float) -> void:
+	var p := _a_demolir()
+	if p != _na_marreta:
+		_na_marreta = p
+		_golpes = 0.0
+	if not p or mundo.nao_demole(p) != "" or _derrubou != "" and not (p.tipo == _derrubou and p.tipo in Dados.POR_METRO):
+		_golpes = 0.0
+		return
+	_golpes += dt
+	if _golpes < _tempo_de_demolir(p):
+		return
+	_derrubou = p.tipo
+	_na_marreta = null
+	_golpes = 0.0
+	alvo = null
+	mundo.demolir(p)
+
+
+func _parar_marreta() -> void:
+	_na_marreta = null
+	_golpes = 0.0
+	_derrubou = ""
+
+
+func _dica_do_martelo(p: Peca) -> String:
+	var motivo: String = mundo.nao_demole(p)
+	if motivo != "":
+		return motivo if p.caminhao else "%s   •   %s: não dá para demolir" % [p.nome(), motivo]
+	if _golpes > 0.0 and p == _na_marreta:
+		return "Demolindo: %d%%" % int(_golpes / _tempo_de_demolir(p) * 100.0)
+	var volta: float = mundo.valor_de_venda(p, Dados.REVENDA_MARTELO)
+	return "Segure para demolir: %s%s   •   %s" % [p.nome(), "" if p.vacas.is_empty() else " com a vaca" if p.vacas.size() == 1 else " com as %d vacas" % p.vacas.size(), "volta " + Dados.dinheiro(volta) if volta > 0.0 else "veio de graça, não volta dinheiro"]
 
 
 func mirar() -> Object:
@@ -565,6 +646,8 @@ func dica() -> String:
 			var c: Peca = mundo.cercado_em(segurando.global_position, segurando.raca)
 			return "Leve a vaca até uma plataforma de ordenha vazia" + _dica_venda() if not c else ("Solte agora: ela entra na plataforma" if c.vagas_para(segurando.raca) > 0 else "Esta plataforma está cheia")
 		return "Solte sobre o caminhão para vender   •   botão direito lança"
+	if _a_demolir():
+		return _dica_do_martelo(_a_demolir())
 	if alvo is Vaca:
 		return "%s: %d L%s" % [alvo.nome(), int(alvo.leite), "" if alvo.cercado else ". Leve para uma plataforma de ordenha"]
 	if alvo is Produto:

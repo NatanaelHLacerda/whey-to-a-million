@@ -863,7 +863,7 @@ func _falhas_e_meta() -> void:
 	m.jogador.alvo = q[0]
 	for i in 185:
 		m.jogador.usar(1.0 / 60.0)
-	ok(not q[0].quebrada, "chave inglesa conserta")
+	ok(not q[0].quebrada, "a chave de reparo conserta")
 	Partida.tempo = 7500.0
 	Rede.relogio = _relogio
 	Partida.inicio = _relogio() - 9000.0
@@ -1475,7 +1475,7 @@ func _reabrir_e_produzir() -> void:
 	Salvo.guardar(antiga, true)
 	_reabrir(false)
 	m.hud.continuar()
-	ok(m.quantas("posto") == 1 and Partida.saldo == 12.0 and m.jogador.ferramenta == 2 and Partida.mudou_versao, "partida antiga, com balde: abre, ganha o posto e não fica presa")
+	ok(m.quantas("posto") == 1 and Partida.saldo == 12.0 and m.jogador.ferramenta == 1 and Partida.mudou_versao, "partida antiga, com balde: abre, ganha o posto e não fica presa")
 	m.prender_vaca(m.vacas[0], m.pecas[0])
 	await passos(50)
 	ok(m.produtos.size() == 1, "e volta a produzir")
@@ -2208,7 +2208,10 @@ func _missoes() -> void:
 	await novo_mundo(true)
 	var saldo := Partida.saldo
 	await passos(1.2)
-	ok(Partida.missao == 0 and "1 DE 16" in m.hud._mi_num.text and m.hud._mi_nome.text == "Primeiro pote", "começa na missão 1, mostrada na tela")
+	m.hud.abrir_missoes(true)
+	ok(Partida.missao == 0 and "1 DE 16" in m.hud._mi_num.text and m.hud._mi_nome.text == "Primeiro pote" and "tubo" in m.hud._mi_como.text and m.hud._mi_num.is_visible_in_tree(), "começa na missão 1, e a tecla M diz como fazer")
+	m.hud.abrir_missoes(false)
+	ok(not m.hud._mi_num.is_visible_in_tree(), "com a tela fechada, a missão não ocupa lugar")
 	m.prender_vaca(m.vacas[0], m.pecas[0])
 	m.jogador.pegar(m.criar_produto(Vector3(7, 1, 15)))
 	m._missao_espera = 0.0
@@ -2250,6 +2253,7 @@ func _missoes() -> void:
 	await _cumpriu(5, "raça nova")
 	Partida.potes_vendidos = 99
 	await passos(1)
+	m.hud._pintar_missao()
 	ok(Partida.missao == 6 and is_equal_approx(m.hud._mi_barra.value, 99.0) and "99 de 100" in m.hud._mi_premio.text, "a barra mostra 99 de 100 potes")
 	Partida.potes_vendidos = 100
 	m._missao_espera = 0.0
@@ -2299,6 +2303,7 @@ func _missoes() -> void:
 	m._missao_espera = 0.0
 	await _cumpriu(15, "50 vacas")
 	await passos(1)
+	m.hud._pintar_missao()
 	ok(m.hud._mi_nome.text == "Todas cumpridas!", "no fim, a tela diz que todas foram cumpridas")
 	# tela das missões e passeio até o prêmio
 	m.hud.abrir_missoes(true)
@@ -2682,6 +2687,11 @@ func _atualizar_sozinho(t: TelaAtualizar) -> void:
 	ok(await a.atualizar() == "" and tem.call(a.exe) == "motor novo" and tem.call(a.pck()) == "jogo novoj" and arquivos.call() == 2, "com o cupom que o lançador guardou, troca os dois arquivos")
 	ok(partes[-1] == 1.0 and partes.min() >= 0.0 and partes.max() <= 1.0, "a barra anda até o fim")
 	ok(OS.get_name() != "Linux" or FileAccess.get_unix_permissions(a.exe) & 0x40, "o programa novo pode ser executado")
+	var site_antes := Rede.site
+	Rede.site = a.site
+	await Rede._avisar_site("/api/sair", {"acesso": "9".repeat(64)})
+	Rede.site = site_antes
+	ok((await a._pedir(a.site + "/pedidos")).dados.saiu == ["9".repeat(64)], "ao sair da conta, o jogo avisa o site")
 	por.call(a.pck(), "jogo velho")
 	DirAccess.remove_absolute(a.ficha)
 	ok(a.usar_cupom("abcd-2345-efgh-6789") and await a.atualizar() == "", "o cupom digitado também serve")
@@ -3024,6 +3034,7 @@ func _consertos() -> void:
 	ok(not m.vender(m.vacas[0]) and "[G]" not in j.dica(), "a única vaca não é vendida")
 	j.largar()
 	await passos(1)
+	await _martelo()
 
 	print("Quebras")
 	await novo_mundo(true)
@@ -3104,6 +3115,109 @@ func _consertos() -> void:
 	_tecla_no_jogador(KEY_Q)
 	ok(j.construindo == "maquina", "Q repete a compra")
 	j.cancelar()
+
+
+## Olha para a peça e segura o botão.
+func _bater(p: Object, s: float) -> void:
+	for i in roundi(s * 60.0):
+		if p != null and not is_instance_valid(p):
+			return
+		m.jogador.alvo = p
+		m.jogador.usar(1.0 / 60.0)
+
+
+func _martelo() -> void:
+	print("Martelo e barra de ferramentas")
+	await novo_mundo(true)
+	var j: Jogador = m.jogador
+	m.hud._process(0.0)
+	var b: Barra = m.hud._barra_f
+	ok(b.is_visible_in_tree() and b.lugares.size() == 9 and b.lugares[0].get_theme_stylebox("panel") == b._escolhido and b.nome.text == "Pistola de manuseio", "a barra tem 9 lugares e começa na pistola")
+	var escrito := "\n".join(m.hud._jogo.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.is_visible_in_tree()).map(func(l: Label) -> String: return l.text))
+	ok(["PRODUÇÃO", "GARGALO", "SKILLS", "Próxima skill", "MISSÃO 1", "Loja", "Patentes", "Fazendas"].all(func(x: String) -> bool: return not x in escrito), "os quadros e os atalhos saíram da tela")
+	j._rodar(1)
+	j._rodar(1)
+	m.hud._process(0.1)
+	ok(j.ferramenta == 3 and j._modelos[3].visible and not j._modelos[1].visible and b.lugares[2].get_theme_stylebox("panel") == b._escolhido and b.lugares[0].get_theme_stylebox("panel") == b._vazio, "a roda passa para o martelo")
+	j._rodar(1)
+	ok(j.ferramenta == 1, "depois do último, volta ao primeiro")
+	j._rodar(-1)
+	ok(j.ferramenta == 3, "e anda para trás")
+	j.trocar(1)
+	j.pegar(m.criar_produto(Vector3(7, 1, 15)))
+	var antes_d := j.distancia
+	j._rodar(1)
+	ok(j.ferramenta == 1 and j.distancia < antes_d and j.segurando != null, "com um pote na mão, a roda só aproxima")
+	j.largar()
+	j.por_na_mao("maquina")
+	j._rodar(1)
+	ok(j.construindo == "maquina" and j.ferramenta == 1, "e não derruba a compra")
+	j.cancelar()
+
+	Partida.saldo = 20000.0
+	var nova: Peca = m.construir("maquina", Vector2i(20, 20), 0)
+	var pago := Partida.saldo
+	j.trocar(3)
+	j.alvo = nova
+	ok(Dados.dinheiro(2600) in j.dica() and "Segure" in j.dica(), "a dica diz quanto volta: " + j.dica())
+	_bater(nova, 0.5)
+	j.alvo = nova
+	ok(is_instance_valid(nova) and "Demolindo: " in j.dica() and Partida.saldo == pago, "meio segundo ainda não derruba")
+	j._parar_marreta()
+	_bater(nova, 0.6)
+	ok(Partida.saldo == pago, "soltar no meio começa de novo")
+	_bater(nova, 0.5)
+	ok(Partida.saldo == pago + 2600.0 and not nova in m.pecas and nova.is_queued_for_deletion() and Partida.preco("maquina") == 6500.0, "demolir devolve 60% menos que o preço, e a próxima volta a custar o que custava")
+	var outra: Peca = m.construir("maquina", Vector2i(20, 20), 0)
+	_bater(outra, 3.0)
+	ok(is_instance_valid(outra) and outra in m.pecas, "sem soltar o botão, a máquina seguinte não cai")
+	j._parar_marreta()
+	_bater(outra, 1.1)
+	var unica: Peca = m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina")[0]
+	j._parar_marreta()
+	_bater(unica, 3.0)
+	j.alvo = unica
+	ok(unica in m.pecas and "não dá para demolir" in j.dica(), "a única máquina não cai: " + j.dica())
+	j._parar_marreta()
+	_bater(m.vacas[0], 3.0)
+	_bater(m.caminhao, 3.0)
+	_bater(null, 1.0)
+	ok(m.vacas.size() == 1 and is_instance_valid(m.caminhao) and m.caminhao in m.caminhoes, "vaca solta e o primeiro caminhão não levam martelada")
+
+	Partida.metros_gratis = 0
+	_reta("esteira", Vector2i(35, 20), Vector2i(35, 24), 0)
+	pago = Partida.saldo
+	j._parar_marreta()
+	for z in range(20, 25):
+		_bater(m.chao[Vector2i(35, z)], 0.35)
+	ok(range(20, 25).all(func(z: int) -> bool: return not m.chao.has(Vector2i(35, z))) and Partida.saldo == pago + 5 * floorf(Partida.preco("esteira") * 0.4), "segurando, uma linha de esteira sai inteira, metro a metro")
+	Partida.saldo = 1e6
+	m.construir_vaca("jersey", Vector2i(30, 5), 0)
+	var c: Peca = m.pecas[-1]
+	j._parar_marreta()
+	j.alvo = c
+	var vale: float = m.valor_de_venda(c, 0.4)
+	ok("com as 2 vacas" in j.dica() and Dados.dinheiro(vale) in j.dica(), "a dica avisa das vacas: " + j.dica())
+	pago = Partida.saldo
+	_bater(c, 1.1)
+	ok(Partida.saldo == pago + vale and m.vacas.size() == 1, "e a plataforma leva as 2")
+	var vaga: Peca = m.construir("vaga", Vector2i(20, -7), 0)
+	var extra: Caminhao = vaga.caminhao
+	extra.recarregar(5)
+	j._parar_marreta()
+	_bater(extra, 1.5)
+	j.alvo = extra
+	ok(is_instance_valid(vaga) and vaga in m.pecas and "vazio" in j.dica(), "caminhão extra com potes não cai")
+	extra.potes = 0
+	j._parar_marreta()
+	_bater(extra, 1.1)
+	ok(not vaga in m.pecas and not extra in m.caminhoes, "vazio, cai")
+	j.alvo = null
+	await passos(1)
+	ok(m.salvar(), "a partida continua salvando")
+	_reabrir(false)
+	m.hud.continuar()
+	ok(m.jogador.ferramenta == 1 and m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina").size() == 1, "ao reabrir, o que caiu não volta, e a mão começa com a pistola")
 
 
 func _tirar(p: Peca) -> Peca:
@@ -3513,6 +3627,31 @@ func _nuvem_com_servidor() -> void:
 	_computador("b")
 	await _abrir_e_sincronizar()
 	ok(Partida.numero == do_zeca, "e a segunda também")
+
+	# sair pelo menu do jogo
+	m.hud.continuar()
+	await passos(2)
+	Partida.saldo = 77777.0
+	m.hud.abrir_menu()
+	ok(m.hud._t_sair.is_visible_in_tree(), "com conta, o menu tem o botão de sair")
+	m.hud._t_sair.pressed.emit()
+	ok(m.hud._t_titulo.text == Hud.SAIR and FileAccess.file_exists(Rede.conta_em), "ele pergunta antes")
+	m.hud._voltar()
+	ok(m.hud._t_titulo.text == "MENU" and Rede.na_conta(), "voltar não sai")
+	m.hud._t_sair.pressed.emit()
+	_recarregou = false
+	m.hud._t_nova.pressed.emit()
+	ok(await _ate(func() -> bool: return _recarregou, 14.0) and not FileAccess.file_exists(Rede.conta_em) and Rede.acesso == "" and not Rede.na_conta() and Partida.numero == do_zeca, "confirmar sai da conta, sem apagar a partida")
+	_computador("d")
+	await _entrar_na_conta("zeca", "7".repeat(64))
+	_computador("d")
+	await _abrir_e_sincronizar()
+	ok(Partida.numero == do_zeca and absf(Partida.saldo - 77777.0) < 900.0, "a última cópia foi para a conta antes de sair (%s)" % Partida.saldo)
+	Rede.nuvem._falhou = "sem internet"
+	m.hud.abrir_menu()
+	m.hud._t_sair.pressed.emit()
+	ok("neste computador" in m.hud._t_texto.text, "sem internet, a pergunta avisa que a partida só está aqui")
+	Rede.nuvem._falhou = ""
 
 	# sem conta e com servidor antigo
 	Rede.nuvem._sem = true
