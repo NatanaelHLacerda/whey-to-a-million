@@ -5,7 +5,7 @@ FROM ${BASE}
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 RUN pip install --no-cache-dir boto3==1.45.8 && adduser -D -H site
 WORKDIR /site
-COPY app.py loja.py paginas.py novidades.json versao.txt versao.json* ./
+COPY app.py loja.py conta.py paginas.py novidades.json versao.txt versao.json* ./
 COPY estatico estatico
 USER site
 EXPOSE 8080

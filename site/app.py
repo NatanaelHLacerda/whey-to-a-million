@@ -21,6 +21,7 @@ from urllib.parse import parse_qsl, urlsplit
 import boto3
 from botocore.config import Config
 
+import conta
 import loja
 import paginas
 
@@ -182,7 +183,9 @@ def atender(p):
         if c in SOLTAS:
             return Resposta(SOLTAS[c]())
         if c == "/comprar":
-            return Resposta(paginas.comprar(loja.aberto(p.sessao), {"tipo": p.q.get("para", "")}))
+            return Resposta(paginas.comprar(loja.aberto(p.sessao), {"tipo": p.q.get("para", "")}, entre=_falta_entrar(p)))
+        if conta.ligada() and c in CONTAS:
+            return conta_get(p, c)
         if c == "/baixar":
             return Resposta(paginas.baixar(loja.meus(p.sessao), p.q.get("aviso", "")))
         if c == "/vip":      # quem tem um jogo antigo ainda pode clicar no botão que saiu
@@ -204,7 +207,7 @@ def atender(p):
         if c == "/api/pedido":
             return Resposta(json.dumps({"estado": loja.olhar(p.sessao)}), tipo=JSON)
         if c == "/robots.txt":
-            return Resposta("User-agent: *\nDisallow: /baixar/\nDisallow: /api/\n", tipo="text/plain")
+            return Resposta("User-agent: *\nDisallow: /baixar/\nDisallow: /api/\nDisallow: /conta\nDisallow: /entrar\n", tipo="text/plain")
         if c == "/favicon.ico":
             return ir("/estatico/img/vaca.svg")
         return nada()
@@ -220,6 +223,64 @@ def atender(p):
     return loja_post(p, c, p.campos())
 
 
+CONTAS = ("/criar-conta", "/entrar", "/entrar/codigo", "/conta", "/conta/dados")
+
+
+def _falta_entrar(p):
+    """Com a conta ligada, a compra é feita dentro dela. Quem já tem um Pix aberto termina como começou."""
+    return conta.ligada() and not conta.minha(p.sessao) and not loja.aberto(p.sessao)
+
+
+def conta_get(p, c):
+    eu = conta.minha(p.sessao)
+    if c in ("/criar-conta", "/entrar"):
+        return ir("/conta") if eu else Resposta(paginas.entrar(c == "/criar-conta", volta=p.q.get("volta", "")))
+    if c == "/entrar/codigo":
+        x = conta.pedido(p.sessao)
+        return Resposta(paginas.codigo(x)) if x else ir("/conta" if eu else "/entrar")
+    if not eu:
+        return ir("/entrar")
+    if c == "/conta/dados":
+        return Resposta(json.dumps(conta.dados(p.sessao), ensure_ascii=False, indent=1), tipo=JSON, content_disposition='attachment; filename="whey-to-a-million-meus-dados.json"')
+    return Resposta(paginas.minha_conta(eu, loja.meus(p.sessao), p.q.get("aviso", "")))
+
+
+def conta_post(p, c, d):
+    if c in ("/criar-conta", "/entrar"):
+        criar = c == "/criar-conta"
+        try:
+            if criar and d.get("aceito") != "sim":
+                raise loja.Erro("Marque a caixa para continuar.")
+            return _com_sessao(p, "/entrar/codigo", conta.pedir(p.sessao, p.de_onde, d.get("email", "")[:300], criar, d.get("volta", "")))
+        except loja.Erro as e:
+            return Resposta(paginas.entrar(criar, d.get("email", "")[:254], str(e), d.get("volta", "")), 400)
+    if c == "/entrar/codigo":
+        x = conta.pedido(p.sessao)
+        try:
+            sessao, volta = conta.confirmar(p.sessao, d.get("codigo", ""))
+            return _com_sessao(p, volta, sessao)
+        except loja.Erro as e:
+            return Resposta(paginas.codigo(x, str(e)) if x else paginas.entrar(False, erro=str(e)), 400)
+    eu = conta.minha(p.sessao)
+    if not eu:
+        return ir("/entrar")
+    if c == "/conta/sair":
+        loja.sair(p.sessao)
+        return _com_sessao(p, "/", "")
+    if c == "/conta/sair-de-todos":
+        conta.sair_de_todos(p.sessao)
+        return _com_sessao(p, "/entrar", "")
+    if c == "/conta/apagar":
+        try:
+            if d.get("certeza") != "sim":
+                raise loja.Erro("Marque a caixa para confirmar.")
+            conta.apagar(p.sessao)
+            return _com_sessao(p, "/", "")
+        except loja.Erro as e:
+            return Resposta(paginas.minha_conta(eu, loja.meus(p.sessao), str(e), True), 400)
+    return nada()
+
+
 def _com_sessao(p, para, sessao):
     r = ir(para)
     fim = ("; Secure" if p.https else "") + "; HttpOnly; SameSite=Lax; Path=/; Max-Age="
@@ -228,8 +289,12 @@ def _com_sessao(p, para, sessao):
 
 
 def loja_post(p, c, d):
+    if conta.ligada() and (c in CONTAS or c.startswith("/conta/")):
+        return conta_post(p, c, d)
     try:
         if c == "/comprar":
+            if _falta_entrar(p):
+                raise loja.Erro("Entre na sua conta para comprar.")
             if d.get("aceito") != "sim":
                 raise loja.Erro("Marque a caixa para continuar.")
             return _com_sessao(p, "/comprar", loja.comprar(p.sessao, p.de_onde, d.get("tipo", ""), d.get("nome", "")[:200], d.get("cpf", "")[:30]))
@@ -239,7 +304,7 @@ def loja_post(p, c, d):
             loja.simular(p.sessao)
             return ir("/baixar?aviso=simular")
     except loja.Erro as e:
-        return Resposta(paginas.comprar(loja.aberto(p.sessao), d, str(e)), 400)
+        return Resposta(paginas.comprar(loja.aberto(p.sessao), d, str(e), _falta_entrar(p)), 400)
     try:
         if c == "/baixar/codigo":
             return _com_sessao(p, "/baixar?aviso=cupom", loja.usar(p.sessao, d.get("codigo", "")))

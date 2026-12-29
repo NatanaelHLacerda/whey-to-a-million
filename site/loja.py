@@ -1,7 +1,7 @@
 """A loja do jogo: pedidos, Pix pelo Asaas, cupons.
 
 O site usa a mesma tabela do servidor do jogo (veja servidor/funcao.py), mas não enxerga nada dos jogadores. O que ele guarda:
-  SESSAO#<código>  / A   as compras e as chaves deste navegador. Vale 30 dias
+  SESSAO#<código>  / A   as compras e as chaves deste navegador, ou a conta em que ele entrou (site/conta.py). Vale 30 dias
   PEDIDO#<código>  / A   cada compra: `tipo` é "jogo" ou "presente"
   CHAVE#<código>   / A   um cupom que já libera o download. `pedido`: a compra que o pagou. `vale`: o cupom de presente ou de graça de onde veio
   VALE#<código>    / A   um cupom de presente ou de graça. `limite`: quantas pessoas podem usar. Sem `pedido`, é de graça
@@ -165,12 +165,47 @@ def limpo(texto):
 
 def _sessao(sessao):
     s = pegar("SESSAO#" + _resumo(sessao)) if sessao and len(sessao) <= 100 else None
-    return s if s and int(s["expira"]) > agora() else None
+    if not s or int(s["expira"]) <= agora():
+        return None
+    if "conta" in s:      # dentro de uma conta, é ela que guarda as compras. `vez` muda quando a pessoa sai de todos os lugares
+        s["dono"] = pegar("CONTA#" + s["conta"])
+        if not s["dono"] or s["dono"]["vez"] != s["vez"]:
+            return None
+    return s
+
+
+def juntar(conta, **conjuntos):
+    tabela.update_item(Key={"pk": "CONTA#" + conta, "sk": "A"}, UpdateExpression="ADD " + ", ".join(f"{k} :{k}" for k in conjuntos), ConditionExpression=Attr("email").exists(),
+                       ExpressionAttributeValues={f":{k}": {v} for k, v in conjuntos.items()})
+
+
+def reservar(n, conta, prefixo="CHAVE#"):
+    """O cupom, ou a compra, passa a ser desta conta. Falso se já é de outra."""
+    x = pegar(prefixo + n)
+    if not x:      # compra ainda sem pagar: o cupom nasce com a conta do pedido
+        return prefixo == "CHAVE#" and reservar(n, conta, "PEDIDO#")
+    return mudar(prefixo + n, Attr("pk").exists() & (Attr("conta").not_exists() | Attr("conta").eq(conta)), conta=conta)
+
+
+def soltar(n, conta, prefixo="CHAVE#"):
+    try:
+        tabela.update_item(Key={"pk": prefixo + n, "sk": "A"}, UpdateExpression="REMOVE conta", ConditionExpression=Attr("conta").eq(conta))
+    except ClientError as e:
+        if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
 
 
 def _anotar(sessao, **conjuntos):
-    """Junta pedidos e chaves a este navegador. Devolve a sessão, nova se não havia."""
-    if not _sessao(sessao):
+    """Junta pedidos e chaves a este navegador, ou à conta em que ele entrou. Devolve a sessão, nova se não havia."""
+    s = _sessao(sessao)
+    if s and "conta" in s:
+        if "chaves" in conjuntos and not reservar(conjuntos["chaves"], s["conta"]):
+            raise Erro("Este cupom já está em outra conta. Entre com o e-mail dela.")
+        if "pedidos" in conjuntos and not reservar(conjuntos["pedidos"], s["conta"], "PEDIDO#"):
+            raise Erro("Esta compra já está em outra conta. Entre com o e-mail dela.")
+        juntar(s["conta"], **conjuntos)
+        return sessao
+    if not s:
         sessao = secrets.token_urlsafe(32)
     nomes = list(conjuntos)
     tabela.update_item(Key={"pk": "SESSAO#" + _resumo(sessao), "sk": "A"}, UpdateExpression="SET expira = :e ADD " + ", ".join(f"{k} :{k}" for k in nomes),
@@ -194,6 +229,7 @@ def _varios(prefixo, codigos):
 def meus(sessao):
     """O que este navegador comprou e pode baixar: {"pedidos": [...], "chaves": [...]}, do mais novo para o mais antigo."""
     s = _sessao(sessao) or {}
+    s = s.get("dono", s)
     ps = _varios("PEDIDO#", s.get("pedidos", ()))
     cs = _varios("CHAVE#", s.get("chaves", ()))
     vs = _varios("VALE#", [n for n, p in ps.items() if p["tipo"] == "presente"])
@@ -308,10 +344,10 @@ def cpf_certo(texto):
     return "".join(map(str, d))
 
 
-def _cabe(quem, maximo):
-    dia = int(agora() // DIA)
-    n = tabela.update_item(Key={"pk": f"LIMITE#{dia}#{quem}", "sk": "A"}, UpdateExpression="ADD n :u SET expira = :e", ReturnValues="ALL_NEW",
-                           ExpressionAttributeValues={":u": 1, ":e": (dia + 2) * DIA})["Attributes"]["n"]
+def _cabe(quem, maximo, janela=DIA):
+    vez = int(agora() // janela)
+    n = tabela.update_item(Key={"pk": f"LIMITE#{vez}#{quem}", "sk": "A"}, UpdateExpression="ADD n :u SET expira = :e", ReturnValues="ALL_NEW",
+                           ExpressionAttributeValues={":u": 1, ":e": (vez + 2) * janela})["Attributes"]["n"]
     return n <= maximo
 
 
@@ -380,7 +416,8 @@ def acertar(n):
     t = int(agora())
     if novo == "pago" and "pago_em" not in p:
         # o pagamento e o que ele libera entram juntos, uma vez só. Daqui em diante o pedido não expira: a chave depende dele
-        chave = {"pk": ("CHAVE#" if p["tipo"] == "jogo" else "VALE#") + n, "sk": "A", "criado": t, "pedido": n, **({} if p["tipo"] == "jogo" else {"usos": 0, "limite": 1})}
+        chave = {"pk": ("CHAVE#" if p["tipo"] == "jogo" else "VALE#") + n, "sk": "A", "criado": t, "pedido": n,
+                 **(({"conta": p["conta"]} if "conta" in p else {}) if p["tipo"] == "jogo" else {"usos": 0, "limite": 1})}
         tudo_ou_nada(("Update", {"Key": {"pk": "PEDIDO#" + n, "sk": "A"}, "UpdateExpression": "SET estado = :p, pago_em = :t, mudou = :t REMOVE expira, qr, copia",
                                  "ExpressionAttributeValues": {":p": "pago", ":t": t}, "ConditionExpression": Attr("estado").eq(velho)}), ("Put", {"Item": chave}))
     else:

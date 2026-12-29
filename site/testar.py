@@ -11,6 +11,7 @@ import urllib.parse
 import local  # noqa: F401  (banco, jogo e Asaas de mentira)
 import app
 import asaas_falso as banco_asaas
+import conta
 import funcao as jogo
 import loja
 import paginas
@@ -449,12 +450,151 @@ def permissoes():
     deixa = set(re.findall(r"dynamodb:(\w+Item)", m))
     onde = set(re.findall(r"(\w+#\*|SITE)", m.split("LeadingKeys")[1].split("]")[0]))
     print("   ", sorted(USOU))
+    ok("StringEquals: {'ses:FromAddress': !Ref Remetente}" in m and m.count("ses:") == 3, "e-mail, só pelo remetente escolhido")
+    docker = open(os.path.join(local.AQUI, "Dockerfile"), encoding="utf-8").read()
+    ok(all(f in docker for f in ("app.py", "loja.py", "conta.py", "paginas.py")), "a imagem leva todos os arquivos do site")
     ok(USOU and {a for a, _ in USOU} <= deixa and {b for _, b in USOU} <= onde, "tudo o que o site faz no banco está permitido")
+
+
+def contas():
+    print("Contas")
+    n = Navegador()
+    ok(all(n.pedir("GET", c) == 404 for c in app.CONTAS) and n.manda("/entrar", email="a@b.com") == 404 and "/conta" not in n.ver("/") and "/conta" not in n.ver("/privacidade"), "sem remetente, a conta não existe no site")
+    os.environ["REMETENTE"] = "nao-responda@site.exemplo"
+    cartas, verdadeiro = [], conta.enviar
+    conta.enviar = lambda para, codigo: cartas.append((para, codigo))
+    conta.espera = lambda: None
+
+    def pede(n, email, criar=False, ip=None, **k):
+        return n.pedir("POST", "/criar-conta" if criar else "/entrar", {"email": email, **({"aceito": "sim"} if criar else {}), **k}, ip=ip or os.urandom(4).hex())
+
+    def entra(email, criar=False, n=None, **k):
+        n = n or Navegador()
+        assert pede(n, email, criar, **k) == 303, n.texto
+        assert n.manda("/entrar/codigo", codigo=cartas[-1][1]) == 303, n.texto
+        return n
+
+    banco = lambda pk: loja.pegar(pk)
+    a = Navegador()
+    ok(a.pedir("GET", "/conta") == 303 and a.cab["location"] == "/entrar" and a.pedir("GET", "/entrar") == a.pedir("GET", "/criar-conta") == 200, "sem entrar, a conta leva à entrada")
+    ok(pede(a, "ana@exemplo.com", True, aceito="") == 400 and not cartas, "sem aceitar os termos, nada é enviado")
+    ruins = ["", "ana", "ana@", "ana@x", "a b@x.com", "ana@x.com\r\nBcc: z@z.com", "ana@x.com,z@z.com", "<ana@x.com>", "a" * 65 + "@x.com", "ana@-x.com"]
+    ok(all(pede(a, r, True) == 400 for r in ruins) and not cartas, "e-mail torto não passa")
+    ok(pede(a, "  Ana@Exemplo.com ", True, volta="/comprar") == 303 and cartas[-1][0] == "ana@exemplo.com" and re.fullmatch(r"\d{6}", cartas[-1][1]), "o código vai para o e-mail, sem espaços nem maiúsculas")
+    ok("HttpOnly" in a.biscoito and "Secure" in a.biscoito and "ana@exemplo.com" in a.ver("/entrar/codigo") and cartas[-1][1] not in a.texto, "a página mostra o e-mail e nunca o código")
+    ok('href="/criar-conta?volta=%2Fcomprar">Pedir outro código' in a.texto, "quem está criando a conta pede outro código no cadastro")
+    certo = cartas[-1][1]
+    errado = f"{(int(certo) + 1) % 10 ** 6:06}"
+    ok(Navegador().manda("/entrar/codigo", codigo=certo) == 400, "o código só vale no navegador que pediu")
+    velha = a.sessao
+    ok(a.manda("/entrar/codigo", codigo=errado) == 400 and a.manda("/entrar/codigo", codigo=certo[:3] + " " + certo[3:]) == 303 and a.cab["location"] == "/comprar", "o errado não entra; o certo entra e volta para onde a pessoa estava")
+    ok(a.sessao != velha and a.pedir("GET", "/conta") == 200 and "ana@exemplo.com" in a.texto, "a sessão é outra depois de entrar")
+    b = Navegador()
+    b.sessao = velha
+    ok(b.manda("/entrar/codigo", codigo=certo) == 400 and b.pedir("GET", "/conta") == 303, "o mesmo código não serve duas vezes, e a sessão de antes não entra junto")
+
+    n = Navegador()
+    pede(n, "ana@exemplo.com")
+    certo = cartas[-1][1]
+    errado = f"{(int(certo) + 1) % 10 ** 6:06}"
+    ok([n.manda("/entrar/codigo", codigo=errado) for _ in range(5)] == [400] * 5 and n.manda("/entrar/codigo", codigo=certo) == 400 and "muitas tentativas" in n.texto, "depois de 5 erros, nem o código certo entra")
+    n = Navegador()
+    pede(n, "ana@exemplo.com")
+    T[0] += 601
+    ok(n.manda("/entrar/codigo", codigo=cartas[-1][1]) == 400 and n.pedir("GET", "/entrar/codigo") == 303, "depois de 10 minutos, o código não vale")
+
+    q, x, y = len(cartas), Navegador(), Navegador()
+    pede(x, "ninguem@exemplo.com")
+    igual = x.ver("/entrar/codigo").replace("ninguem@", "ana@")
+    ok(len(cartas) == q and pede(y, "ana@exemplo.com") == 303 and y.ver("/entrar/codigo") == igual and len(cartas) == q + 1, "o site não revela se um e-mail tem conta")
+    ok(all(x.manda("/entrar/codigo", codigo=c) == 400 for c in ("nenhum", "", "000000")) and not banco("EMAIL#" + loja._resumo("ninguem@exemplo.com")), "e quem não tem conta não entra")
+
+    T[0] += 7200
+    q = len(cartas)
+    ok([pede(Navegador(), "ana@exemplo.com") for _ in range(7)] == [303] * 5 + [400] * 2 and len(cartas) == q + 5, "são 5 códigos por hora para o mesmo e-mail")
+    ok([pede(Navegador(), f"p{i}@exemplo.com", True, ip="9.9.9.9") for i in range(22)] == [303] * 20 + [400] * 2, "e 20 por hora do mesmo lugar")
+    T[0] += 7200
+    teto, conta.NO_DIA = conta.NO_DIA, 0
+    ok(pede(Navegador(), "z@exemplo.com", True) == 400 and "amanhã" in (lambda n: (pede(n, "z@exemplo.com", True), n.texto)[1])(Navegador()), "e há um teto por dia no site inteiro")
+    conta.NO_DIA = teto
+
+    # compra dentro da conta
+    ok("Criar conta" in Navegador().ver("/comprar") and Navegador().pedir("POST", "/comprar", PAGA) == 400, "sem conta, a compra pede para entrar")
+    a, c = pix(n=entra("ana@exemplo.com"))
+    ok(recebe(c) == 200 and "O jogo é seu" in a.ver(), "a compra feita na conta libera o jogo")
+    cupom = c["externalReference"]
+    numero = banco("EMAIL#" + loja._resumo("ana@exemplo.com"))["conta"]
+    ok(banco("CHAVE#" + cupom)["conta"] == numero, "o cupom nasce ligado à conta")
+    outro = entra("ana@exemplo.com")
+    ok(loja.bonito(cupom) in outro.ver() and "As suas compras" in outro.texto and "guardado" in outro.ver("/conta"), "em outro navegador, a mesma conta mostra a compra e o cupom")
+    ok(abre(cupom), "e o cupom continua abrindo o lançador")
+    bia = entra("bia@exemplo.com", True)
+    ok(bia.manda("/baixar/codigo", codigo=cupom) == 400 and "outra conta" in bia.texto and loja.bonito(cupom) not in bia.ver(), "o cupom de uma conta não entra em outra")
+    ok("ana@exemplo.com" not in bia.ver("/conta") and cupom not in bia.ver("/conta/dados"), "uma conta não vê nada da outra")
+    ok(bia.manda("/baixar/devolver", n=cupom, certeza="sim") == 400 and c["status"] == "RECEIVED", "nem devolve a compra dela")
+
+    # quem já tinha comprado sem conta
+    os.environ["REMETENTE"] = ""
+    d, c2 = pix()
+    e_, c3 = pix()
+    recebe(c2)
+    os.environ["REMETENTE"] = "nao-responda@site.exemplo"
+    ok(d.pedir("GET", "/entrar") == 200 and loja.bonito(c2["externalReference"]) in entra("davi@exemplo.com", True, d).ver(), "a compra feita antes de existir conta entra nela no cadastro")
+    ok("Pix copia e cola" in e_.ver("/comprar"), "quem tem um Pix aberto termina de pagar sem conta")
+    entra("eva@exemplo.com", True, e_)
+    recebe(c3)
+    ok("O jogo é seu" in e_.ver() and "conta" in banco("CHAVE#" + c3["externalReference"]), "e se entrar no meio, o cupom nasce na conta")
+    z = Navegador()
+    loja.tabela.put_item(Item={"pk": "CHAVE#" + "Z" * 16, "sk": "A", "criado": 1})
+    z.manda("/baixar/codigo", codigo="Z" * 16)
+    y = Navegador()
+    y.manda("/baixar/codigo", codigo="Z" * 16)
+    ok("Z" * 4 in entra("zeca@exemplo.com", True, z).ver() and "O jogo é seu" not in entra("yuri@exemplo.com", True, y).ver(), "o mesmo cupom em dois navegadores fica só com a primeira conta")
+
+    # sair, dados e apagar
+    m = json.loads(outro.ver("/conta/dados"))
+    ok(m["email"] == "ana@exemplo.com" and m["cupons"] == [loja.bonito(cupom)] and len(m["compras"]) == 1 and "attachment" in outro.cab["content-disposition"], "a pessoa baixa os dados dela")
+    ok(outro.manda("/conta/sair") == 303 and outro.pedir("GET", "/conta") == 303 and a.pedir("GET", "/conta") == 200, "sair vale só para aquele navegador")
+    outro = entra("ana@exemplo.com")
+    ok(outro.manda("/conta/sair-de-todos") == 303 and a.pedir("GET", "/conta") == 303 and "O jogo é seu" not in a.ver() and entra("ana@exemplo.com").pedir("GET", "/conta") == 200, "sair de todos derruba os outros, e dá para entrar de novo")
+    T[0] += 7200
+    a = entra("ana@exemplo.com")
+    ok(a.pedir("POST", "/conta/apagar", {"certeza": "sim"}, origem="https://mal.exemplo") == 403 and a.manda("/conta/apagar") == 400 and a.pedir("GET", "/conta") == 200, "outro site não apaga a conta, e é preciso confirmar")
+    ok(a.manda("/conta/apagar", certeza="sim") == 303 and not banco("CONTA#" + numero) and not banco("EMAIL#" + loja._resumo("ana@exemplo.com")) and a.pedir("GET", "/conta") == 303, "apagar some com a conta e o e-mail")
+    ok("conta" not in banco("CHAVE#" + cupom) and "conta" not in banco("PEDIDO#" + cupom) and abre(cupom) and bia.manda("/baixar/codigo", codigo=cupom) == 303, "o cupom continua valendo e fica livre para outra conta")
+    tudo = loja.tabela.scan()["Items"]
+    ok(not any("ana@exemplo.com" in str(i) for i in tudo if not i["pk"].startswith("ENTRAR#")), "o e-mail não sobra em outro lugar")
+    ok(all(int(i["expira"]) <= T[0] + 600 for i in tudo if i["pk"].startswith("ENTRAR#")) and not any(cod in str(i) for i in tudo if i["pk"].startswith("ENTRAR#") for _, cod in cartas[-3:]), "os pedidos de código vencem em 10 minutos e não guardam o código às claras")
+
+    # o e-mail de verdade
+    foi = []
+    class Ses:
+        def send_email(s, **k):
+            foi.append(k)
+    conta._ses, conta.enviar = Ses(), verdadeiro
+    n = Navegador()
+    ok(pede(n, "bia@exemplo.com") == 303 and foi[0]["FromEmailAddress"] == "nao-responda@site.exemplo" and foi[0]["Destination"] == {"ToAddresses": ["bia@exemplo.com"]}, "o e-mail sai do remetente para uma pessoa só")
+    texto = foi[0]["Content"]["Simple"]["Body"]["Text"]["Data"]
+    ok(n.manda("/entrar/codigo", codigo=re.search(r"\d{6}", texto)[0]) == 303 and "10 minutos" in texto and not re.search(r"\d{6}", foi[0]["Content"]["Simple"]["Subject"]["Data"]), "o código do texto entra, e o assunto não o mostra")
+    import boto3
+    from botocore.stub import Stubber
+    ses = boto3.client("sesv2", region_name="sa-east-1")
+    with Stubber(ses) as s:      # confere os nomes dos campos com os da AWS
+        s.add_response("send_email", {"MessageId": "1"})
+        s.add_client_error("send_email", "MessageRejected")
+        conta._ses = ses
+        ok(pede(Navegador(), "bia@exemplo.com") == 303, "a AWS aceita o formato do pedido")
+        n = Navegador()
+        ok(pede(n, "bia@exemplo.com") == 400 and "Não consegui enviar" in n.texto, "se a AWS recusar, a pessoa fica sabendo")
+    conta._ses = None
+    texto = "".join(Navegador().ver(c) for c in ("/privacidade", "/ajuda"))
+    ok("código de entrada" in texto and "Preciso de senha" in texto and "/conta" in Navegador().ver("/"), "a privacidade, a ajuda e o menu falam da conta")
+    os.environ["REMETENTE"] = ""
 
 
 loja.configurar(SITE, "")
 de_verdade(False)
-for t in (paginas_do_site, compra, venda, presente, problemas, baixar, cofre, ligar, vigia, permissoes):
+for t in (paginas_do_site, compra, venda, presente, problemas, baixar, cofre, ligar, vigia, contas, permissoes):
     t()
 print(f"\n{certos} de {certos + erros} verificações do site passaram")
 sys.exit(bool(erros))

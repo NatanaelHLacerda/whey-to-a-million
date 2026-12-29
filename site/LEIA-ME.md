@@ -34,6 +34,15 @@ Para o jogador existe um código só, o cupom. Ele serve no site, no lançador e
 - **Cupom de graça (testadores):** no CloudShell, `curl -fsSLO https://raw.githubusercontent.com/NatanaelHLacerda/whey-to-a-million/main/site/cupom.sh && bash cupom.sh`. Ele pergunta quantas pessoas podem usar e mostra o código. Para cancelar um, apague o item `VALE#<código>` na tabela do DynamoDB; quem já usou continua com a chave.
 - **O código do jogo está público no GitHub.** Quem sabe usar o Godot consegue montar o jogo por lá sem pagar.
 
+## Contas
+
+A conta (ficha 09, `conta.py`) guarda as compras e os cupons no e-mail da pessoa. Não há senha: cada entrada pede um código de 6 números, que vale 10 minutos.
+
+- **Desligada até existir um remetente.** Sem o parâmetro `Remetente` da pilha `whey-site`, o site não mostra nada disto. Ele é um endereço já confirmado no Amazon SES, em São Paulo, com o envio liberado para qualquer pessoa.
+- **Com ela ligada**, só se compra dentro da conta. O cupom continua valendo sem conta.
+- **Limites:** 5 códigos por hora por e-mail, 20 por hora por lugar e 1.000 por dia no site inteiro (no começo de `conta.py`).
+- **Neste computador:** `python3 local.py` não envia e-mail; o código aparece na janela.
+
 ## Versões novas
 
 A cada minuto, a AWS compara o GitHub com o site. Se `config/version` (em `project.godot`) ou `site/versao.txt` mudou, ela monta o jogo e o lançador, confere e publica: leva de 5 a 12 minutos depois do push. Se o site novo não responder certo, o anterior volta sozinho, e o mesmo commit só é tentado de novo em 6 horas. Um commit que não muda nenhum dos dois não publica nada.

@@ -563,6 +563,9 @@ def iguais_ao_jogo():
     ok((len(re.findall(r'^\t"\w+": \{"nome"', re.search(r"^const RACAS := \{\n(.*?)^\}", g, re.S | re.M)[1], re.M)), conta("FALAS"), d("PERSONAGENS"), open("../scripts/missoes.gd", encoding="utf-8").read().count('"premio":')) == (f.RACAS_VACA, f.FALAS, f.PERSONAGENS, f.MISSOES), "raças, falas, personagens e missões")
     ok([float(x) for x in re.findall(r'"lps": ([\d.]+)', g)] == f.LEITE and [float(re.search(rf'"{p}": \{{.*?"ppm": ([\d.]+)', g)[1]) for p in ("posto", "maquina", "embaladora")] == [10, 10, 15], "leite das raças e potes por minuto das máquinas")
     ok([re.search(rf"^const {n} := ([\d.]+)", g, re.M)[1] for n in ("SK_LEITE", "SK_CAPACIDADE", "SK_LITROS", "LITROS_POTE")] == ["1.2", "1.25", "120.0", "150.0"], "skills que mudam o leite e a capacidade")
+    tabela = open("modelo.yaml", encoding="utf-8").read().split("  Tabela:")[1].split("  Permissao:")[0]
+    ok("DeletionPolicy: Retain" in tabela and "DeletionProtectionEnabled: true" in tabela, "apagar a pilha não apaga o banco")
+    ok(open("../aws/modelo.yaml", encoding="utf-8").read() == open("modelo.yaml", encoding="utf-8").read(), "o que a AWS lê é o mesmo modelo")
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 

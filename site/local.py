@@ -21,6 +21,9 @@ loja._segredos.update(asaas=asaas_falso.CHAVE, aviso="senha-do-aviso-de-teste")
 import app
 
 if __name__ == "__main__":
+    import conta
+    os.environ.setdefault("REMETENTE", "local@exemplo.com")      # aqui nenhum e-mail sai: o código aparece nesta janela
+    conta.enviar = lambda para, codigo: print(f"código para {para}: {codigo}", flush=True)
     ps, pj = (int(x) for x in (sys.argv[1:] + ["8080", "8787"][len(sys.argv) - 1:])[:2])
     j = jogo.Servidor(("127.0.0.1", pj), jogo.Porta)
     threading.Thread(target=j.serve_forever, daemon=True).start()

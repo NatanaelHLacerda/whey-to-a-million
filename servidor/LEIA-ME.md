@@ -81,7 +81,7 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 - **Atualizar:** a AWS só olha a pasta `aws/`. Copiar `servidor/modelo.yaml` para `aws/modelo.yaml` no `main` atualiza o servidor. Os tempos continuam lá.
 - **Esqueceu a senha:** abra de novo o endereço **Metricas** e crie outra.
 - **O endereço Metricas vazou:** rode o `criar.sh` de novo e digite **TROCAR** quando ele perguntar. O antigo para de valer.
-- **Apagar tudo:** na pilha, **Excluir**. Some o servidor, o ranking e as métricas, sem volta.
+- **Apagar tudo:** na pilha, **Excluir** apaga o servidor, mas o banco fica, porque ele guarda também as compras e as contas do site. Para apagar o banco, abra a tabela no DynamoDB, desligue a proteção contra exclusão e exclua: aí não há volta.
 - **Ligar no jogo:** o endereço vai em `SERVIDOR`, em `scripts/dados.gd`. Está ligado desde a versão 0.7.1. Vazio, o ranking fica desligado.
 
 ## Para quem programa

@@ -109,6 +109,7 @@ textarea{font:400 .92rem/1.45 ui-monospace,Menlo,Consolas,monospace;resize:none;
 .para{border:0;padding:0;margin:0 0 14px;display:grid;gap:10px}.para legend{font-weight:700;font-size:1.15rem;margin-bottom:8px}
 .para .caixa{border:2px solid var(--linha);border-radius:12px;padding:14px 16px;cursor:pointer}.para .caixa:has(:checked){border-color:var(--tinta);background:var(--parede)}.para b{display:block}
 .ficha{display:grid;gap:8px;max-width:520px}.ficha .nota{margin:4px 0 8px}.ficha .botao{margin-top:12px}
+.folha form+p{margin-top:20px}.conta+p{margin-top:10px}
 .caixa{display:flex;gap:12px;align-items:flex-start;font-weight:400}
 .caixa input{width:24px;height:24px;flex:none;margin:2px 0 0;accent-color:var(--tinta)}
 .folha form+.nota{margin-top:14px}.folha h1+.aviso,.conta+.aviso{margin-top:14px}

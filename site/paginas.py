@@ -3,7 +3,9 @@ import os
 import time
 from datetime import datetime
 from html import escape as e
+from urllib.parse import quote
 
+import conta
 import loja
 
 VERSAO, NOVIDADES, MARCA = {}, [], {}
@@ -35,7 +37,7 @@ def foto(nome, texto, larg=1280, alt=720, logo=False):
 
 
 def pagina(titulo, corpo, onde="", descricao="Jogo de fazenda em primeira pessoa: comece com uma vaca, monte a sua fábrica de whey e bata o seu tempo até o primeiro milhão."):
-    menu = "".join(f'<a href="{u}"{" aria-current=page" if u == onde else ""}>{t}</a>' for u, t in (("/novidades", "Novidades"), ("/baixar", "Baixar"), ("/ajuda", "Ajuda")))
+    menu = "".join(f'<a href="{u}"{" aria-current=page" if u == onde else ""}>{t}</a>' for u, t in (("/novidades", "Novidades"), ("/baixar", "Baixar"), ("/ajuda", "Ajuda"), *([("/conta", "Conta")] if conta.ligada() else [])))
     vendedor, contato = os.environ.get("VENDEDOR", ""), os.environ.get("CONTATO", "")
     quem = (f"<p>{e(vendedor)}</p>" if vendedor else "") + (f'<p>Contato: <a href="mailto:{e(contato)}">{e(contato)}</a></p>' if contato else "")
     return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -142,13 +144,16 @@ def _aviso(texto, ruim=False):
     return f'<p class="aviso{" ruim" if ruim else ""}" role="{"alert" if ruim else "status"}">{e(texto)}</p>' if texto else ""
 
 
-def comprar(pedido, antes, erro=""):
+def comprar(pedido, antes, erro="", entre=False):
     corpo = f"""<section class="folha compre"><img src="{est('img/vaca.svg')}" alt="" width="112" height="112"><h1>Comprar o jogo</h1>
 <p class="preco"><b>{reais(loja.preco())}</b> uma vez só</p><p>Vale para Windows e Linux e inclui as atualizações. Não há mensalidade nem nada à venda dentro do jogo.</p>{_aviso(erro, True)}"""
     if loja.em_teste():
         corpo += '<p class="aviso">A loja está em modo de teste. Nenhum pagamento aqui é de verdade, e a compra de teste não libera o arquivo do jogo.</p>'
     if pedido:
         corpo += _pix(pedido)
+    elif loja.aberta() and entre:
+        volta = "/comprar?para=presente" if antes.get("tipo") == "presente" else "/comprar"
+        corpo += f'<p>A compra fica guardada na sua conta, e você não perde o cupom.</p><div class="baixe"><a class="botao grande" href="/criar-conta?volta={quote(volta, "")}">Criar conta</a><a class="botao grande claro" href="/entrar?volta={quote(volta, "")}">Já tenho conta</a></div>'
     elif loja.aberta():
         corpo += _ficha(antes)
     else:
@@ -186,16 +191,52 @@ def _compra(p):
     return c + "</article>"
 
 
+# ------------------------------------------------------------------ conta
+
+def entrar(criar=False, email="", erro="", volta=""):
+    volta = volta if volta in conta.VOLTAS else ""
+    outra = f"?volta={quote(volta, '')}" if volta else ""
+    onde, titulo = ("/criar-conta", "Criar conta") if criar else ("/entrar", "Entrar")
+    diz = "A conta guarda as suas compras e os seus cupons. Não precisa de senha: a cada entrada, você recebe um código por e-mail." if criar else "Digite o e-mail da sua conta. Você recebe um código para entrar."
+    caixa = '<label class="caixa"><input type="checkbox" name="aceito" value="sim" required><span>Tenho 18 anos ou mais, ou sou o responsável por quem joga, e aceito os <a href="/termos">termos</a> e a <a href="/privacidade">privacidade</a>.</span></label>' if criar else ""
+    pe = f'Já tem conta? <a href="/entrar{outra}">Entre</a>.' if criar else f'Ainda não tem conta? <a href="/criar-conta{outra}">Crie a sua</a>.'
+    return pagina(f"{titulo}: Whey to a Million", f"""<section class="folha"><h1>{titulo}</h1><p>{diz}</p>{_aviso(erro, True)}
+<form method="post" action="{onde}" class="ficha"><input type="hidden" name="volta" value="{e(volta)}"><label for="email">E-mail</label><input id="email" name="email" type="email" required maxlength="254" autocomplete="email" spellcheck="false" value="{e(email)}">
+{caixa}<button class="botao grande">Receber o código</button></form><p>{pe}</p></section>""", "/conta")
+
+
+def codigo(x, erro=""):
+    """Para entrar com um e-mail sem conta, a página é a mesma: o site não conta quem tem conta."""
+    outra = f"?volta={quote(x['volta'], '')}"
+    chegou = "Enviamos um código para" if x["criar"] else "Se houver uma conta com este e-mail, o código foi enviado para"
+    return pagina("Digite o código: Whey to a Million", f"""<section class="folha"><h1>Digite o código</h1><p>{chegou} <b>{e(x["email"])}</b>. Ele vale por {conta.MINUTOS} minutos.</p>{_aviso(erro, True)}
+<form method="post" action="/entrar/codigo" class="linha"><label for="codigo">Código de 6 números</label><input id="codigo" name="codigo" required maxlength="10" inputmode="numeric" autocomplete="one-time-code" placeholder="000000"><button class="botao">Entrar</button></form>
+<p class="nota">Não chegou? Olhe a caixa de spam. Nunca passe este código para ninguém.</p>
+<p><a href="{"/criar-conta" if x["criar"] else "/entrar"}{outra}">Pedir outro código</a>{"" if x["criar"] else f' ou <a href="/criar-conta{outra}">criar uma conta</a>'}.</p></section>""", "/conta")
+
+
+def minha_conta(eu, meu, aviso="", ruim=False):
+    n = len(meu["chaves"])
+    jogo = f'<p>{"O seu cupom está guardado" if n == 1 else f"Os seus {n} cupons estão guardados"} aqui.</p><p><a class="botao" href="/baixar">Baixar o jogo e ver os cupons</a></p>' if n else '<p>Esta conta ainda não tem o jogo.</p><div class="baixe"><a class="botao" href="/comprar">Comprar</a><a class="botao claro" href="/baixar">Tenho um cupom</a></div>'
+    return pagina("Minha conta: Whey to a Million", f"""<section class="folha" id="conta"><div class="conta"><h1>Minha conta</h1><form method="post" action="/conta/sair"><button class="liga">Sair</button></form></div>{_aviso(aviso, True) if ruim else ""}
+<p><b>{e(eu["email"])}</b></p><p class="nota">Conta criada em {dia(eu["criada"])}.</p>{jogo}</section>
+<section class="folha"><h2>Segurança e dados</h2><form method="post" action="/conta/sair-de-todos"><button class="botao claro">Sair de todos os navegadores</button></form><p><a href="/conta/dados">Baixar os meus dados</a></p>
+<details><summary>Apagar a conta</summary><form method="post" action="/conta/apagar"><p>O e-mail e a conta somem do site, e não dá para desfazer. Anote os seus cupons antes: eles continuam valendo, mas não vão mais aparecer aqui. O registro das compras fica pelo prazo das regras de impostos.</p><p>O nome no ranking e a fazenda se apagam no jogo: ESC, Ranking e dados, Apagar meus dados.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Já anotei os cupons e quero apagar a conta.</span></label><button class="botao claro">Apagar a conta</button></form></details></section>""", "/conta")
+
+
 # ------------------------------------------------------------------ textos
 
 def ajuda():
     contato = os.environ.get("CONTATO", "")
     fale = f" Se passar de 1 hora, escreva para {contato} com o comprovante." if contato else ""
+    fale_ = f" Se não resolver, escreva para {contato}." if contato else ""
     qs = [("Quanto custa?", f"{reais(loja.preco())}, uma vez só, por Pix. As atualizações estão incluídas e não há nada à venda dentro do jogo."),
           ("Paguei e o download não abriu.", "O Pix costuma ser aprovado em segundos. Deixe a página do Pix aberta: ela muda sozinha." + fale),
           ("Como uso um cupom?", "Clique em Baixar, digite o cupom e baixe o instalador. O lançador pede o mesmo cupom uma vez, e depois não pede mais. Se já tem o jogo ou o lançador, cole o cupom direto nele."),
           ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite o seu cupom."),
           ("Perdi o meu cupom.", "Ele continua na página Baixar do navegador em que você comprou, por 30 dias." + (f" Se não achar, escreva para {contato} com o comprovante do Pix." if contato else "")),
+          *([("Preciso de senha para a conta?", "Não. Você digita o seu e-mail e recebe um código de 6 números, que vale por 10 minutos. Nunca passe esse código para ninguém."),
+             ("O código da conta não chegou.", "Olhe a caixa de spam e confira se o e-mail está certo. Se você ainda não criou a conta, clique em Criar conta." + fale_)] if conta.ligada() else []),
           ("Posso desistir da compra?", "Sim, em até 7 dias. Na página Baixar, em As suas compras, escolha Desistir da compra. O cupom deixa de valer."),
           ("Como o jogo se atualiza?", "Quando sai uma versão nova, o jogo salva a sua partida, para e pede para atualizar. Clique em Atualizar agora: ele baixa a versão nova e abre de novo. O lançador também procura versão nova toda vez que você o abre. Você não precisa baixar nada aqui no site outra vez. Não dá para continuar na versão antiga."),
           ("O lançador não consegue atualizar. E agora?", "Feche o jogo, confira a internet e abra o lançador de novo. Sem internet, dá para jogar a versão instalada, a não ser que o jogo já saiba que saiu uma nova."),
@@ -219,11 +260,17 @@ def termos():
 <p class="nota">Estes termos seguem as leis do Brasil.</p></section>""")
 
 
+def _privacidade_conta():
+    if not conta.ligada():
+        return ""
+    return """<h2>Na conta</h2><ul><li>O seu e-mail, a data do cadastro, as compras e os cupons. Ficam guardados até você apagar a conta.</li><li>O e-mail serve para enviar o código de entrada e avisos de segurança. Não enviamos propaganda.</li><li>Em Conta, você baixa os seus dados ou apaga a conta na hora.</li></ul>"""
+
+
 def privacidade():
     contato = os.environ.get("CONTATO", "")
     return pagina("Privacidade", f"""<section class="folha texto"><h1>Privacidade</h1><p>O jogo e o site guardam o mínimo para funcionar.</p>
 <h2>No jogo</h2><ul><li>O nome que você escolheu, os seus tempos no ranking e o que os visitantes veem na sua fazenda. Ela recebe visitas assim que você escolhe um nome.</li><li>Se você puser senha na fazenda, a senha fica embaralhada, e nem nós conseguimos ler. Quem toca a sua campainha aparece para você pelo nome.</li><li>Dados de jogo somados aos de todos, sem o seu nome, só se você aceitar.</li><li>O mapa da sua fazenda: peças, vacas, skills, faturamento e ritmo de produção. Vai por padrão, para o futuro mentor do jogo aprender e comparar fazendas. Fica guardado com um número, sem o seu nome, por até 180 dias depois do último envio. Para desligar e apagar: tecla O, Mapa da fazenda.</li><li>A voz passa pelo servidor na hora e não é gravada.</li></ul>
 <h2>No site</h2><ul><li>Um cookie que lembra as suas compras e cupons por 30 dias neste navegador. Clique em Sair, na página Baixar, para apagar. Não há cookies de propaganda nem de rastreio.</li><li>Das compras: o valor, as datas, a situação e o código. Ficam guardados enquanto o cupom valer e pelo prazo das regras de impostos.</li><li>Um número embaralhado do seu endereço de internet, por 2 dias, para impedir pedidos em massa.</li></ul>
-<h2>No pagamento</h2><p>O nome e o CPF que você digita vão direto para o Asaas, que recebe o Pix e guarda esses dados conforme as regras dele. O site não guarda nenhum dos dois.</p>
+{_privacidade_conta()}<h2>No pagamento</h2><p>O nome e o CPF que você digita vão direto para o Asaas, que recebe o Pix e guarda esses dados conforme as regras dele. O site não guarda nenhum dos dois.</p>
 <h2>Onde fica</h2><p>Os servidores são da Amazon Web Services, em São Paulo.</p>
 <h2>Os seus direitos</h2><p>Pela Lei Geral de Proteção de Dados, você pode ver, corrigir e apagar os seus dados. No jogo: ESC, Ranking e dados, Apagar meus dados.{f" Ou escreva para {e(contato)}." if contato else ""}</p></section>""")
