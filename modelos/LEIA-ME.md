@@ -4,7 +4,7 @@
 
 Máquinas, caminhão, cercas, casas, prêmios e ferramentas, um `.glb` por item, com a cor nos vértices. Foram gerados por código no Blender, com ajuda de IA.
 Carregue sempre por `Fazenda3D`: sem ele, o modelo sai branco. A frente da peça fica em -Z e a entrada, em +Z.
-Os níveis 2 a 5 das peças, o tubo, a marca da vaga e o capim da beira ainda não são usados e ficam fora do jogo pronto (`ferramentas/exportar/jogo.cfg`).
+Os níveis 2 a 5 das peças, o tubo e o capim da beira ainda não são usados e ficam fora do jogo pronto (`ferramentas/exportar/jogo.cfg`).
 Os personagens em `fazenda/personagens` partem do pacote da Kenney abaixo, com as mesmas 32 animações.
 
 ## Pacotes gratuitos

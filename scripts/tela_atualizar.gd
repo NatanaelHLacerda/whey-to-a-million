@@ -11,6 +11,7 @@ var _pede := VBoxContainer.new()      # o cupom, pedido uma vez
 var _campo := LineEdit.new()
 var _dentro := Atualizador.new()
 var _andava := false
+var _salvou := false
 
 
 func _init(h: Hud) -> void:
@@ -55,6 +56,8 @@ func _ready() -> void:
 	visible = false
 	Rede.atualizar.connect(abrir)
 	Rede.mudou.connect(func() -> void:
+		if visible:      # pode ter saído outra versão com esta tela aberta
+			_escrever()
 		if visible and not Rede.velha():      # o site voltou para a versão de antes
 			visible = false
 			if _andava:
@@ -69,21 +72,25 @@ func _ready() -> void:
 func abrir() -> void:
 	if visible:
 		return
-	var salvou: bool = not hud.mundo.visitando and hud.mundo.salvar()
+	_salvou = not hud.mundo.visitando and hud.mundo.salvar()
 	_andava = Partida.jogando
 	Partida.jogando = false
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var t := "Saiu a versão %s, e a sua é a %s.\nPara continuar jogando, é preciso atualizar." % [Rede.minima, Rede.versao()]
-	if salvou or hud.mundo.visitando or Partida.tempo > 0.0:
-		t += "\n\n" + ("A sua partida está salva e continua de onde parou." if salvou or hud.mundo.visitando else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco")
-		if salvou and Partida.tempo_final <= 0.0:
-			t += "\nO cronômetro continua andando."
-	_texto.text = t
+	_escrever()
 	_esperar(false)
 	_erro.text = ""
 	_pede.visible = false
 	visible = true
+
+
+func _escrever() -> void:
+	var t := "Saiu a versão %s, e a sua é a %s.\nPara continuar jogando, é preciso atualizar." % [Rede.minima, Rede.versao()]
+	if _salvou or hud.mundo.visitando or Partida.tempo > 0.0:
+		t += "\n\n" + ("A sua partida está salva e continua de onde parou." if _salvou or hud.mundo.visitando else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco")
+		if _salvou and Partida.tempo_final <= 0.0:
+			t += "\nO cronômetro continua andando."
+	_texto.text = t
 
 
 func _montar_cupom(v: Control) -> void:

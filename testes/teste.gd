@@ -2616,6 +2616,9 @@ func _atualizar_com_servidor(minha: String) -> void:
 	ok(t.visible and get_tree().paused and not Partida.jogando, "o jogo para na hora, mesmo com uma janela aberta")
 	Salvo.esperar()
 	ok(Salvo.existe() and "está salva" in t._texto.text and minha in t._texto.text and "0.0.9" in t._texto.text, "a partida é salva, e a tela diz as duas versões")
+	Rede._exigir("77.0.0")
+	ok(t.visible and "77.0.0" in t._texto.text and not minha in t._texto.text, "se sai outra versão com a tela aberta, o número acompanha")
+	Rede._exigir(minha)
 	_tecla(KEY_ESCAPE)
 	_tecla(KEY_B)
 	_tecla(KEY_V)
@@ -3178,7 +3181,24 @@ func _janelas() -> void:
 	Rede.carregar()
 
 
+## O que fica fora do jogo pronto não pode fazer falta: aqui os testes rodam com todos os arquivos, e o jogador não.
+func _pacote() -> void:
+	print("Pacote")
+	var c := ConfigFile.new()
+	c.load("res://ferramentas/exportar/jogo.cfg")
+	for alvo in ["preset.0", "preset.1"]:
+		var fora: PackedStringArray = str(c.get_value(alvo, "exclude_filter")).split(", ")
+		var faltam := []
+		for t: String in Dados.PECAS:
+			if not t in Dados.CANOS:
+				for f in fora:
+					if ("modelos/fazenda/pecas/%s_1.glb" % t).match(f):
+						faltam.append(t)
+		ok(fora.size() > 7 and faltam.is_empty(), "todas as peças da loja vão no jogo de %s %s" % [c.get_value(alvo, "name"), faltam])
+
+
 func _codigo() -> void:
+	await _pacote()
 	print("Código do jogador, falas e cronômetro na visita")
 	await novo_mundo()
 	var pid := await _subir_servidor()
