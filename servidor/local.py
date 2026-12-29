@@ -2,6 +2,7 @@
 Uso: pip install "moto>=5" boto3 websockets; python3 local.py [porta]       senha da página de métricas: senha-de-teste
 Para trocar a senha: /painel#codigo-de-teste
 Com AWS_ENDPOINT_URL_DYNAMODB, usa um DynamoDB local em vez do simulado."""
+import hashlib
 import json
 import os
 import secrets
@@ -68,6 +69,18 @@ class Porta(BaseHTTPRequestHandler):
         u = urlsplit(self.path)
         hora.v = float(self.headers.get("X-Agora") or 0)
         corpo = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        if u.path == "/teste/acesso":      # faz o papel do site: cria a conta e o acesso de um computador, ou tira
+            d = json.loads(corpo)
+            chave = {"pk": "ACESSO#" + hashlib.sha256(d["acesso"].encode()).hexdigest(), "sk": "A"}
+            if "conta" in d:
+                if not funcao.pegar("CONTA#" + d["conta"]):
+                    funcao.tabela.put_item(Item={"pk": "CONTA#" + d["conta"], "sk": "A", "email": d["conta"]})
+                funcao.tabela.put_item(Item={**chave, "conta": d["conta"], "computador": "teste", "expira": int(funcao.agora()) + 90 * 86400})
+            else:
+                funcao.tabela.delete_item(Key=chave)
+            funcao._lembra.clear()
+            corpo, u = "", urlsplit("/site")
+            self.command = "GET"
         try:
             r = funcao.handler({"requestContext": {"http": {"method": self.command, "sourceIp": self.client_address[0]}}, "rawPath": u.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "queryStringParameters": dict(parse_qsl(u.query)), "body": corpo})
         except Exception:

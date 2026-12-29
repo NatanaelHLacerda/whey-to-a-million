@@ -14,6 +14,8 @@ var _entrar: Button
 var _sem: Button
 var _apagar: Button
 var _certeza := false
+var _convite: Label
+var _primeira := false         # abriu sozinha, porque ainda não havia resposta
 var _codigo: Button            # copia o código do jogador, ou abre o campo para usar um
 var _tenho: Button
 var _campo := LineEdit.new()
@@ -34,7 +36,7 @@ func _ready() -> void:
 	v.add_theme_constant_override("separation", 18)
 	c.add_child(v)
 	hud._rotulo(v, "RANKING MUNDIAL", 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	hud._rotulo(v, CONVITE, 17, Color("cfe6ee"), HORIZONTAL_ALIGNMENT_CENTER)
+	_convite = hud._rotulo(v, CONVITE, 17, Color("cfe6ee"), HORIZONTAL_ALIGNMENT_CENTER)
 	_nome.placeholder_text = "Seu nome no ranking (3 a 16 letras)"
 	_nome.max_length = 16
 	_nome.custom_minimum_size = Vector2(420, 50)
@@ -91,6 +93,9 @@ func _ready() -> void:
 	_tenho.pressed.connect(func() -> void: _pedir_codigo(not _campo.visible))
 	hud._rotulo(v, "Você pode mudar isto ou apagar os seus dados quando quiser, no menu (Esc).", 14, Hud.CLARO, HORIZONTAL_ALIGNMENT_CENTER)
 	visible = false
+	Rede.mudou.connect(func() -> void:      # a conta respondeu com o jogador dela
+		if visible and _primeira and Rede.respondeu:
+			fechar())
 
 
 func _botao_menor(pai: Control) -> Button:
@@ -102,6 +107,10 @@ func _botao_menor(pai: Control) -> Button:
 
 
 func _copiar() -> void:
+	if Rede.presa != "":
+		Rede.novo_jogador()
+		abrir()
+		return
 	DisplayServer.clipboard_set(Rede.codigo())
 	_erro.text = "Código copiado. Guarde em um lugar seguro: ele traz o seu nome e os seus tempos em outro computador.\nNão mostre a ninguém. Quem tiver o código fica com o seu nome."
 
@@ -132,13 +141,16 @@ static func _caixa(marcada: bool) -> ImageTexture:
 
 
 func abrir() -> void:
+	_primeira = not Rede.respondeu
+	_convite.text = CONVITE.replace("Não pedimos e-mail nem senha, e recomendamos", "Este computador está na sua conta. O e-mail não aparece para ninguém. Recomendamos") if Rede.na_conta() else CONVITE
 	_nome.text = Rede.nome
 	_aceito.button_pressed = Rede.metrica
 	_erro.text = ""
 	_certeza = false
-	_codigo.text = "Copiar o meu código"
-	_codigo.visible = Rede.nome != ""
+	_codigo.text = "Copiar o meu código" if Rede.presa == "" else "Começar outro jogador"
+	_codigo.visible = Rede.presa != "" or Rede.nome != "" and Rede.conta == ""      # com conta, quem traz o nome é ela
 	_pedir_codigo(false)
+	_erro.text = Rede.presa
 	_sem.text = "Voltar" if Rede.nome != "" else "Jogar sem ranking"
 	_apagar.text = "Apagar meus dados"
 	visible = true

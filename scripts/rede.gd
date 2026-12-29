@@ -22,6 +22,12 @@ var arquivo := "user://jogador.cfg"      # fica fora da partida salva: vale para
 var pasta := "user://enviar"             # partidas terminadas que ainda não chegaram ao servidor
 var perdeu := false                      # os dois arquivos do jogador estragaram: o nome só volta com o código
 var chave: String                        # só quem tem esta chave usa o nome
+var conta_em := OS.get_data_dir().path_join("WheyToAMillion/conta.json")      # o lançador deixa aqui o acesso de quem entrou (ficha 09)
+var acesso := ""                         # vale no lugar da chave. Não é copiado para o arquivo do jogador
+var acesso_de := ""                      # o resumo do acesso que já foi ligado a um jogador
+var conta := ""                          # o número do jogador da conta, ou vazio sem conta
+var outro := ""                          # o nome que se usava neste computador, se a conta já tinha outro. A pessoa escolhe
+var presa := ""                          # por que o servidor não aceita mais este jogador, ou vazio
 var nome: String
 var metrica: bool                        # aceitou enviar dados de jogo
 var mapa := true                         # envia o mapa da fazenda, sem o nome, para o mentor aprender (ficha 08)
@@ -62,6 +68,9 @@ var _metrica_em := 0.0     # quando chegou o último sinal com métricas
 var _espera_mapa := Dados.MAPA_PRIMEIRO_S
 var _mapa_indo := false
 var _sem_mapas := false    # o servidor ainda não conhece os mapas
+var _espera_conta := 0.0
+var _ligando := false
+var _sem_contas := false   # o servidor ainda não conhece as contas
 var _quadros := 0
 var _quadros_s := 0.0
 
@@ -125,6 +134,132 @@ func _exigir(v: String) -> void:
 		atualizar.emit()
 
 
+# ------------------------------------------------------------------ conta
+
+func na_conta() -> bool:
+	return acesso != "" and conta != "" and acesso_de == acesso.sha256_text()
+
+
+## Entrou ou saiu pelo lançador, e o servidor ainda não respondeu quem é o jogador agora.
+func _falta_conta() -> bool:
+	return not na_conta() and (conta != "" or acesso != "" and not _sem_contas)
+
+
+## Enquanto não se sabe quem é o jogador, nada vai em nome dele. A partida segue igual.
+func parada() -> bool:
+	return presa != "" or _falta_conta()
+
+
+func _ver_conta() -> void:
+	acesso = ""
+	presa = ""
+	_sem_contas = false
+	_espera_conta = 0.0
+	var j := JSON.new()
+	if FileAccess.file_exists(conta_em) and j.parse(FileAccess.get_file_as_string(conta_em)) == OK and j.data is Dictionary:
+		var a := str(j.data.get("acesso", ""))
+		if a.length() == 64 and a.is_valid_hex_number():
+			acesso = a
+
+
+func _acertar_conta() -> void:
+	_espera_conta = Dados.SINAL_DE_NOVO_S
+	_ligando = true
+	if acesso != "":
+		await _ligar()
+	else:
+		await _sair_da_conta()
+	_ligando = false
+	mudou.emit()
+
+
+## Texto do erro, ou vazio se deu certo. com: a chave do jogador que passa a ser o da conta, se a pessoa escolheu.
+func _ligar(com := "") -> String:
+	var c := {"acesso": acesso, "chave": chave if com == "" else com}
+	if com != "":
+		c.usar = "este"
+	var r := await _pedir("/conta", c)
+	if r.codigo == 404:
+		_sem_contas = true
+	if r.codigo != 200:
+		return r.dados.get("erro", "Sem internet: não consegui entrar na conta")
+	if conta == "" and FileAccess.file_exists(arquivo):      # como era antes da conta, para o caso de algo dar errado
+		DirAccess.copy_absolute(arquivo, arquivo + ".sem_conta")
+	var mesmo: bool = r.dados.jogador == jogador()
+	conta = r.dados.jogador
+	acesso_de = acesso.sha256_text()
+	outro = r.dados.get("outro", "")
+	if not mesmo:
+		_vestir(r.dados.nome, int(r.dados.porta))
+	elif r.dados.nome != "":
+		nome = r.dados.nome
+	if nome != "":
+		perdeu = false
+	gravar()
+	_espera_envio = 0.0
+	return ""
+
+
+## Saiu da conta pelo lançador: volta o jogador deste computador. Se ele é o da conta, começa um novo.
+func _sair_da_conta() -> void:
+	var r := await _pedir("/recuperar", {"chave": chave})
+	if r.codigo == 200:
+		conta = ""
+		_vestir(r.dados.nome, int(r.dados.porta))
+		gravar()
+	elif r.codigo == 401 or r.codigo == 404:
+		novo_jogador()
+
+
+func _vestir(n: String, p: int) -> void:
+	nome = n
+	porta = p
+	senha_porta = ""
+	senha_foi = p == 2      # o servidor continua com ela
+	respondeu = n != ""
+	mapa_em = 0.0
+	outro = "" if conta == "" else outro
+
+
+## O jogador de antes continua com quem tem a conta dele.
+func novo_jogador() -> void:
+	chave = Crypto.new().generate_random_bytes(32).hex_encode()
+	acesso = ""
+	acesso_de = ""
+	conta = ""
+	presa = ""
+	metrica = false
+	_vestir("", 0)
+	_esquecer_chave()
+
+
+func _esquecer_chave() -> void:
+	gravar()
+	gravar()      # nem na cópia fica a chave de antes
+	if FileAccess.file_exists(arquivo + ".sem_conta"):
+		DirAccess.remove_absolute(arquivo + ".sem_conta")
+
+
+## A conta já tinha um jogador e este computador, outro.
+func ficar_com(este: bool) -> String:
+	if este:
+		var e := await _ligar(chave)
+		if e != "":
+			return e
+	outro = ""
+	gravar()
+	return ""
+
+
+## Quem está na conta não mostra a chave.
+func assinar(corpo: Dictionary) -> Dictionary:
+	if not na_conta() or corpo.has("acesso") or corpo.get("chave", "") != chave:
+		return corpo
+	corpo = corpo.merged({"acesso": acesso})
+	corpo.erase("chave")
+	return corpo
+
+
 # ------------------------------------------------------------------ jogador
 
 ## O arquivo aberto e quanto ele vale: 2 inteiro, 1 de antes da 0.18 ou cortado depois da chave, 0 perdido.
@@ -169,11 +304,15 @@ func carregar() -> void:
 	site = c.get_value("jogador", "site", "")
 	if chave.length() != 64:
 		chave = Crypto.new().generate_random_bytes(32).hex_encode()
+	conta = c.get_value("jogador", "conta", "")
+	acesso_de = c.get_value("jogador", "acesso_de", "")
+	outro = c.get_value("jogador", "outro", "")
+	_ver_conta()
 
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "conta", "acesso_de", "outro"]:
 		c.set_value("jogador", k, get(k))
 	c.set_value("jogador", "inteiro", true)      # o último: se falta, o arquivo foi cortado
 	_trocar_arquivo(c.encode_to_text())
@@ -211,7 +350,12 @@ func recuperar(texto: String) -> String:
 	var r := await _pedir("/recuperar", {"chave": limpo})
 	if r.codigo != 200:
 		return "O servidor ainda não tem esta função. Tente mais tarde" if r.dados.get("erro", "") == "não existe" else r.dados.get("erro", "Sem internet: não consegui conferir o código")
+	if na_conta():      # o dono do código passa a ser o jogador da conta
+		var e := await _ligar(limpo)
+		if e != "":
+			return e
 	chave = limpo
+	presa = ""
 	nome = r.dados.nome
 	porta = int(r.dados.porta)
 	senha_porta = ""
@@ -243,7 +387,7 @@ func definir_voz(liga: bool) -> void:
 
 ## O número público do jogador, que o servidor também calcula a partir da chave.
 func jogador() -> String:
-	return chave.sha256_text().left(24)
+	return conta if conta != "" else chave.sha256_text().left(24)
 
 
 ## Texto do erro, ou vazio se deu certo.
@@ -278,7 +422,8 @@ func apagar_dados() -> String:
 		return r.dados.get("erro", "Sem internet: não consegui apagar")
 	for f in DirAccess.get_files_at(pasta) if DirAccess.dir_exists_absolute(pasta) else PackedStringArray():
 		DirAccess.remove_absolute(pasta.path_join(f))
-	chave = Crypto.new().generate_random_bytes(32).hex_encode()
+	if not na_conta():      # o da conta continua sendo dela, vazio
+		chave = Crypto.new().generate_random_bytes(32).hex_encode()
 	nome = ""
 	metrica = false
 	mapa = false
@@ -287,8 +432,7 @@ func apagar_dados() -> String:
 	porta = 0
 	senha_porta = ""
 	senha_foi = false
-	gravar()
-	gravar()      # nem na cópia fica a chave de antes
+	_esquecer_chave()
 	return ""
 
 
@@ -329,6 +473,9 @@ func _process(_dt: float) -> void:
 	_espera_versao -= d
 	if _espera_versao <= 0.0:
 		_ver_versao()
+	_espera_conta -= d
+	if _espera_conta <= 0.0 and not _ligando and _falta_conta():
+		_acertar_conta()
 	_espera_envio -= d
 	if _espera_envio <= 0.0:
 		_espera_envio = Dados.SINAL_S
@@ -421,6 +568,8 @@ func _venceu() -> void:
 		return
 	var c := _corpo()
 	c.merge({"skills": Partida.skills.duplicate(), "planta": mundo.planta()})
+	if conta != "":
+		c.conta = conta
 	# guardado primeiro, e assinado: se a internet cair agora, segue depois
 	DirAccess.make_dir_recursive_absolute(pasta)
 	var f := FileAccess.open(pasta.path_join(Partida.numero), FileAccess.WRITE)
@@ -446,11 +595,19 @@ func _enviar_guardados() -> void:
 
 
 func _enviar(caminho: String, c: Dictionary) -> void:
+	var de: String = c.get("conta", "")
+	c = c.duplicate()
+	c.erase("conta")
+	if na_conta() and conta == (de if de != "" else str(c.chave).sha256_text().left(24)):
+		c.erase("chave")
+		c.acesso = acesso
+	elif de != "" or _falta_conta():      # espera o dono dele entrar de novo
+		return
 	_enviando = true
 	var r := await _pedir("/fim", c)
 	_enviando = false
 	var motivo: String = r.dados.get("motivo", "")
-	if (r.codigo == 200 and motivo != "nome") or (r.codigo >= 400 and r.codigo < 429):
+	if (r.codigo == 200 and motivo != "nome") or (r.codigo >= 400 and r.codigo < 429 and r.codigo != 401):
 		DirAccess.remove_absolute(caminho)
 	if nome != "":
 		resultado = _texto_resultado(r, motivo)
@@ -465,6 +622,8 @@ func _texto_resultado(r: Dictionary, motivo: String) -> String:
 		return ("Você está em %dº lugar no mundo!" % lugar if lugar > 0 else "Tempo guardado no ranking mundial, fora dos 100 primeiros") + "   Veja com [TAB]"
 	if r.codigo == 200:
 		return "Este tempo não entrou no ranking: " + MOTIVOS.get(motivo, motivo)
+	if r.codigo == 401:
+		return "Entre na sua conta pelo lançador para enviar este tempo. Ele está guardado"
 	if r.codigo >= 400 and r.codigo < 429:
 		return "O servidor não aceitou este tempo"
 	return "Sem internet agora. O seu tempo está guardado e será enviado depois"
@@ -579,6 +738,10 @@ func _pedir(rota: String, corpo = null) -> Dictionary:
 	var nada := {"codigo": 0, "dados": {}}
 	if not ligada() or velha() and rota not in ["/site", "/fim", "/apagar"]:
 		return nada
+	if corpo is Dictionary and rota != "/fim":      # o tempo guardado já vem assinado por quem o fez
+		if parada() and not (rota == "/conta" or rota == "/recuperar" and (_ligando or presa != "")):
+			return {"codigo": 0, "dados": {"erro": presa if presa != "" else "Entrando na sua conta. Tente de novo em alguns segundos"}}
+		corpo = assinar(corpo)
 	var h := HTTPRequest.new()
 	h.timeout = limite
 	h.use_threads = true
@@ -597,7 +760,7 @@ func _pedir(rota: String, corpo = null) -> Dictionary:
 			if j.parse((v[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary:
 				r = {"codigo": v[1], "dados": j.data}
 	h.queue_free()
-	conferir(r)
+	conferir(r, rota)
 	return r
 
 
@@ -607,7 +770,15 @@ func cabecalhos() -> PackedStringArray:
 
 
 ## O servidor não aceita mais esta versão do jogo.
-func conferir(r: Dictionary) -> void:
+func conferir(r: Dictionary, rota := "") -> void:
+	if r.codigo == 401 and rota != "/fim" and presa == "":
+		if r.dados.get("acesso", true) == false:
+			presa = "Este computador saiu da sua conta. Entre de novo pelo lançador"
+			DirAccess.remove_absolute(conta_em)
+		elif r.dados.get("conta", false) and rota != "/recuperar":
+			presa = "Este jogador é de uma conta. Entre nela pelo lançador"
+		if presa != "":
+			Partida.aviso.emit(presa + ". A partida continua normalmente")
 	if r.codigo == 426:
 		if site == "":
 			_espera_versao = 0.0

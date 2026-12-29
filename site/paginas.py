@@ -215,13 +215,21 @@ def codigo(x, erro=""):
 <p><a href="{"/criar-conta" if x["criar"] else "/entrar"}{outra}">Pedir outro código</a>{"" if x["criar"] else f' ou <a href="/criar-conta{outra}">criar uma conta</a>'}.</p></section>""", "/conta")
 
 
+def _computadores(eu):
+    cs = conta.computadores(eu)
+    if not cs:
+        return "<p>Nenhum ainda. Abra o lançador do jogo e entre com o seu e-mail.</p>"
+    return "".join(f"""<article class="compra"><p><b>{e(a["computador"])}</b>, desde {dia(a["criado"])}</p><form method="post" action="/conta/desconectar"><input type="hidden" name="n" value="{e(a["n"])}"><button class="liga">Desconectar</button></form></article>""" for a in cs) + '<p class="nota">Um computador desconectado perde o acesso em até 1 minuto. A partida salva nele não é apagada.</p>'
+
+
 def minha_conta(eu, meu, aviso="", ruim=False):
     n = len(meu["chaves"])
     jogo = f'<p>{"O seu cupom está guardado" if n == 1 else f"Os seus {n} cupons estão guardados"} aqui.</p><p><a class="botao" href="/baixar">Baixar o jogo e ver os cupons</a></p>' if n else '<p>Esta conta ainda não tem o jogo.</p><div class="baixe"><a class="botao" href="/comprar">Comprar</a><a class="botao claro" href="/baixar">Tenho um cupom</a></div>'
     return pagina("Minha conta: Whey to a Million", f"""<section class="folha" id="conta"><div class="conta"><h1>Minha conta</h1><form method="post" action="/conta/sair"><button class="liga">Sair</button></form></div>{_aviso(aviso, True) if ruim else ""}
 <p><b>{e(eu["email"])}</b></p><p class="nota">Conta criada em {dia(eu["criada"])}.</p>{jogo}</section>
+<section class="folha"><h2>Computadores conectados</h2>{_computadores(eu)}</section>
 <section class="folha"><h2>Segurança e dados</h2><form method="post" action="/conta/sair-de-todos"><button class="botao claro">Sair de todos os navegadores</button></form><p><a href="/conta/dados">Baixar os meus dados</a></p>
-<details><summary>Apagar a conta</summary><form method="post" action="/conta/apagar"><p>O e-mail e a conta somem do site, e não dá para desfazer. Anote os seus cupons antes: eles continuam valendo, mas não vão mais aparecer aqui. O registro das compras fica pelo prazo das regras de impostos.</p><p>O nome no ranking e a fazenda se apagam no jogo: ESC, Ranking e dados, Apagar meus dados.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Já anotei os cupons e quero apagar a conta.</span></label><button class="botao claro">Apagar a conta</button></form></details></section>""", "/conta")
+<details><summary>Apagar a conta</summary><form method="post" action="/conta/apagar"><p>O e-mail e a conta somem do site, e não dá para desfazer. Anote os seus cupons antes: eles continuam valendo, mas não vão mais aparecer aqui. O registro das compras fica pelo prazo das regras de impostos.</p><p>O nome no ranking, os tempos e a fazenda aberta para visitas também somem. A partida salva no seu computador fica.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Já anotei os cupons e quero apagar a conta.</span></label><button class="botao claro">Apagar a conta</button></form></details></section>""", "/conta")
 
 
 # ------------------------------------------------------------------ textos
@@ -263,7 +271,7 @@ def termos():
 def _privacidade_conta():
     if not conta.ligada():
         return ""
-    return """<h2>Na conta</h2><ul><li>O seu e-mail, a data do cadastro, as compras e os cupons. Ficam guardados até você apagar a conta.</li><li>O e-mail serve para enviar o código de entrada e avisos de segurança. Não enviamos propaganda.</li><li>Em Conta, você baixa os seus dados ou apaga a conta na hora.</li></ul>"""
+    return """<h2>Na conta</h2><ul><li>O seu e-mail, a data do cadastro, as compras, os cupons, o seu jogador e o nome dos computadores que entraram pelo lançador. Ficam guardados até você apagar a conta.</li><li>O e-mail serve para enviar o código de entrada e avisos de segurança. Não enviamos propaganda.</li><li>Em Conta, você baixa os seus dados ou apaga a conta na hora.</li></ul>"""
 
 
 def privacidade():

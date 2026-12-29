@@ -452,7 +452,9 @@ def permissoes():
     print("   ", sorted(USOU))
     ok("StringEquals: {'ses:FromAddress': !Ref Remetente}" in m and m.count("ses:") == 3, "e-mail, só pelo remetente escolhido")
     docker = open(os.path.join(local.AQUI, "Dockerfile"), encoding="utf-8").read()
-    ok(all(f in docker for f in ("app.py", "loja.py", "conta.py", "paginas.py")), "a imagem leva todos os arquivos do site")
+    vao = re.search(r"^COPY (.+) \./$", docker, re.M)[1].replace("*", "").split() + ["estatico"]
+    deixados = open(os.path.join(local.AQUI, ".dockerignore"), encoding="utf-8").read().split()
+    ok(all(f in vao for f in ("app.py", "loja.py", "conta.py", "paginas.py")) and deixados[0] == "*" and {"!" + f for f in vao} == set(deixados[1:]), "a imagem leva todos os arquivos do site, e o Docker enxerga cada um")
     ok(USOU and {a for a, _ in USOU} <= deixa and {b for _, b in USOU} <= onde, "tudo o que o site faz no banco está permitido")
 
 
@@ -460,6 +462,7 @@ def contas():
     print("Contas")
     n = Navegador()
     ok(all(n.pedir("GET", c) == 404 for c in app.CONTAS) and n.manda("/entrar", email="a@b.com") == 404 and "/conta" not in n.ver("/") and "/conta" not in n.ver("/privacidade"), "sem remetente, a conta não existe no site")
+    ok(n.pedir("POST", "/api/entrar", "{}", origem="") in (403, 404) and json.loads(n.ver("/versao.json"))["contas"] is False, "nem para o lançador")
     os.environ["REMETENTE"] = "nao-responda@site.exemplo"
     cartas, verdadeiro = [], conta.enviar
     conta.enviar = lambda para, codigo: cartas.append((para, codigo))
@@ -565,6 +568,64 @@ def contas():
     tudo = loja.tabela.scan()["Items"]
     ok(not any("ana@exemplo.com" in str(i) for i in tudo if not i["pk"].startswith("ENTRAR#")), "o e-mail não sobra em outro lugar")
     ok(all(int(i["expira"]) <= T[0] + 600 for i in tudo if i["pk"].startswith("ENTRAR#")) and not any(cod in str(i) for i in tudo if i["pk"].startswith("ENTRAR#") for _, cod in cartas[-3:]), "os pedidos de código vencem em 10 minutos e não guardam o código às claras")
+
+    # o lançador
+    T[0] += 7200
+    conta.no_jogo = lambda rota, corpo: json.loads(jogo.handler({"requestContext": {"http": {"method": "POST", "sourceIp": "1.1.1.1"}}, "rawPath": rota, "body": json.dumps(corpo)})["body"])
+
+    def fala(rota, **k):
+        n = Navegador()
+        return n.pedir("POST", rota, json.dumps(k), origem="", ip=os.urandom(4).hex()), json.loads(n.texto)
+
+    def lancador_entra(email, computador="PC da sala"):
+        passe = fala("/api/entrar", email=email)[1]["passe"]
+        return fala("/api/entrar/codigo", passe=passe, codigo=cartas[-1][1], computador=computador)[1]["acesso"]
+
+    lia, c = pix(n=entra("lia@exemplo.com", True))
+    recebe(c)
+    cupom = c["externalReference"]
+    passe = fala("/api/entrar", email="lia@exemplo.com")[1]["passe"]
+    certo = cartas[-1][1]
+    ok(fala("/api/entrar/codigo", passe="x" * 43, codigo=certo)[0] == 400 and fala("/api/entrar/codigo", passe=passe, codigo="1")[0] == 400, "no lançador, código errado ou de outro pedido não entra")
+    s, d = fala("/api/entrar/codigo", passe=passe, codigo=certo, computador="PC <b>da</b> sala")
+    acesso = d["acesso"]
+    ok(s == 200 and re.fullmatch(r"[0-9a-f]{64}", acesso) and d["email"] == "lia@exemplo.com" and fala("/api/entrar/codigo", passe=passe, codigo=certo)[0] == 400, "o certo entra, uma vez só")
+    ok(acesso not in str(loja.tabela.scan()["Items"]), "o banco não guarda o acesso às claras")
+    q = len(cartas)
+    s, d = fala("/api/entrar", email="ninguem@exemplo.com")
+    ok(s == 200 and len(cartas) == q and fala("/api/entrar/codigo", passe=d["passe"], codigo="000000")[0] == 400, "sem conta, o lançador não entra nem fica sabendo")
+    ok(fala("/api/conta", acesso=acesso) == (200, {"email": "lia@exemplo.com", "jogo": True}) and fala("/api/conta", acesso="0" * 64)[0] == 401 and fala("/api/conta", acesso=5)[0] == 401, "o lançador sabe se a conta tem o jogo")
+    s, d = fala("/api/baixar", acesso=acesso)
+    ok(s == 200 and d == {"chave": True, "acesso": True}, "com a conta, baixa sem cupom")
+    ok("PC b da b sala" in lia.ver("/conta") and "<b>da</b>" not in lia.texto, "o computador aparece em Minha conta")
+    sem = lancador_entra((entra("sem@exemplo.com", True), "sem@exemplo.com")[1])
+    s, d = fala("/api/baixar", acesso=sem)
+    ok(s == 403 and d["acesso"] and "ainda não tem o jogo" in d["erro"], "conta sem o jogo não baixa")
+    ok(fala("/api/baixar", acesso=sem, chave=cupom)[0] == 200 and fala("/api/conta", acesso=sem)[1]["jogo"] is False, "o cupom de outra conta ainda baixa, mas não muda de dono")
+    loja.tabela.put_item(Item={"pk": "CHAVE#" + "W" * 16, "sk": "A", "criado": 1})
+    ok(fala("/api/conta", acesso=sem, chave="W" * 16)[1]["jogo"] and fala("/api/baixar", acesso=sem)[0] == 200, "o cupom que o computador já usava entra na conta")
+    s, d = fala("/api/baixar", acesso="0" * 64)
+    ok(s == 403 and d["acesso"] is False and fala("/api/baixar", acesso="0" * 64, chave=cupom) == (200, {"chave": True, "acesso": False}), "sem acesso que valha, só o cupom baixa, e o lançador fica sabendo")
+    r = loja._resumo(acesso)
+    bia.manda("/conta/desconectar", n=r)
+    ok(fala("/api/conta", acesso=acesso)[0] == 200, "uma conta não desconecta o computador de outra")
+    ok(lia.manda("/conta/desconectar", n=r) == 303 and fala("/api/conta", acesso=acesso)[0] == 401 and not banco("ACESSO#" + r) and "PC b da b" not in lia.ver("/conta"), "desconectar em Minha conta corta o computador")
+    acesso = lancador_entra("lia@exemplo.com")
+    ok(fala("/api/sair", acesso=acesso)[0] == 200 and fala("/api/conta", acesso=acesso)[0] == 401 and fala("/api/sair", acesso=acesso)[0] == 200, "sair pelo lançador também")
+    todos = []
+    for i in range(12):
+        T[0] += 3600
+        todos.append(lancador_entra("lia@exemplo.com", f"PC {i}"))
+    ok([fala("/api/conta", acesso=x)[0] for x in todos] == [401] * 2 + [200] * 10, "são 10 computadores por conta; o mais antigo dá o lugar")
+    jog = json.loads(jogo.handler({"requestContext": {"http": {"method": "POST", "sourceIp": "1"}}, "rawPath": "/conta", "body": json.dumps({"acesso": todos[-1], "chave": "d" * 64})})["body"])["jogador"]
+    conta.no_jogo("/nome", {"acesso": todos[-1], "nome": "Lia"})
+    lia = entra("lia@exemplo.com")
+    ok(jogo.pegar("JOG#" + jog)["nome"] == "Lia" and json.loads(lia.ver("/conta/dados"))["computadores"][0]["nome"] == "PC 11", "o jogo liga o jogador à conta feita no site")
+    bom, conta.no_jogo = conta.no_jogo, lambda *a: (_ for _ in ()).throw(OSError())
+    ok(lia.manda("/conta/apagar", certeza="sim") == 400 and lia.pedir("GET", "/conta") == 200 and jogo.pegar("JOG#" + jog), "se o servidor do jogo não responde, a conta não é apagada pela metade")
+    conta.no_jogo = bom
+    ok(lia.manda("/conta/apagar", certeza="sim") == 303 and not jogo.tudo_de("JOG#" + jog) and not jogo.pegar("NOME#lia") and fala("/api/conta", acesso=todos[-1])[0] == 401, "apagar a conta leva o jogador, o nome e os computadores")
+    ok(not any(i["pk"].startswith("ACESSO#") and i["conta"] not in {x["pk"][6:] for x in loja.tabela.scan()["Items"] if x["pk"].startswith("CONTA#")} for i in loja.tabela.scan()["Items"]), "e nenhum acesso fica sobrando")
 
     # o e-mail de verdade
     foi = []

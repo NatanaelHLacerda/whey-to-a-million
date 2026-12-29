@@ -53,6 +53,7 @@ var _t_dados: Button
 var _ranking: TelaRanking
 var _jogador: TelaJogador
 var _atualize: TelaAtualizar
+var _conta: TelaConta
 var _na_vitoria := false
 static var longe := false      # minimizado ou atrás de outra janela. A fábrica continua
 var _medalha: Medalha
@@ -107,6 +108,8 @@ func _ready() -> void:
 	_montar_tela()
 	_jogador = TelaJogador.new(self)
 	add_child(_jogador)
+	_conta = TelaConta.new(self)
+	add_child(_conta)
 	_prefs = TelaPreferencias.new(self)
 	_atualize = TelaAtualizar.new(self)
 	add_child(_atualize)
@@ -958,6 +961,7 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_tela.visible = true
 	_jogo.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_conta.ver()
 
 
 ## Nova partida apaga a atual, então pede um segundo clique.
@@ -987,7 +991,7 @@ func abrir_menu(extra := "") -> void:
 
 
 func continuar() -> void:
-	if _atualize.visible or _aberto.visible:
+	if _atualize.visible or _aberto.visible or _conta.visible:
 		return
 	_premio = 0
 	_parar_passeio()
@@ -1090,6 +1094,10 @@ func _input(e: InputEvent) -> void:
 		return
 	if _atualize.visible:      # só dá para atualizar ou sair
 		if e is InputEventKey and not _atualize.escrevendo():
+			get_viewport().set_input_as_handled()
+		return
+	if _conta.visible:
+		if e is InputEventKey:
 			get_viewport().set_input_as_handled()
 		return
 	if _passeio:

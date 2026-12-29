@@ -1,7 +1,7 @@
 class_name Atualizador
 extends Node
 ## O jogo se atualiza sozinho: baixa do site, confere a soma, troca os próprios arquivos e abre de novo.
-## O site só entrega o arquivo a quem mostra o cupom. Ele é pedido uma vez e fica guardado.
+## O site só entrega o arquivo a quem entrou na conta ou mostra o cupom. Ele é pedido uma vez e fica guardado.
 ## Para testar neste computador: -- --site=http://127.0.0.1:8080
 
 signal andou(texto: String, parte: float)
@@ -158,10 +158,13 @@ func usar_cupom(texto: String) -> bool:
 
 func _endereco(s: String, arquivo: String) -> Dictionary:
 	var k := _cupom()
-	if k == "":
+	if k == "" and Rede.acesso == "":
 		return {"erro": SEM_CUPOM}
 	# A semente diz qual é o computador: um cupom de várias pessoas conta cada um uma vez só.
-	var r := await _pedir(s + "/api/baixar", {"chave": k, "arquivo": arquivo, "semente": (Rede.chave + "cupom").sha256_text()})
+	var c := {"chave": k, "arquivo": arquivo, "semente": (Rede.chave + "cupom").sha256_text()}
+	if Rede.acesso != "":      # quem entrou na conta não precisa do cupom
+		c.acesso = Rede.acesso
+	var r := await _pedir(s + "/api/baixar", c)
 	if r.codigo == 200 and str(r.dados.get("url", "")).begins_with("http"):
 		return {"erro": "", "url": str(r.dados.url)}
 	if r.dados.get("chave", true) == false:      # esquecido só quando o site diz que ele não vale

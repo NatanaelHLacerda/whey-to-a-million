@@ -3,16 +3,19 @@
 O que fica na mesma tabela da loja:
   CONTA#<número>   / A   o e-mail, quando foi criada, os pedidos e os cupons dela
   EMAIL#<resumo>   / A   de que conta é o e-mail
-  ENTRAR#<passe>   / A   um código pedido. Vale 10 minutos, uma vez, e só no navegador que pediu
+  ENTRAR#<passe>   / A   um código pedido. Vale 10 minutos, uma vez, e só no navegador ou no lançador que pediu
+  ACESSO#<resumo>  / A   um computador que entrou pelo lançador. Quem renova o prazo é o servidor do jogo, a cada uso
 
 Sem REMETENTE, o endereço que envia os códigos, nada disto aparece no site.
 """
 import hmac
+import json
 import os
 import random
 import re
 import secrets
 import time
+import urllib.request
 from html import escape
 
 import boto3
@@ -26,6 +29,8 @@ from loja import Erro, pegar
 MINUTOS = 10
 TENTATIVAS = 5
 HORA = 3600
+ACESSO_DIAS = 90
+COMPUTADORES = 10
 POR_EMAIL, POR_LUGAR, NO_DIA = 5, 20, 1000      # códigos por hora para o mesmo e-mail, por hora do mesmo lugar e por dia no site inteiro
 VOLTAS = ("/conta", "/baixar", "/comprar", "/comprar?para=presente")
 espera = lambda: time.sleep(random.uniform(0.1, 0.3))
@@ -92,7 +97,12 @@ def pedido(passe):
 
 
 def confirmar(passe, codigo):
-    """Confere o código. Devolve a sessão nova, já dentro da conta, e para onde ir."""
+    """O código digitado no site. Devolve a sessão nova, já dentro da conta, e para onde ir."""
+    n, c, volta = _conferir(passe, codigo)
+    return _entrar(passe, n, c), volta
+
+
+def _conferir(passe, codigo):
     velho = Erro("Este código venceu ou já foi usado. Peça outro.")
     if not pedido(passe):
         raise velho
@@ -116,7 +126,7 @@ def confirmar(passe, codigo):
     c = pegar("CONTA#" + n) if n else None
     if not c:
         raise velho      # a conta foi apagada enquanto o código estava no caminho
-    return _entrar(passe, n, c), p["volta"]
+    return n, c, p["volta"]
 
 
 def _criar(email):
@@ -148,6 +158,71 @@ def minha(sessao):
     return s["dono"] if s and "conta" in s else None
 
 
+# ------------------------------------------------------------------ os computadores que entraram pelo lançador
+
+def conectar(passe, codigo, computador):
+    """O código digitado no lançador. Devolve o acesso, que só aquele computador guarda, e a conta."""
+    n, c, _ = _conferir(passe, codigo)
+    acesso, t = secrets.token_hex(32), int(loja.agora())
+    r = loja._resumo(acesso)
+    antigos = computadores(c)
+    for a in antigos[COMPUTADORES - 1:]:      # o que entrou há mais tempo dá o lugar
+        _soltar(n, a["n"])
+    loja.tabela.put_item(Item={"pk": "ACESSO#" + r, "sk": "A", "conta": n, "computador": " ".join(re.sub(r"[^\w .\-]", " ", str(computador)).split())[:40] or "Computador", "criado": t, "expira": t + ACESSO_DIAS * loja.DIA})
+    loja.juntar(n, acessos=r)
+    return acesso, c
+
+
+def computadores(c):
+    """Os que ainda valem, do mais novo para o mais antigo."""
+    return sorted((a for a in loja._varios("ACESSO#", c.get("acessos", ())).values() if int(a["expira"]) > loja.agora()), key=lambda a: -a["criado"])
+
+
+def do_computador(acesso):
+    """A conta deste computador, ou nada."""
+    a = pegar("ACESSO#" + loja._resumo(acesso)) if isinstance(acesso, str) and re.fullmatch(r"[0-9a-f]{64}", acesso) else None
+    return pegar("CONTA#" + a["conta"]) if a and int(a["expira"]) > loja.agora() else None
+
+
+def _soltar(n, r):
+    loja.tabela.delete_item(Key={"pk": "ACESSO#" + r, "sk": "A"})
+    loja.tabela.update_item(Key={"pk": "CONTA#" + n, "sk": "A"}, UpdateExpression="DELETE acessos :r", ExpressionAttributeValues={":r": {r}}, ConditionExpression=Attr("email").exists())
+
+
+def desconectar(sessao, r):
+    c = minha(sessao)
+    if c and r in c.get("acessos", ()):
+        _soltar(c["pk"][6:], r)
+
+
+def desligar(acesso):
+    """O lançador saiu da conta."""
+    c = do_computador(acesso)
+    if c:
+        _soltar(c["pk"][6:], loja._resumo(acesso))
+
+
+def trazer(c, cupom, semente):
+    """O cupom que este computador já usava entra na conta. Se é de outra, continua valendo, mas fica com ela. Devolve o cupom."""
+    k = loja.abrir(cupom, semente) if cupom else None
+    if k and loja.reservar(k["n"], c["pk"][6:]):
+        loja.juntar(c["pk"][6:], chaves=k["n"])
+    return k
+
+
+def cupom_de(c):
+    """O cupom da conta que baixa o jogo agora, ou nada. Um de teste só serve se não houver outro."""
+    ks = [loja.chave(k["n"]) for k in loja.tem(c)["chaves"]]
+    return next(iter(sorted(filter(None, ks), key=lambda k: k["teste"])), None)
+
+
+def no_jogo(rota, corpo):
+    """Fala com o servidor do jogo, o único que mexe nos dados dos jogadores."""
+    p = urllib.request.Request(os.environ["JOGO"] + rota, data=json.dumps(corpo).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(p, timeout=10) as r:
+        return json.load(r)
+
+
 def sair_de_todos(sessao):
     c = minha(sessao)
     if c:
@@ -159,16 +234,30 @@ def dados(sessao):
     c, m = minha(sessao), loja.meus(sessao)
     return {"email": c["email"], "conta_criada_em": int(c["criada"]), "termos_aceitos_em": int(c["aceitou"]),
             "compras": [{"tipo": p["tipo"], "valor": p["valor"], "situacao": p["estado"], "criada_em": int(p["criado"]), **({"paga_em": int(p["pago_em"])} if "pago_em" in p else {})} for p in m["pedidos"]],
+            "computadores": [{"nome": a["computador"], "entrou_em": int(a["criado"])} for a in computadores(c)],
             "cupons": [loja.bonito(k.get("mostra", k["n"])) for k in m["chaves"]]}
 
 
 def apagar(sessao):
-    """Some com a conta e o e-mail. Os cupons continuam valendo para quem os anotou, e a compra fica pelo prazo dos impostos."""
+    """Some com a conta, o e-mail e o jogador dela. Os cupons continuam valendo para quem os anotou, e a compra fica pelo prazo dos impostos."""
     c = minha(sessao)
     if not c:
         return
+    if "jogador" in c:      # primeiro o jogo: se ele não responder, nada é apagado e a pessoa tenta de novo
+        passe = secrets.token_hex(32)
+        pk = "ACESSO#" + loja._resumo(passe)
+        loja.tabela.put_item(Item={"pk": pk, "sk": "A", "conta": c["pk"][6:], "expira": int(loja.agora()) + 120})
+        try:
+            no_jogo("/apagar", {"acesso": passe, "tudo": True})
+        except (OSError, ValueError) as e:
+            print("ERRO ao apagar o jogador:", type(e).__name__, flush=True)
+            raise Erro("Não consegui apagar agora. Tente de novo em um minuto.") from None
+        finally:
+            loja.tabela.delete_item(Key={"pk": pk, "sk": "A"})
     if not loja.tudo_ou_nada(("Delete", {"Key": {"pk": c["pk"], "sk": "A"}}), ("Delete", {"Key": {"pk": "EMAIL#" + loja._resumo(c["email"]), "sk": "A"}})):
         raise Erro("Não consegui apagar agora. Tente de novo em um minuto.")
+    for r in c.get("acessos", ()):
+        loja.tabela.delete_item(Key={"pk": "ACESSO#" + r, "sk": "A"})
     for k in c.get("chaves", ()):
         loja.soltar(k, c["pk"][6:])
     for k in c.get("pedidos", ()):

@@ -127,8 +127,40 @@ def arquivo(passe):
         return Resposta(f.read(), tipo="application/octet-stream", content_disposition=f'attachment; filename="{ARQUIVOS[chave]["nome"]}"')
 
 
-def _cupom_errado(motivo):
-    return Resposta(json.dumps({"erro": motivo, "chave": False}, ensure_ascii=False), 403, JSON)
+def _cupom_errado(motivo, **mais):
+    return Resposta(json.dumps({**mais, "erro": motivo, "chave": False}, ensure_ascii=False), 403, JSON)
+
+
+def _semente(p, d):
+    s = d.get("semente")      # jogo de antes do 0.16.6 não manda: vale o lugar de onde ele fala
+    return s if isinstance(s, str) and 16 <= len(s) <= 100 else "ip/" + p.de_onde
+
+
+def conta_do_lancador(p):
+    """O lançador entra na conta. Nada disto usa cookie: quem prova quem é são o passe e, depois, o acesso."""
+    diz = lambda d, codigo=200: Resposta(json.dumps(d, ensure_ascii=False), codigo, JSON)
+    try:
+        d = json.loads(p.corpo[:2000])
+        if p.caminho == "/api/entrar":
+            return diz({"passe": conta.pedir("", p.de_onde, d["email"])})
+        if p.caminho == "/api/entrar/codigo":
+            acesso, c = conta.conectar(str(d["passe"])[:100], d["codigo"], d.get("computador", ""))
+            return diz({"acesso": acesso, "email": c["email"]})
+        if p.caminho == "/api/sair":
+            conta.desligar(d["acesso"])
+            return diz({})
+        c = conta.do_computador(d["acesso"])      # /api/conta
+        if not c:
+            return diz({"erro": "Este computador saiu da conta. Entre de novo.", "acesso": False}, 401)
+        try:
+            conta.trazer(c, d.get("chave"), _semente(p, d))
+        except loja.Erro:
+            pass      # um cupom que não vale mais não impede de entrar
+        return diz({"email": c["email"], "jogo": bool(conta.cupom_de(conta.do_computador(d["acesso"]) or c))})
+    except loja.Erro as e:
+        return diz({"erro": str(e)}, 400)
+    except (ValueError, KeyError, TypeError):
+        return diz({"erro": "pedido torto"}, 400)
 
 
 def lancador(p):
@@ -136,13 +168,19 @@ def lancador(p):
     r = {"chave": True}
     try:
         d = json.loads(p.corpo[:2000])
-        semente = d.get("semente") if isinstance(d, dict) else None      # jogo de antes do 0.16.6 não manda: vale o lugar de onde ele fala
+        if not isinstance(d, dict):
+            raise TypeError
+        eu = conta.do_computador(d["acesso"]) if conta.ligada() and "acesso" in d else None
+        if "acesso" in d:
+            r["acesso"] = bool(eu)
         try:
-            c = loja.abrir(d["chave"], semente if isinstance(semente, str) and 16 <= len(semente) <= 100 else "ip/" + p.de_onde)
+            c = conta.cupom_de(eu) if eu else None
+            if not c and (d.get("chave") or "acesso" not in d):
+                c = conta.trazer(eu, d["chave"], _semente(p, d)) if eu else loja.abrir(d["chave"], _semente(p, d))
         except loja.Erro as e:
-            return _cupom_errado(str(e))
+            return _cupom_errado(str(e), **r)
         if not c:
-            return _cupom_errado("Este cupom não vale. Confira as letras.")
+            return _cupom_errado("Este cupom não vale. Confira as letras." if d.get("chave") else "Esta conta ainda não tem o jogo. Compre no site ou use um cupom." if eu else "Este computador saiu da conta. Entre de novo.", **r)
         if d.get("arquivo"):
             url = liberar(c, d["arquivo"])
             r["url"] = url if url.startswith("https://") else ("https://" if p.https else "http://") + p.cab.get("host", "") + url
@@ -191,7 +229,7 @@ def atender(p):
         if c == "/vip":      # quem tem um jogo antigo ainda pode clicar no botão que saiu
             return ir("/")
         if c == "/versao.json":
-            return Resposta(json.dumps({**VERSAO, "novidades": paginas.NOVIDADES[:3], "site": ler("versao.txt").strip()}, ensure_ascii=False), tipo=JSON)
+            return Resposta(json.dumps({**VERSAO, "novidades": paginas.NOVIDADES[:3], "site": ler("versao.txt").strip(), "contas": conta.ligada()}, ensure_ascii=False), tipo=JSON)
         if c.startswith("/arquivo/"):
             return arquivo(c[9:]) or nada()
         if c in ("/baixar/windows", "/baixar/linux", "/baixar/outro"):
@@ -218,6 +256,8 @@ def atender(p):
         return Resposta("{}", 200 if bom else 401, JSON)
     if c == "/api/baixar":
         return lancador(p)
+    if conta.ligada() and c in ("/api/entrar", "/api/entrar/codigo", "/api/conta", "/api/sair"):
+        return conta_do_lancador(p)
     if not p.daqui():
         return Resposta(paginas.recado("Pedido recusado", "Este pedido não veio de uma página do site."), 403)
     return loja_post(p, c, p.campos())
@@ -270,6 +310,9 @@ def conta_post(p, c, d):
     if c == "/conta/sair-de-todos":
         conta.sair_de_todos(p.sessao)
         return _com_sessao(p, "/entrar", "")
+    if c == "/conta/desconectar":
+        conta.desconectar(p.sessao, d.get("n", ""))
+        return ir("/conta")
     if c == "/conta/apagar":
         try:
             if d.get("certeza") != "sim":

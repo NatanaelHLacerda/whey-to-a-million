@@ -1,7 +1,7 @@
 extends Control
 ## O lançador: procura a versão nova no site, baixa, confere e abre o jogo.
 ## O servidor do jogo diz onde fica o site; assim o site pode mudar de endereço sem trocar o lançador.
-## Baixar e atualizar pedem o cupom, uma vez. Com versão nova no site, a antiga não abre.
+## Baixar e atualizar pedem a conta, com um código por e-mail, ou o cupom, uma vez. Com versão nova no site, a antiga não abre.
 ## Para testar neste computador: -- --site=http://127.0.0.1:8080 [--jogar]
 
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
@@ -10,6 +10,7 @@ const PASTO := Color("2f7a25")
 const BRINCO := Color("ffc93c")
 const CINZA := Color("66544c")
 const FICHA := "user://instalado.json"
+const CONTA := "user://conta.json"      # o acesso deste computador. O jogo também lê daqui
 const PARTE := "user://baixando.parte"
 const SEM_CUPOM := "cupom"
 const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
@@ -19,7 +20,9 @@ var tem := {}              # o que está instalado: versao, motor, jogo (as soma
 var novo := {}             # o que o site oferece
 var sistema := "windows" if OS.get_name() == "Windows" else "linux"
 var ocupado := false
+var _quer_cupom := false
 var _repetir := false       # o botão grande tenta atualizar de novo
+var _aviso := ""            # por que a conta saiu sozinha
 var _recusa := ""           # o que o site disse do último cupom
 var _args := OS.get_cmdline_user_args()
 var _cartaz: Font = load("res://bowlby-one-latin-400-normal.woff2")
@@ -39,12 +42,26 @@ var _certeza: Control
 var _tudo: CheckBox
 var _campo: LineEdit
 var _usar: Button
+var _entrar: Button
+var _quem: Label
+var _conta: Control        # a janela de entrar
+var _c_texto: Label
+var _c_erro: Label
+var _c_campo: LineEdit
+var _c_ir: Button
+var _c_outro: Button       # criar conta no site, ou pedir outro código
+var _c_volta: Button
+var eu := {}               # a conta: acesso e email
+var _passe := ""           # do código pedido
 
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute("user://jogo")
 	_montar()
 	tem = _ler(FICHA)
+	eu = _ler(CONTA)
+	if str(eu.get("acesso", "")).length() != 64:
+		eu = {}
 	if _instalado():
 		_somar("motor", _exe())
 		_somar("jogo", _pck())
@@ -84,21 +101,25 @@ func procurar() -> void:
 	ocupado = true
 	_botao("Procurando...", false)
 	_diz("Procurando versão nova...")
+	_aviso = ""
 	var erro := await _atualizar()
 	ocupado = false
 	_barra.visible = false
 	_pedir_cupom(erro == SEM_CUPOM)
+	_pintar_conta()
 	_versao.text = ("beta " + str(tem.versao)) if _instalado() else "beta"
 	_sair.visible = _do_instalador() or _instalado()
 	if erro == "":
 		if _do_instalador():
 			_apagar(_coisas_velhas(), DirAccess.open("user://"))
-		_diz("Tudo pronto. Você está na versão mais nova.")
+		_diz(_aviso + "Tudo pronto. Você está na versão mais nova.")
 		_botao("Jogar")
 	elif _instalado() and not novo.has("versao"):      # sem internet ou com o site fora do ar
 		_diz(erro + " Dá para jogar a versão que você já tem.")
 		_botao("Jogar")
 	elif erro == SEM_CUPOM:
+		if _tem_contas() and eu.is_empty() and not _quer_cupom:
+			_abrir_conta()
 		_diz(_recusa if _recusa != "" else "Saiu a versão %s. Cole o seu cupom para atualizar." % novo.versao if _instalado() else "Cole o seu cupom. É o código que apareceu no site quando você comprou, ou que você ganhou de presente.")
 		_botao("Jogar", false)
 		_campo.grab_focus()
@@ -122,6 +143,14 @@ func _atualizar() -> String:
 	if not (novo.get("jogo") is Dictionary and novo.get("motor") is Dictionary and novo.motor.get(sistema) is Dictionary):
 		return "O site não respondeu agora." if novo.is_empty() else "A versão nova ainda está sendo preparada."
 	_noticias()
+	if not eu.is_empty() and _tem_contas():
+		var c := await _mandar("/api/conta", {"acesso": eu.acesso, "chave": str(tem.get("chave", "")), "semente": _semente()})
+		if c.codigo == 200:
+			eu.email = str(c.dados.get("email", ""))
+			_gravar_conta()
+		elif c.codigo == 401:
+			_esquecer_conta()
+			_aviso = "Este computador saiu da conta. Entre de novo. "
 	var motor: Dictionary = novo.motor[sistema]
 	var jogo: Dictionary = novo.jogo
 	var falta := []
@@ -129,7 +158,7 @@ func _atualizar() -> String:
 		falta.append(["motor", motor])
 	if tem.get("jogo") != jogo.sha256:
 		falta.append(["jogo", jogo])
-	if falta and str(tem.get("chave", "")) == "":
+	if falta and str(tem.get("chave", "")) == "" and eu.is_empty():
 		return SEM_CUPOM
 	var total := 0.0
 	for f: Array in falta:
@@ -153,22 +182,14 @@ func _atualizar() -> String:
 	return ""
 
 
-## O site só dá o endereço do arquivo a quem tem um cupom que vale agora.
+## O site só dá o endereço do arquivo a quem entrou em uma conta com o jogo ou tem um cupom que vale agora.
 func _pedir_arquivo(site: String, arquivo: String) -> Dictionary:
-	var h := HTTPRequest.new()
-	h.timeout = 20
-	h.body_size_limit = 1 << 20
-	add_child(h)
-	if str(tem.get("semente", "")) == "":      # diz qual é o computador: um cupom de várias pessoas conta cada um uma vez só
-		tem.semente = Crypto.new().generate_random_bytes(16).hex_encode()
-		_gravar()
-	var r := [HTTPRequest.RESULT_CANT_CONNECT, 0, [], PackedByteArray()]
-	if h.request(site + "/api/baixar", ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify({"chave": tem.chave, "arquivo": arquivo, "semente": tem.semente})) == OK:
-		r = await h.request_completed
-	h.queue_free()
-	var j := JSON.new()
-	var d: Dictionary = j.data if r[0] == HTTPRequest.RESULT_SUCCESS and j.parse((r[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary else {}
-	if r[1] == 200 and str(d.get("url", "")).begins_with("http"):
+	var c := {"chave": str(tem.get("chave", "")), "arquivo": arquivo, "semente": _semente()}
+	if not eu.is_empty():
+		c.acesso = eu.acesso
+	var r := await _mandar("/api/baixar", c, site)
+	var d: Dictionary = r.dados
+	if r.codigo == 200 and str(d.get("url", "")).begins_with("http"):
 		return {"erro": "", "url": str(d.url)}
 	if d.get("chave", true) == false:      # apagado só quando o site diz que ele não vale
 		tem.chave = ""
@@ -176,6 +197,31 @@ func _pedir_arquivo(site: String, arquivo: String) -> Dictionary:
 		_recusa = str(d.get("erro", ""))
 		return {"erro": SEM_CUPOM}
 	return {"erro": str(d.get("erro", "O site não respondeu agora."))}
+
+
+## Diz qual é o computador: um cupom de várias pessoas conta cada um uma vez só.
+func _semente() -> String:
+	if str(tem.get("semente", "")) == "":
+		tem.semente = Crypto.new().generate_random_bytes(16).hex_encode()
+		_gravar()
+	return tem.semente
+
+
+## Codigo 0 = o site não respondeu.
+func _mandar(rota: String, corpo: Dictionary, site := str(tem.get("site", ""))) -> Dictionary:
+	var h := HTTPRequest.new()
+	h.timeout = 20
+	h.body_size_limit = 1 << 20
+	h.max_redirects = 0
+	add_child(h)
+	var r := [HTTPRequest.RESULT_CANT_CONNECT, 0, [], PackedByteArray()]
+	if h.request(site + rota, ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify(corpo)) == OK:
+		r = await h.request_completed
+	h.queue_free()
+	var j := JSON.new()
+	if r[0] == HTTPRequest.RESULT_SUCCESS and j.parse((r[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary:
+		return {"codigo": r[1], "dados": j.data}
+	return {"codigo": 0, "dados": {}}
 
 
 func _achar_site() -> String:
@@ -396,6 +442,9 @@ func _desinstalar() -> void:
 		lista.append(meu.path_join(f))
 	if _tudo.button_pressed:
 		lista.append(meu.path_join("instalado.json"))
+		lista.append(meu.path_join("conta.json"))
+		if not eu.is_empty():
+			await _mandar("/api/sair", {"acesso": eu.acesso})
 		lista.append_array(_dentro(_dados_do_jogo()))
 	lista.append(meu.trim_suffix("/"))      # só sai se ficou vazia
 	var mao := DirAccess.open("user://")
@@ -412,7 +461,8 @@ func _desinstalar() -> void:
 			_diz("Nada foi removido. Para desinstalar, é preciso digitar a senha do computador.")
 			return
 	_apagar(lista, mao)
-	for b: Button in [_sair, _atalho, _site, _usar]:
+	_quem.visible = false
+	for b: Button in [_sair, _atalho, _site, _usar, _entrar]:
 		b.visible = false
 	_campo.visible = false
 	_versao.text = ""
@@ -480,6 +530,157 @@ func _montar_certeza() -> void:
 	_certeza.visible = false
 
 
+# ------------------------------------------------------------------ conta
+
+func _tem_contas() -> bool:
+	return novo.get("contas") == true
+
+
+func _gravar_conta() -> void:
+	var f := FileAccess.open(CONTA + ".novo", FileAccess.WRITE)
+	if not f:
+		return
+	if sistema == "linux":      # só o dono do computador lê
+		FileAccess.set_unix_permissions(CONTA + ".novo", 0x180)
+	f.store_string(JSON.stringify(eu))
+	f.close()
+	DirAccess.rename_absolute(CONTA + ".novo", CONTA)
+
+
+func _esquecer_conta() -> void:
+	eu = {}
+	DirAccess.remove_absolute(CONTA)
+
+
+func _pintar_conta() -> void:
+	_entrar.visible = not eu.is_empty() or _tem_contas()
+	_entrar.text = "Entrar na conta" if eu.is_empty() else "Sair da conta"
+	_quem.visible = not eu.is_empty()
+	_quem.text = str(eu.get("email", ""))
+
+
+func _apertou_conta() -> void:
+	if ocupado:
+		return
+	if eu.is_empty():
+		_abrir_conta()
+		return
+	ocupado = true
+	_entrar.disabled = true
+	await _mandar("/api/sair", {"acesso": eu.acesso})      # sem internet, o acesso some daqui e dá para desligar em Minha conta
+	_entrar.disabled = false
+	ocupado = false
+	_esquecer_conta()
+	_quer_cupom = true
+	procurar()
+
+
+func _abrir_conta() -> void:
+	_pedir_email()
+	_conta.visible = true
+	_c_campo.grab_focus()
+
+
+func _pedir_email() -> void:
+	_passe = ""
+	_c_texto.text = "Escreva o e-mail da sua conta. Enviaremos um código de 6 números. Não há senha."
+	_c_campo.text = ""
+	_c_campo.placeholder_text = "voce@exemplo.com"
+	_c_campo.max_length = 254
+	_c_ir.text = "Receber código"
+	_c_outro.text = "Criar conta no site"
+	_c_volta.text = "Voltar" if _instalado() or str(tem.get("chave", "")) != "" else "Tenho um cupom"
+	_c_erro.text = _aviso
+
+
+func _pedir_numero(email: String) -> void:
+	_c_texto.text = "Se houver uma conta com %s, o código chegou lá. Ele vale por 10 minutos." % email
+	_c_campo.text = ""
+	_c_campo.placeholder_text = "000000"
+	_c_campo.max_length = 12
+	_c_ir.text = "Entrar"
+	_c_outro.text = "Pedir outro código"
+	_c_erro.text = ""
+	_c_campo.grab_focus()
+
+
+func _conta_ir() -> void:
+	if _c_ir.disabled:
+		return
+	var t := _c_campo.text.strip_edges()
+	if t == "":
+		return
+	_c_ir.disabled = true
+	_c_outro.disabled = true
+	_c_erro.text = "Um momento..."
+	if _passe == "":
+		var r := await _mandar("/api/entrar", {"email": t})
+		if r.codigo == 200:
+			_passe = str(r.dados.get("passe", ""))
+			_pedir_numero(t)
+		else:
+			_c_erro.text = str(r.dados.get("erro", "O site não respondeu agora. Tente de novo."))
+	else:
+		var r := await _mandar("/api/entrar/codigo", {"passe": _passe, "codigo": t, "computador": _nome_do_computador()})
+		if r.codigo == 200 and str(r.dados.get("acesso", "")).length() == 64:
+			eu = {"acesso": r.dados.acesso, "email": str(r.dados.get("email", ""))}
+			_gravar_conta()
+			_conta.visible = false
+			_recusa = ""
+			_c_erro.text = ""
+			procurar()
+		else:
+			_c_erro.text = str(r.dados.get("erro", "O site não respondeu agora. Tente de novo."))
+	_c_ir.disabled = false
+	_c_outro.disabled = false
+
+
+## Para a pessoa reconhecer em Minha conta.
+func _nome_do_computador() -> String:
+	var n := OS.get_environment("COMPUTERNAME") if sistema == "windows" else FileAccess.get_file_as_string("/etc/hostname").strip_edges() if FileAccess.file_exists("/etc/hostname") else ""
+	return n if n != "" else "Computador " + sistema.capitalize()
+
+
+func _montar_conta() -> void:
+	_conta = ColorRect.new()
+	(_conta as ColorRect).color = Color.WHITE
+	_por(_conta, 0, 0, 860, 500)
+	var por := func(c: Control, x: float, y: float) -> void:
+		c.reparent(_conta, false)
+		c.position = Vector2(x, y)
+	por.call(_rotulo("Entrar na sua conta", 0, 0, 700, 34, _cartaz, COURO), 80, 70)
+	_c_texto = _rotulo("", 0, 0, 700, 19, _texto, COURO)
+	_c_texto.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	por.call(_c_texto, 80, 134)
+	_c_texto.size = Vector2(700, 60)
+	_c_campo = _novo_campo("", 254)
+	_c_campo.text_submitted.connect(func(_t: String) -> void: _conta_ir())
+	_por(_c_campo, 0, 0, 440, 52)
+	por.call(_c_campo, 80, 212)
+	_c_ir = _novo_botao("", 0, 0, 220, 52, 19, PASTO, Color.WHITE)
+	_c_ir.pressed.connect(_conta_ir)
+	por.call(_c_ir, 536, 212)
+	_c_erro = _rotulo("", 0, 0, 700, 17, _forte, Color("b3382c"))
+	_c_erro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	por.call(_c_erro, 80, 282)
+	_c_erro.size = Vector2(700, 50)
+	_c_outro = _novo_botao("", 0, 0, 250, 48, 18, BRINCO, COURO)
+	_c_outro.pressed.connect(func() -> void:
+		if _passe == "":
+			OS.shell_open(str(tem.site) + "/criar-conta")
+		else:
+			_pedir_email())
+	por.call(_c_outro, 80, 360)
+	_c_volta = _novo_botao("", 0, 0, 220, 48, 18, Color("dff0d3"), COURO)
+	_c_volta.pressed.connect(func() -> void:
+		_conta.visible = false
+		_quer_cupom = true
+		if _campo.visible:
+			_campo.grab_focus())
+	por.call(_c_volta, 346, 360)
+	_conta.visible = false
+
+
 # ------------------------------------------------------------------ tela
 
 func _montar() -> void:
@@ -505,20 +706,7 @@ func _montar() -> void:
 	_barra.add_theme_stylebox_override("background", _caixa(Color("dff0d3"), 8))
 	_barra.add_theme_stylebox_override("fill", _caixa(Color("2f86c9"), 8))
 	_por(_barra, 44, 442, 470, 16)
-	_campo = LineEdit.new()
-	_campo.placeholder_text = "ABCD-2345-EFGH-6789"
-	_campo.max_length = 40
-	_campo.add_theme_font_override("font", _forte)
-	_campo.add_theme_font_size_override("font_size", 18)
-	for e: String in ["font_color", "caret_color"]:
-		_campo.add_theme_color_override(e, COURO)
-	_campo.add_theme_color_override("font_placeholder_color", Color(CINZA, 0.7))
-	for e: String in ["normal", "focus"]:
-		var c := _caixa(Color.WHITE, 10)
-		c.set_border_width_all(3)
-		c.border_color = Color("2f86c9") if e == "focus" else COURO
-		c.content_margin_left = 12
-		_campo.add_theme_stylebox_override(e, c)
+	_campo = _novo_campo("ABCD-2345-EFGH-6789", 40)
 	_campo.text_submitted.connect(func(_t: String) -> void: _usou_cupom())
 	_por(_campo, 44, 430, 330, 46)
 	_usar = _novo_botao("Usar cupom", 384, 430, 140, 46, 17, PASTO, Color.WHITE)
@@ -535,7 +723,15 @@ func _montar() -> void:
 	_sair = _novo_botao("Desinstalar", 566, 144 if _atalho.visible else 90, 250, 42, 17, Color("dff0d3"), COURO)
 	_sair.visible = _do_instalador() or _instalado()
 	_sair.pressed.connect(_quer_sair)
+	_entrar = _novo_botao("", 566, _sair.position.y + 54, 250, 42, 17, Color("dff0d3"), COURO)
+	_entrar.pressed.connect(_apertou_conta)
+	_quem = _rotulo("", 44, 178, 470, 15, _texto, CINZA)
+	_quem.size.x = 470
+	_quem.clip_text = true
+	_quem.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_montar_conta()
 	_montar_certeza()
+	_pintar_conta()
 
 
 ## O campo do cupom fica no lugar da barra, só quando faz falta.
@@ -628,6 +824,24 @@ func _novo_botao(t: String, x: float, y: float, l: float, a: float, tam: int, co
 	b.add_theme_stylebox_override("focus", foco)
 	_por(b, x, y, l, a)
 	return b
+
+
+func _novo_campo(exemplo: String, letras: int) -> LineEdit:
+	var l := LineEdit.new()
+	l.placeholder_text = exemplo
+	l.max_length = letras
+	l.add_theme_font_override("font", _forte)
+	l.add_theme_font_size_override("font_size", 18)
+	for e: String in ["font_color", "caret_color"]:
+		l.add_theme_color_override(e, COURO)
+	l.add_theme_color_override("font_placeholder_color", Color(CINZA, 0.7))
+	for e: String in ["normal", "focus"]:
+		var c := _caixa(Color.WHITE, 10)
+		c.set_border_width_all(3)
+		c.border_color = Color("2f86c9") if e == "focus" else COURO
+		c.content_margin_left = 12
+		l.add_theme_stylebox_override(e, c)
+	return l
 
 
 func _botao(t: String, pode := true) -> void:

@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Whey to a Million - Lançador"
-config/version="1"
+config/version="2"
 run/main_scene="res://lancador.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://vaca.svg"

@@ -548,6 +548,72 @@ def mapas():
     ok(not [i for i in f.tabela.scan()["Items"] if "MAPA" in i["pk"] + i["sk"]], "apagar os dados apaga o mapa também")
 
 
+def contas():
+    print("Contas")
+    limpar()
+    import hashlib
+    r = lambda x: hashlib.sha256(x.encode()).hexdigest()
+    esquece = f._lembra.clear
+    def nova(n, dias=90):
+        """O site cria a conta e o acesso; aqui, só o que ele deixa no banco."""
+        a = secrets.token_hex(32)
+        if not f.pegar("CONTA#" + n):
+            f.tabela.put_item(Item={"pk": "CONTA#" + n, "sk": "A", "email": n + "@exemplo.com"})
+        f.tabela.put_item(Item={"pk": "ACESSO#" + r(a), "sk": "A", "conta": n, "computador": "PC", "expira": int(T[0]) + dias * f.DIA})
+        return a
+    ana, a1 = secrets.token_hex(32), nova("ana")
+    pedir("/nome", {"chave": ana, "nome": "Ana Clara"})
+    ok(pedir("/nome", {"acesso": a1, "nome": "Outra"})[0] == 409, "antes de ligar o jogador, o acesso ainda não faz nada")
+    c, d = pedir("/conta", {"acesso": a1, "chave": ana})
+    ok(c == 200 and d == {"jogador": r(ana)[:24], "nome": "Ana Clara", "porta": 0}, "o jogador do computador passa a ser o da conta, com o nome")
+    ok(pedir("/conta", {"acesso": a1, "chave": ana})[1] == d, "e repetir não muda nada")
+    c, d = pedir("/nome", {"chave": ana, "nome": "Ladra"})
+    ok(c == 401 and d["conta"] and pedir("/recuperar", {"chave": ana})[0] == 401, "a chave antiga não abre mais este jogador")
+    ok(pedir("/nome", {"acesso": a1, "nome": "Ana Maria"})[0] == 200 and f.pegar("JOG#" + r(ana)[:24])["nome"] == "Ana Maria" and pedir("/nome", {"chave": ana, "nome": "Ladra"})[0] == 401, "quem entrou na conta muda o nome, e a chave continua sem abrir")
+    novo, a2 = secrets.token_hex(32), nova("ana")
+    ok(pedir("/conta", {"acesso": a2, "chave": novo})[1] == {"jogador": r(ana)[:24], "nome": "Ana Maria", "porta": 0}, "em outro computador, volta o mesmo jogador")
+    beto = secrets.token_hex(32)
+    pedir("/nome", {"chave": beto, "nome": "Beto"})
+    d = pedir("/conta", {"acesso": a2, "chave": beto})[1]
+    ok(d["nome"] == "Ana Maria" and d["outro"] == "Beto" and pedir("/nome", {"chave": beto, "nome": "Beto"})[0] == 200, "se o computador tem outro jogador, a pessoa é avisada e nada muda sozinho")
+    esquece()
+    d = pedir("/conta", {"acesso": a2, "chave": beto, "usar": "este"})[1]
+    ok(d["nome"] == "Beto" and "outro" not in d and pedir("/nome", {"acesso": a1, "nome": "Beto"})[0] == 200 and f.pegar("JOG#" + r(ana)[:24])["nome"] == "Ana Maria", "ela pode trocar, e o jogador de antes não é apagado")
+    z = nova("zeca")
+    ok(pedir("/conta", {"acesso": z, "chave": beto})[1]["nome"] == "" and pedir("/conta", {"acesso": z, "chave": beto, "usar": "este"})[0] == 409, "outra conta no mesmo computador não leva o jogador da primeira")
+    ok(pedir("/nome", {"acesso": z, "nome": "Zeca"})[0] == 200 and f.pegar("JOG#" + r(beto)[:24])["nome"] == "Beto", "e ganha um jogador só dela")
+    ruins = [secrets.token_hex(32), nova("ana", -1), nova("sumiu")]
+    f.tabela.delete_item(Key={"pk": "CONTA#sumiu", "sk": "A"})
+    ok(all(pedir("/nome", {"acesso": x, "nome": "X Y Z"})[0] == 401 and pedir("/conta", {"acesso": x, "chave": novo})[0] == 401 for x in ruins), "acesso inventado, vencido ou de conta apagada não entra")
+    ok(pedir("/nome", {"acesso": "x", "nome": "abc"})[0] == 400 and pedir("/nome", {"acesso": z, "chave": ana, "nome": "Zeca"})[1]["nome"] == "Zeca", "acesso torto é recusado, e com os dois vale o acesso")
+    f.tabela.delete_item(Key={"pk": "ACESSO#" + r(a1), "sk": "A"})
+    esquece()      # na AWS, isto leva até 1 minuto
+    ok(pedir("/nome", {"acesso": a1, "nome": "Beto"})[0] == 401 and pedir("/nome", {"acesso": a2, "nome": "Beto"})[0] == 200, "computador desconectado perde o acesso, e o outro continua")
+    T[0] += 40 * f.DIA
+    esquece()
+    pedir("/nome", {"acesso": a2, "nome": "Beto"})
+    ok(int(f.pegar("ACESSO#" + r(a2))["expira"]) == int(T[0]) + 90 * f.DIA, "jogar renova o prazo do computador")
+    j = Jogo(chave=secrets.token_hex(32))
+    j.nome("Corredor")
+    corre = nova("corre")
+    pedir("/conta", {"acesso": corre, "chave": j.chave})
+    corpo = j.corpo
+    def da_conta(**k):
+        d = corpo(**k)
+        d.pop("chave")
+        return {**d, "acesso": corre}
+    j.corpo = da_conta
+    c, d = j.ate(j.dura).fim()
+    ok(c == 200 and d["vale"] and any(x["nome"] == "Corredor" for x in ranking_de(j.versao)), "uma partida inteira pela conta entra no ranking")
+    ok(pedir("/apagar", {"acesso": corre})[0] == 200 and not f.pegar("JOG#" + r(j.chave)[:24]) and pedir("/nome", {"chave": j.chave, "nome": "Corredor"})[0] == 401 and pedir("/nome", {"acesso": corre, "nome": "Corredor"})[0] == 200, "apagar os dados pela conta não devolve o jogador à chave antiga")
+    pedir("/apagar", {"acesso": corre, "tudo": True})
+    ok(not f.tudo_de("JOG#" + r(j.chave)[:24]), "ao apagar a conta, não sobra nada do jogador")
+
+
+def ranking_de(versao):
+    return pedir("/ranking", metodo="GET", versao=versao)[1]["lista"]
+
+
 def iguais_ao_jogo():
     print("Mesmos números do jogo")
     g = open("../scripts/dados.gd", encoding="utf-8").read()
@@ -569,7 +635,7 @@ def iguais_ao_jogo():
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, contas, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

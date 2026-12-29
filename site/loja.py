@@ -229,7 +229,11 @@ def _varios(prefixo, codigos):
 def meus(sessao):
     """O que este navegador comprou e pode baixar: {"pedidos": [...], "chaves": [...]}, do mais novo para o mais antigo."""
     s = _sessao(sessao) or {}
-    s = s.get("dono", s)
+    return tem(s.get("dono", s))
+
+
+def tem(s):
+    """O mesmo, de uma sessão ou de uma conta."""
     ps = _varios("PEDIDO#", s.get("pedidos", ()))
     cs = _varios("CHAVE#", s.get("chaves", ()))
     vs = _varios("VALE#", [n for n, p in ps.items() if p["tipo"] == "presente"])

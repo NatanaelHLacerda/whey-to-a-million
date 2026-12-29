@@ -2,8 +2,8 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, consertos, janelas, codigo, voz
-## Os grupos ranking, visitas e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
+## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, consertos, janelas, codigo, conta, voz
+## Os grupos ranking, visitas, codigo, conta e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
 var _total := 0
@@ -12,11 +12,12 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
 	Rede.pasta = "user://teste_%d_enviar" % OS.get_process_id()
+	Rede.conta_em = "user://teste_%d_conta.json" % OS.get_process_id()
 	Rede.carregar()
 	var pedidos := OS.get_cmdline_user_args()
 	for g: String in grupos:
@@ -3195,6 +3196,130 @@ func _pacote() -> void:
 					if ("modelos/fazenda/pecas/%s_1.glb" % t).match(f):
 						faltam.append(t)
 		ok(fora.size() > 7 and faltam.is_empty(), "todas as peças da loja vão no jogo de %s %s" % [c.get_value(alvo, "name"), faltam])
+
+
+func _conta() -> void:
+	print("Conta: o jogo usa o acesso que o lançador deixou")
+	await novo_mundo()
+	var pid := await _subir_servidor()
+	if pid > 0:
+		await _conta_com_servidor()
+	if is_instance_valid(m):
+		m.free()
+	DirAccess.remove_absolute(Rede.conta_em)
+	_baixar_servidor(pid)
+	Rede.carregar()
+
+
+## O que o site e o lançador fazem: criam o acesso, ou tiram, e o arquivo some.
+func _entrar_na_conta(qual: String, acesso: String) -> void:
+	await Rede._pedir("/teste/acesso", {"acesso": acesso, "conta": qual})
+	var f := FileAccess.open(Rede.conta_em, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"acesso": acesso, "email": qual + "@exemplo.com"}))
+	f.close()
+
+
+## Fecha o jogo e abre de novo, lendo tudo do disco.
+func _abrir_com_conta() -> void:
+	m.free()
+	Rede.carregar()
+	_abrir_jogo()
+	await _ate(func() -> bool: return not Rede._falta_conta() and not Rede._ligando, 14.0)
+
+
+func _conta_com_servidor() -> void:
+	await Rede.escolher("Rita", false)
+	var chave := Rede.chave
+	var numero := Rede.jogador()
+	Partida.tempo = 1800.0
+	m.salvar()
+	var partida := Partida.numero
+
+	var a1 := "1".repeat(64)
+	await _entrar_na_conta("rita", a1)
+	await _abrir_com_conta()
+	ok(Rede.na_conta() and Rede.jogador() == numero and Rede.nome == "Rita", "o jogador deste computador passa a ser o da conta, com o nome")
+	ok(Partida.numero == partida and Partida.tempo >= 1800.0, "e a partida é a mesma")
+	ok(not m.hud._conta.visible and not m.hud._jogador.visible, "sem pergunta nenhuma")
+	ok(not a1 in FileAccess.get_file_as_string(Rede.arquivo), "o acesso não é copiado para o arquivo do jogador")
+	m.hud._jogador.abrir()
+	ok(not m.hud._jogador._codigo.visible and "na sua conta" in m.hud._jogador._convite.text, "quem tem conta não vê o código antigo")
+	m.hud._jogador.fechar()
+	ok(await Rede.escolher("Rita Maria", false) == "" and Rede.nome == "Rita Maria", "o nome muda pela conta")
+	m.hud.continuar()
+	ok(await _ate(func() -> bool: return m.sala.dentro and m.sala.dono() == numero, 14.0), "a fazenda entra no ar pela conta")
+	Partida.numero = "ab".repeat(16)
+	await Rede._sinal()
+	ok(not Rede._caiu and Rede.presa == "", "o sinal da corrida chega pela conta")
+
+	# sem o acesso, a chave antiga não serve
+	Rede.acesso = ""
+	Rede.conta = ""
+	ok("é de uma conta" in await Rede.escolher("Ladra", false) or "é de uma conta" in Rede.presa, "a chave antiga não abre mais este jogador")
+	ok("é de uma conta" in await Rede.escolher("Ladra", false) and Rede.nome == "Rita Maria", "e o jogo explica por quê")
+	m.hud._jogador.abrir()
+	ok(m.hud._jogador._codigo.visible and "outro jogador" in m.hud._jogador._codigo.text, "dá para começar outro jogador")
+	m.hud._jogador.fechar()
+
+	# um tempo terminado sem internet espera o dono
+	Rede.carregar()
+	Rede.conta = numero
+	DirAccess.make_dir_recursive_absolute(Rede.pasta)
+	var f := FileAccess.open(Rede.pasta.path_join("x"), FileAccess.WRITE)
+	f.store_buffer(Salvo.selar({"chave": chave, "conta": "f".repeat(24), "partida": "cd".repeat(16)}))
+	f.close()
+	await Rede._enviar_guardados()
+	ok(FileAccess.file_exists(Rede.pasta.path_join("x")), "o tempo guardado de outra conta espera por ela")
+	DirAccess.remove_absolute(Rede.pasta.path_join("x"))
+
+	# outro computador, com outro jogador
+	DirAccess.remove_absolute(Rede.conta_em)
+	Rede.carregar()
+	Rede.novo_jogador()
+	ok(await Rede.escolher("Beto", false) == "", "outro computador, com o Beto")
+	var beto := Rede.chave
+	var a2 := "2".repeat(64)
+	await _entrar_na_conta("rita", a2)
+	await _abrir_com_conta()
+	await get_tree().process_frame
+	ok(Rede.nome == "Rita Maria" and Rede.jogador() == numero and m.hud._conta.visible and "Beto" in m.hud._conta._texto.text and "Rita Maria" in m.hud._conta._texto.text, "a conta já tinha a Rita: o jogo mostra os dois e pergunta")
+	m.hud.continuar()
+	ok(m.hud._conta.visible and not Partida.jogando, "e espera a resposta")
+	await m.hud._conta._escolher(false)
+	ok(not m.hud._conta.visible and Rede.nome == "Rita Maria", "escolher a da conta fica com ela")
+	await _abrir_com_conta()
+	ok(not m.hud._conta.visible and Rede.nome == "Rita Maria", "e a pergunta não volta")
+
+	# saiu pelo lançador
+	DirAccess.remove_absolute(Rede.conta_em)
+	await _abrir_com_conta()
+	ok(Rede.conta == "" and Rede.nome == "Beto" and Rede.chave == beto, "saindo da conta, volta o Beto")
+	await _entrar_na_conta("rita", a2)
+	await _abrir_com_conta()
+	await m.hud._conta._escolher(true)
+	ok(Rede.nome == "Beto" and Rede.jogador() == beto.sha256_text().left(24) and Rede.outro == "", "a pessoa pode ficar com o Beto na conta")
+	DirAccess.remove_absolute(Rede.conta_em)
+	await _abrir_com_conta()
+	ok(Rede.conta == "" and Rede.nome == "" and Rede.chave != beto and not Rede.respondeu, "saindo agora, o Beto é da conta, e começa um jogador novo")
+
+	# desconectado pela página da conta, com o jogo aberto
+	await _entrar_na_conta("rita", a2)
+	await _abrir_com_conta()
+	ok(Rede.nome == "Beto" and Rede.respondeu and not m.hud._jogador.visible, "entrando de novo, volta o nome, e a pergunta da primeira vez se fecha sozinha")
+	await Rede._pedir("/teste/acesso", {"acesso": a2})
+	var e := await Rede.escolher("Beto Novo", false)
+	ok("saiu da" in e and Rede.nome == "Beto" and not FileAccess.file_exists(Rede.conta_em), "computador desconectado não muda mais nada: " + e)
+	ok((await Rede._pedir("/sinal", Rede._corpo())).codigo == 0 and Partida.numero != "", "nada mais vai em nome da conta, e a partida segue")
+
+	# servidor que ainda não conhece as contas
+	DirAccess.remove_absolute(Rede.conta_em)
+	Rede.conta = ""
+	Rede.novo_jogador()
+	await Rede.escolher("Caio", false)
+	Rede.acesso = "3".repeat(64)
+	ok(Rede.parada(), "enquanto a conta não responde, nada vai pela metade")
+	Rede._sem_contas = true
+	ok(not Rede.parada() and await Rede.escolher("Caio Novo", false) == "", "com o servidor antigo, tudo segue como antes")
 
 
 func _codigo() -> void:

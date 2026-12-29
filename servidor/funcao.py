@@ -24,7 +24,10 @@ O que fica na tabela (pk / sk):
   MAPAS#<faixa> / <número>       a ficha da fazenda, sem nome, que o mentor compara (ficha 08)
   MAPA#<número> / A              a planta inteira, também sem nome
 
-O site (pasta site) guarda na mesma tabela SESSAO#, PEDIDO#, CHAVE#, VALE# e LIMITE#: veja site/loja.py.
+  JOG#<jogador> / CONTA          a conta dona deste jogador (ficha 09). Daí em diante, a chave do computador não o abre mais
+
+O site (pasta site) guarda na mesma tabela SESSAO#, PEDIDO#, CHAVE#, VALE# e LIMITE#: veja site/loja.py. E CONTA#, EMAIL#, ENTRAR#
+e ACESSO#: veja site/conta.py. Daqui, só se lê CONTA# e ACESSO#, para saber quem é o jogador, e se anota na conta qual é o dela.
 """
 import base64
 import bisect
@@ -75,6 +78,7 @@ SENHA_PORTA = 5              # letras, no mínimo. As mais curtas, de antes da 0
 VOZ_CM = 1200                # a voz vai a quem está a até 12 m. O jogo corta em 10: a folga é para quem está andando
 VOZ_LETRAS = 4000            # 0,2 segundo de voz tem perto de 2.200
 VOZ_POR_DIA = 300_000        # mensagens por dia em todas as fazendas: perto de 50 centavos de dólar
+ACESSO_DIAS = 90              # o computador sai da conta depois deste tempo sem jogar
 LEITE = [5, 7.5, 10, 12.5, 15]          # litros por segundo de cada raça, na ordem de RACAS em dados.gd
 MAPA_CADA = 3000             # segundos entre dois mapas do mesmo jogador. O jogo manda de hora em hora
 RACAS_VACA, FALAS, PERSONAGENS, MISSOES = 5, 9, 20, 16
@@ -188,7 +192,7 @@ def juntas(*acoes):
             c = ConditionExpressionBuilder().build_expression(a["ConditionExpression"])
             a["ConditionExpression"], a["ExpressionAttributeNames"] = c.condition_expression, c.attribute_name_placeholders
             if c.attribute_value_placeholders:
-                a["ExpressionAttributeValues"] = c.attribute_value_placeholders
+                a["ExpressionAttributeValues"] = {**a.get("ExpressionAttributeValues", {}), **c.attribute_value_placeholders}
         lista.append({tipo: a})
     try:
         tabela.meta.client.transact_write_items(TransactItems=lista)
@@ -224,8 +228,71 @@ def texto(d, campo, padrao):
 
 
 def quem(d):
-    """O jogador é o resumo da chave: a chave em si nunca é guardada."""
-    return hashlib.sha256(texto(d, "chave", r"[0-9a-f]{64}").encode()).hexdigest()[:24]
+    """Quem está falando. Sem conta, o jogador é o resumo da chave do computador, e a chave em si nunca é guardada.
+    Com conta, vem o acesso que o lançador recebeu ao entrar, e a conta diz qual é o jogador dela."""
+    if "acesso" in d:
+        r = resumo(d, "acesso")
+        jog = lembrar("a" + r, lambda: conta_do(r).get("jogador"))
+        if not jog:
+            raise Erro(409, "Abra o jogo de novo para terminar de entrar na conta")
+        return jog
+    jog = resumo(d, "chave")[:24]
+    if lembrar("j" + jog, lambda: bool(pegar("JOG#" + jog, "CONTA"))):
+        raise Erro(401, "Este jogador é de uma conta. Entre nela pelo lançador", conta=True)
+    return jog
+
+
+def resumo(d, campo):
+    return hashlib.sha256(texto(d, campo, r"[0-9a-f]{64}").encode()).hexdigest()
+
+
+_lembra = {}
+
+
+def lembrar(k, faz):
+    """A sala pergunta duas vezes por segundo quem é a pessoa. Um computador desconectado perde o acesso em até 1 minuto."""
+    t = time.monotonic()
+    if k not in _lembra or t - _lembra[k][0] > 60:
+        if len(_lembra) > 5000:
+            _lembra.clear()
+        _lembra[k] = (t, faz())
+    return _lembra[k][1]
+
+
+def conta_do(r):
+    """A conta em que este computador entrou. Usar renova o prazo."""
+    a, t = pegar("ACESSO#" + r), int(agora())
+    c = pegar("CONTA#" + a["conta"]) if a and int(a["expira"]) > t else None
+    if not c:
+        raise Erro(401, "Este computador saiu da conta. Entre de novo pelo lançador", acesso=False)
+    if t < int(a["expira"]) < t + (ACESSO_DIAS - 1) * DIA and "computador" in a:
+        try:
+            tabela.update_item(Key={"pk": a["pk"], "sk": "A"}, UpdateExpression="SET expira = :e", ExpressionAttributeValues={":e": t + ACESSO_DIAS * DIA}, ConditionExpression=Attr("pk").exists())
+        except ClientError as e:
+            if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+    return c
+
+
+def ligar(d):
+    """O jogo abriu dentro de uma conta. Na primeira vez, o jogador deste computador passa a ser o dela. Se ela já tem outro,
+    os dois continuam existindo, e só a pessoa decide trocar, com usar: "este"."""
+    c = conta_do(resumo(d, "acesso"))
+    conta, atual, daqui = c["pk"][6:], c.get("jogador"), resumo(d, "chave")[:24]
+    dono = (pegar("JOG#" + daqui, "CONTA") or {}).get("conta")
+    if not atual or d.get("usar") == "este" and atual != daqui:
+        if dono not in (None, conta) and atual:
+            raise Erro(409, "O jogador deste computador já é de outra conta")
+        novo = daqui if dono in (None, conta) else secrets.token_hex(12)
+        if not juntas(("Update", {"Key": {"pk": c["pk"], "sk": "A"}, "UpdateExpression": "SET jogador = :jog", "ExpressionAttributeValues": {":jog": novo},
+                                  "ConditionExpression": Attr("jogador").eq(atual) if atual else Attr("email").exists() & Attr("jogador").not_exists()}),
+                      ("Put", {"Item": {"pk": "JOG#" + novo, "sk": "CONTA", "conta": conta}, "ConditionExpression": Attr("pk").not_exists() | Attr("conta").eq(conta)})):
+            raise Erro(503, "tente de novo")
+        atual = novo
+    _lembra.clear()
+    eu = pegar("JOG#" + atual) or {}
+    outro = pegar("JOG#" + daqui) if daqui != atual and not dono else None
+    return {"jogador": atual, "nome": eu.get("nome", ""), "porta": int((pegar("JOG#" + atual, "FAZ") or {}).get("porta", 0)), **({"outro": outro["nome"]} if outro else {})}
 
 
 VERSAO = r"\d{1,3}\.\d{1,3}\.\d{1,3}"
@@ -710,7 +777,7 @@ def voz(con, corpo):
     if not isinstance(d, dict):
         return
     dono = texto(d, "dono", JOGADOR)
-    if "chave" in d:
+    if "chave" in d or "acesso" in d:
         jog, eu = quem(d), pegar("SALA#" + dono, quem(d))
         mudos = d.get("mudos") if isinstance(d.get("mudos"), list) else []
         if not eu or int(eu["t"]) < agora() * 1000 - NA_SALA_MS:
@@ -820,7 +887,7 @@ def recuperar(d):
 def apagar(d):
     jog = quem(d)
     fechar(jog)
-    itens = tudo_de("JOG#" + jog)
+    itens = [i for i in tudo_de("JOG#" + jog) if i["sk"] != "CONTA" or d.get("tudo") is True]      # tudo: a própria conta está sendo apagada
     for i in itens:
         if i["sk"] == "MAPA":
             tirar_mapa(i)
@@ -1053,7 +1120,7 @@ def atender(metodo, caminho, q, corpo, ip):
         if caminho == "/site":
             return site()
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/recuperar": recuperar, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/recuperar": recuperar, "/conta": ligar, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
     if caminho == "/entrar":
         acao = lambda d: bater(d, ip)
     if metodo != "POST" or not acao:

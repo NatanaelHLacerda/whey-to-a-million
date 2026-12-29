@@ -13,13 +13,14 @@ func _init() -> void:
 
 ## Código 0 = não chegou ao servidor.
 func pedir(rota: String, corpo: Dictionary) -> Dictionary:
-	if Rede.velha():
+	if Rede.velha() or Rede.parada():
 		return _nada()
 	var ja_aberta := _c.get_status() == HTTPClient.STATUS_CONNECTED
+	corpo = Rede.assinar(corpo)
 	var r := await _tentar(rota, corpo)
 	if r.codigo == 0 and ja_aberta:      # o servidor fecha a ligação parada: abre outra
 		r = await _tentar(rota, corpo)
-	Rede.conferir(r)
+	Rede.conferir(r, rota)
 	return r
 
 

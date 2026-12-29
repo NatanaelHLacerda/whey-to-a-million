@@ -100,7 +100,7 @@ func _desligar() -> void:
 func apresentar() -> void:
 	if _ws and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_de_novo = Time.get_ticks_msec() + 2000
-		_ws.send_text(JSON.stringify({"dono": mundo.sala.dono(), "chave": Rede.chave, "mudos": Rede.mudos.keys()}))
+		_ws.send_text(JSON.stringify(Rede.assinar({"dono": mundo.sala.dono(), "chave": Rede.chave, "mudos": Rede.mudos.keys()})))
 
 
 func _chegou(t: String) -> void:
