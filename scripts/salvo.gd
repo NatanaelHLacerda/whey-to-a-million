@@ -97,6 +97,31 @@ static func abrir_selo(tudo: PackedByteArray) -> Dictionary:
 	return d if d is Dictionary else {}
 
 
+## O arquivo da partida como está no disco, ou a cópia se ele estragou.
+static func bytes() -> PackedByteArray:
+	esperar()
+	for c: String in [arquivo, arquivo + ".copia"]:
+		if not _abrir(c).is_empty():
+			return FileAccess.get_file_as_bytes(c)
+	return PackedByteArray()
+
+
+## Outra partida toma o lugar desta, que fica guardada à parte. Falso se não deu, e então nada mudou.
+static func trocar(b: PackedByteArray) -> bool:
+	esperar()
+	var f := FileAccess.open(arquivo + ".novo", FileAccess.WRITE)
+	if not f:
+		return false
+	f.store_buffer(b)
+	f.flush()
+	f.close()
+	if _abrir(arquivo + ".novo").is_empty():
+		return false
+	if not _abrir(arquivo).is_empty() and DirAccess.copy_absolute(arquivo, arquivo + ".antes_da_nuvem") != OK:
+		return false
+	return DirAccess.rename_absolute(arquivo + ".novo", arquivo) == OK
+
+
 ## Vazio se o arquivo não existe, está incompleto ou foi alterado.
 static func _abrir(caminho: String) -> Dictionary:
 	var d := abrir_selo(FileAccess.get_file_as_bytes(caminho)) if FileAccess.file_exists(caminho) else {}

@@ -55,6 +55,7 @@ var relogio := Time.get_unix_time_from_system      # os testes trocam
 var limite := 10.0                       # segundos à espera de uma resposta
 var recarregar := func() -> void: get_tree().reload_current_scene()      # os testes trocam
 var mundo: Node3D
+var nuvem := Nuvem.new()                 # a partida guardada na conta
 
 var _antes := 0.0
 var _espera := 0.0         # até o próximo sinal
@@ -79,6 +80,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Partida.venceu.connect(_venceu)
 	carregar()
+	add_child(nuvem)
 
 
 func _exit_tree() -> void:

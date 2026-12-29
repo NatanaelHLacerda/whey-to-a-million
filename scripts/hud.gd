@@ -134,6 +134,9 @@ func _ready() -> void:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
 		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey e fature $ 1.000.000 no menor tempo que puder.\n\nO cronômetro começa agora e não para mais, nem com o jogo fechado.", "Começar")
+	if Rede.nuvem.trouxe:
+		Rede.nuvem.trouxe = false
+		nota_inicial("Esta é a partida da sua conta, que você jogou em outro computador.")
 	if Rede.voltou and Partida.tempo > 0.0:
 		continuar()
 		avisar("De volta à sua fazenda")
@@ -987,7 +990,7 @@ func abrir_menu(extra := "") -> void:
 		_t_dados.visible = false
 		return
 	var salvou: bool = mundo.salvar()
-	mostrar_tela("MENU", "%s%s" % ["A fábrica continua trabalhando. Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "")], "Continuar", true)
+	mostrar_tela("MENU", "%s%s" % ["A fábrica continua trabalhando. Partida salva" if salvou else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco", extra + ("\n" + Rede.estado_metricas() if Rede.ligada() else "") + ("\n" + Rede.nuvem.estado() if Rede.nuvem.estado() != "" else "")], "Continuar", true)
 
 
 func continuar() -> void:

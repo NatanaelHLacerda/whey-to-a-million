@@ -2,8 +2,8 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, consertos, janelas, codigo, conta, voz
-## Os grupos ranking, visitas, codigo, conta e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
+## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, consertos, janelas, codigo, conta, nuvem, voz
+## Os grupos ranking, visitas, codigo, conta, nuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
 var _total := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "nuvem": _nuvem}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.arquivo = "user://teste_%d.cfg" % OS.get_process_id()
@@ -3202,8 +3202,10 @@ func _conta() -> void:
 	print("Conta: o jogo usa o acesso que o lançador deixou")
 	await novo_mundo()
 	var pid := await _subir_servidor()
+	Rede.nuvem.set_process(false)      # a partida na conta tem o grupo dela
 	if pid > 0:
 		await _conta_com_servidor()
+	Rede.nuvem.set_process(true)
 	if is_instance_valid(m):
 		m.free()
 	DirAccess.remove_absolute(Rede.conta_em)
@@ -3320,6 +3322,207 @@ func _conta_com_servidor() -> void:
 	ok(Rede.parada(), "enquanto a conta não responde, nada vai pela metade")
 	Rede._sem_contas = true
 	ok(not Rede.parada() and await Rede.escolher("Caio Novo", false) == "", "com o servidor antigo, tudo segue como antes")
+
+
+func _nuvem() -> void:
+	print("Partida na conta")
+	await novo_mundo()
+	var pid := await _subir_servidor()
+	Rede.recarregar = func() -> void: _recarregou = true
+	if pid > 0:
+		await _nuvem_com_servidor()
+	if is_instance_valid(m):
+		m.free()
+	Rede.recarregar = func() -> void: get_tree().reload_current_scene()
+	for f in DirAccess.get_files_at("user://"):
+		if f.begins_with(Salvo.arquivo.get_file()) or f.begins_with("outro_%d" % OS.get_process_id()):
+			DirAccess.remove_absolute("user://" + f)
+	DirAccess.remove_absolute(Rede.conta_em)
+	_baixar_servidor(pid)
+	Rede.carregar()
+
+
+## Cada computador tem os seus arquivos. Fecha o jogo, muda de computador e abre.
+func _computador(qual: String, abrir := true) -> void:
+	if is_instance_valid(m):
+		m.free()
+	Salvo.esperar()
+	var base := "user://outro_%d_%s" % [OS.get_process_id(), qual]
+	Salvo.arquivo = base + ".save"
+	Rede.arquivo = base + ".cfg"
+	Rede.conta_em = base + "_conta.json"
+	Rede.carregar()
+	Rede.nuvem._quem = ""
+	Rede.nuvem._viu = false
+	Rede.nuvem.da_conta = {}
+	Rede.nuvem.trouxe = false
+	_recarregou = false
+	if abrir:
+		_abrir_jogo()
+
+
+## Abre, espera a conta responder e, se a partida veio de lá, abre a fazenda com ela, como o jogo faz.
+func _abrir_e_sincronizar() -> void:
+	await _ate(func() -> bool: return _recarregou or Rede.nuvem._viu and not Rede.nuvem._ocupada or m.hud._conta.visible, 14.0)
+	while _recarregou:
+		_recarregou = false
+		m.free()
+		_abrir_jogo()
+		await _ate(func() -> bool: return _recarregou or Rede.nuvem._viu and not Rede.nuvem._ocupada or m.hud._conta.visible, 14.0)
+
+
+func _mandar_ja() -> bool:
+	Rede.nuvem._espera = 0.0
+	return await _ate(func() -> bool:
+		if Rede.nuvem._ocupada or Rede.nuvem._mesma_de_antes() or not Rede.nuvem.da_conta.is_empty():
+			return not Rede.nuvem._ocupada
+		Rede.nuvem._espera = 0.0
+		return false, 14.0)
+
+
+func _nuvem_com_servidor() -> void:
+	_computador("a")
+	await Rede.escolher("Lia", false)
+	await _entrar_na_conta("lia", "4".repeat(64))
+	_computador("a")
+	await _ate(func() -> bool: return Rede.na_conta(), 14.0)
+	m.hud.continuar()
+	ok(Rede.nuvem.vale() and Rede.nuvem.estado() != "", "com conta, a partida vai para ela")
+	ok(m.construir("cercado", Vector2i(20, 30), 1) or m.pecas.size() > 0, "preparo: uma peça a mais")
+	Partida.saldo = 54321.0
+	await passos(3)
+	m.salvar()
+	ok(await _mandar_ja() and Rede.nuvem._em > 0.0, "a cópia chega ao servidor")
+	var planta: Array = m.planta()
+	var numero := Partida.numero
+	var salva: Dictionary = Salvo.abrir_selo(Salvo.bytes()).partida      # o que foi mandado: a fábrica já andou mais um pouco
+	var arq := FileAccess.get_sha256(Salvo.arquivo)
+
+	_computador("b")
+	await _entrar_na_conta("lia", "5".repeat(64))
+	_computador("b")
+	await _abrir_e_sincronizar()
+	ok(Partida.numero == numero and m.planta() == planta and Partida.saldo == salva.saldo and Partida.tempo == salva.tempo and salva.saldo > 54000.0, "em outro computador, a fazenda volta igual: peças, dinheiro e tempo")
+	ok(FileAccess.get_sha256(Salvo.arquivo) == arq, "é o mesmo arquivo, byte por byte")
+	ok("partida da sua conta" in m.hud._t_texto.text and not m.hud._conta.visible, "o jogo diz de onde ela veio, sem perguntar nada")
+	m.hud.continuar()
+	await passos(5)
+	Partida.saldo = 60000.0
+	m.salvar()
+	ok(await _mandar_ja() and Rede.nuvem.da_conta.is_empty(), "o que foi jogado aqui volta para a conta")
+
+	_computador("a")
+	await _abrir_e_sincronizar()
+	ok(absf(Partida.saldo - 60000.0) < 900.0 and FileAccess.file_exists(Salvo.arquivo + ".antes_da_nuvem"), "o primeiro computador continua de onde o segundo parou, e guarda o arquivo de antes")
+
+	# os dois andaram
+	m.hud.continuar()
+	Rede.nuvem._espera = INF      # sem internet
+	await passos(4)
+	Partida.saldo = 70000.0
+	m.salvar()
+	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	var parada_a := Partida.tempo
+	_computador("b")
+	await _abrir_e_sincronizar()
+	m.hud.continuar()
+	await passos(40)
+	Partida.saldo = 80000.0
+	m.salvar()
+	await _mandar_ja()
+	var tempo_b: float = Salvo.abrir_selo(Salvo.bytes()).partida.tempo
+	_computador("a")
+	await _abrir_e_sincronizar()
+	ok(m.hud._conta.visible and m.hud._conta._titulo.text == TelaConta.PARTIDA and absf(Partida.saldo - 70000.0) < 900.0 and not _recarregou, "se os dois jogaram, o jogo mostra as duas e nada muda sozinho")
+	ok("tira o tempo dela do ranking" in m.hud._conta._texto.text and "Neste computador" in m.hud._conta._texto.text, "e avisa sobre o ranking")
+	var b0 := FileAccess.get_sha256(Salvo.arquivo)
+	Rede.limite = 1.0
+	var srv := Rede.servidor
+	Rede.servidor = "http://127.0.0.1:9"
+	await m.hud._conta._escolher(false)
+	ok(m.hud._conta.visible and m.hud._conta._erro.text != "" and FileAccess.get_sha256(Salvo.arquivo) == b0 and not m._apagada, "sem internet na hora de trazer, nada se perde: " + m.hud._conta._erro.text)
+	Rede.servidor = srv
+	Rede.limite = 0.0
+	await m.hud._conta._escolher(false)
+	await _abrir_e_sincronizar()
+	ok(absf(Partida.saldo - 80000.0) < 900.0 and Partida.tempo == tempo_b and tempo_b > parada_a, "escolher a da conta abre a dela")
+
+	# de novo, e desta vez fica a do computador
+	m.hud.continuar()
+	Rede.nuvem._espera = INF      # sem internet
+	await passos(2)
+	Partida.saldo = 90000.0
+	m.salvar()
+	_computador("b")
+	await _abrir_e_sincronizar()
+	m.hud.continuar()
+	await passos(2)
+	Partida.saldo = 11111.0
+	Partida.faturamento += 1.0
+	m.salvar()
+	await _mandar_ja()
+	_computador("a")
+	await _abrir_e_sincronizar()
+	ok(m.hud._conta.visible, "preparo: outra vez as duas")
+	await m.hud._conta._escolher(true)
+	ok(not m.hud._conta.visible and await _mandar_ja() and absf(Partida.saldo - 90000.0) < 900.0, "escolher a do computador manda ela para a conta")
+
+	# o outro computador percebe com o jogo aberto
+	_computador("b")
+	await _abrir_e_sincronizar()
+	ok(absf(Partida.saldo - 90000.0) < 900.0, "e o outro computador a recebe")
+	m.hud.continuar()
+	await passos(2)
+	m.salvar()
+	Rede.nuvem._anotar(1, "", -1.0)
+	await _mandar_ja()
+	ok(not Rede.nuvem.da_conta.is_empty() and not m.hud._conta.visible and Partida.jogando, "com o jogo andando, a pergunta espera o menu")
+	m.hud.abrir_menu()
+	ok(m.hud._conta.visible, "e aparece nele")
+	await m.hud._conta._escolher(true)
+	await _mandar_ja()
+
+	# partida nova: a antiga sai só do computador
+	m._apagada = true
+	Salvo.apagar()
+	m.free()
+	_abrir_jogo()
+	await _abrir_e_sincronizar()
+	ok(Partida.tempo <= 0.0 and Partida.numero != numero and not m.hud._conta.visible, "começar outra partida não traz a antiga de volta")
+	m.hud.continuar()
+	await passos(2)
+	m.salvar()
+	ok(await _mandar_ja() and Rede.nuvem.da_conta.is_empty(), "e a nova vai para a conta")
+	var da_lia := Partida.numero
+
+	# outra pessoa entra na conta dela, neste computador
+	await _entrar_na_conta("zeca", "6".repeat(64))
+	_computador("b")
+	await _abrir_e_sincronizar()
+	ok(Partida.numero != da_lia and Partida.tempo <= 0.0, "outra conta no mesmo computador não recebe a fazenda da primeira")
+	m.hud.continuar()
+	await passos(2)
+	m.salvar()
+	await _mandar_ja()
+	var do_zeca := Partida.numero
+	await _entrar_na_conta("lia", "5".repeat(64))
+	_computador("b")
+	await _abrir_e_sincronizar()
+	ok(Partida.numero == da_lia, "a primeira volta e encontra a dela")
+	await _entrar_na_conta("zeca", "6".repeat(64))
+	_computador("b")
+	await _abrir_e_sincronizar()
+	ok(Partida.numero == do_zeca, "e a segunda também")
+
+	# sem conta e com servidor antigo
+	Rede.nuvem._sem = true
+	ok(not Rede.nuvem.vale() and Rede.nuvem.estado() == "", "com o servidor antigo, nada disso aparece")
+	Rede.nuvem._sem = false
+	DirAccess.remove_absolute(Rede.conta_em)
+	_computador("c")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(not Rede.nuvem.vale() and get_tree().auto_accept_quit, "sem conta, o jogo fecha e salva como sempre")
 
 
 func _codigo() -> void:

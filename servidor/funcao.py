@@ -24,6 +24,8 @@ O que fica na tabela (pk / sk):
   MAPAS#<faixa> / <número>       a ficha da fazenda, sem nome, que o mentor compara (ficha 08)
   MAPA#<número> / A              a planta inteira, também sem nome
 
+  JOG#<jogador> / NUV            a partida guardada na conta: qual é, até onde foi e o número da última cópia
+  JOG#<jogador> / NUV#<0, 1, 2>  as 3 últimas cópias, como o jogo as gravou. NUV#antes é a que perdeu o lugar para outra partida
   JOG#<jogador> / CONTA          a conta dona deste jogador (ficha 09). Daí em diante, a chave do computador não o abre mais
 
 O site (pasta site) guarda na mesma tabela SESSAO#, PEDIDO#, CHAVE#, VALE# e LIMITE#: veja site/loja.py. E CONTA#, EMAIL#, ENTRAR#
@@ -78,6 +80,10 @@ SENHA_PORTA = 5              # letras, no mínimo. As mais curtas, de antes da 0
 VOZ_CM = 1200                # a voz vai a quem está a até 12 m. O jogo corta em 10: a folga é para quem está andando
 VOZ_LETRAS = 4000            # 0,2 segundo de voz tem perto de 2.200
 VOZ_POR_DIA = 300_000        # mensagens por dia em todas as fazendas: perto de 50 centavos de dólar
+NUVEM_BYTES = 250_000        # a maior partida que cabe. Uma de 151 peças tem 3.000
+NUVEM_POR_DIA = 2000         # cópias por jogador. O jogo manda uma a cada 2 minutos
+NUVEM_ATRASO_MS = 180_000    # o último sinal pode estar isto à frente da última cópia, se o computador desligou sem avisar
+NUVEM_VOLTAS = 5             # quantas vezes cada partida pode usar essa folga
 ACESSO_DIAS = 90              # o computador sai da conta depois deste tempo sem jogar
 LEITE = [5, 7.5, 10, 12.5, 15]          # litros por segundo de cada raça, na ordem de RACAS em dados.gd
 MAPA_CADA = 3000             # segundos entre dois mapas do mesmo jogador. O jogo manda de hora em hora
@@ -284,7 +290,7 @@ def ligar(d):
         if dono not in (None, conta) and atual:
             raise Erro(409, "O jogador deste computador já é de outra conta")
         novo = daqui if dono in (None, conta) else secrets.token_hex(12)
-        if not juntas(("Update", {"Key": {"pk": c["pk"], "sk": "A"}, "UpdateExpression": "SET jogador = :jog", "ExpressionAttributeValues": {":jog": novo},
+        if not juntas(("Update", {"Key": {"pk": c["pk"], "sk": "A"}, "UpdateExpression": "SET jogador = :jog ADD jogadores :js", "ExpressionAttributeValues": {":jog": novo, ":js": {novo}},
                                   "ConditionExpression": Attr("jogador").eq(atual) if atual else Attr("email").exists() & Attr("jogador").not_exists()}),
                       ("Put", {"Item": {"pk": "JOG#" + novo, "sk": "CONTA", "conta": conta}, "ConditionExpression": Attr("pk").not_exists() | Attr("conta").eq(conta)})):
             raise Erro(503, "tente de novo")
@@ -886,8 +892,16 @@ def recuperar(d):
 
 def apagar(d):
     jog = quem(d)
+    if d.get("tudo") is not True:
+        return {"apagados": limpar(jog, False)}
+    # a própria conta está sendo apagada: vão junto todos os jogadores que ela já teve e as partidas
+    todos = {jog} | set(conta_do(resumo(d, "acesso")).get("jogadores", ())) if "acesso" in d else {jog}
+    return {"apagados": sum(limpar(j, True) for j in todos)}
+
+
+def limpar(jog, tudo):
     fechar(jog)
-    itens = [i for i in tudo_de("JOG#" + jog) if i["sk"] != "CONTA" or d.get("tudo") is True]      # tudo: a própria conta está sendo apagada
+    itens = [i for i in tudo_de("JOG#" + jog) if tudo or i["sk"] != "CONTA" and not i["sk"].startswith("NUV")]
     for i in itens:
         if i["sk"] == "MAPA":
             tirar_mapa(i)
@@ -900,7 +914,65 @@ def apagar(d):
                 for n in {i["miolo"], i.get("parece", i["miolo"])}:
                     lote.delete_item(Key={"pk": "NOME#" + n, "sk": "A"})
             lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
-    return {"apagados": len(itens)}
+    return len(itens)
+
+
+# ------------------------------------------------------------------ a partida na conta
+
+def nuvem(d):
+    """A partida de quem tem conta, para continuar em outro computador. O servidor não abre o arquivo: só guarda.
+    Cada cópia tem um número, e quem manda diz qual foi a última que viu. Se outro computador mandou uma depois, quem decide é a pessoa."""
+    if "acesso" not in d:
+        raise Erro(403, "Só para quem entrou na conta")
+    jog = quem(d)
+    pk, tem = "JOG#" + jog, pegar("JOG#" + jog, "NUV")
+    vez = int(tem["vez"]) if tem else 0
+    if "pegar" in d:
+        copia = pegar(pk, f"NUV#{vez % 3}") if tem and d["pegar"] == vez else None
+        if not copia or copia["vez"] != vez:
+            raise Erro(409, "A partida da conta mudou. Tente de novo")
+        folga(jog, tem)
+        return {"vez": vez, "dados": base64.b64encode(copia["dados"].value).decode()}
+    if "guardar" not in d:
+        return {"tem": cartao_nuvem(tem)}
+    try:
+        dados = base64.b64decode(d["guardar"], validate=True)
+    except (TypeError, ValueError):
+        dados = b""
+    if not 40 <= len(dados) <= NUVEM_BYTES:
+        raise Erro(400, "campo inválido: guardar")
+    partida, t = texto(d, "partida", PARTIDA), d.get("tempo")
+    if isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t <= 10 ** 9:
+        raise Erro(400, "campo inválido: tempo")
+    if inteiro(d, "antes", 0, 10 ** 12) != vez:
+        raise Erro(409, "A sua conta tem outra partida", tem=cartao_nuvem(tem))
+    ms = int(agora() * 1000)
+    dia = ms // 86_400_000
+    n = int(tem["n"]) + 1 if tem and tem["dia"] == dia else 1
+    if n > NUVEM_POR_DIA:
+        raise Erro(429, "Muitas cópias hoje. A partida continua salva no computador")
+    novo = {"pk": pk, "sk": "NUV", "vez": vez + 1, "partida": partida, "tempo": str(t), "fat": inteiro(d, "fat", 0, 10 ** 12), "fim": d.get("fim") is True, "quando": ms, "dia": dia, "n": n}
+    acoes = [("Put", {"Item": novo, "ConditionExpression": Attr("vez").eq(vez) if tem else Attr("pk").not_exists()}),
+             ("Put", {"Item": {"pk": pk, "sk": f"NUV#{(vez + 1) % 3}", "vez": vez + 1, "dados": dados}})]
+    if tem and (tem["partida"] != partida or d.get("outra") is True):
+        velha = pegar(pk, f"NUV#{vez % 3}")
+        if velha:
+            acoes.append(("Put", {"Item": {**velha, "sk": "NUV#antes"}}))
+    if not juntas(*acoes):
+        raise Erro(409, "A sua conta tem outra partida", tem=cartao_nuvem(pegar(pk, "NUV")))
+    return {"vez": vez + 1}
+
+
+def cartao_nuvem(tem):
+    return {"vez": int(tem["vez"]), "partida": tem["partida"], "tempo": float(tem["tempo"]), "fat": int(tem["fat"]), "fim": tem["fim"], "quando": int(tem["quando"])} if tem else None
+
+
+def folga(jog, tem):
+    """O outro computador desligou sem mandar a última cópia: os poucos minutos perdidos não contam como arquivo antigo no ranking.
+    O relógio da corrida não volta."""
+    p, t = pegar("JOG#" + jog, "PAR#" + tem["partida"]), int(float(tem["tempo"]) * 1000)
+    if p and not p.get("fim") and 0 < int(p["tempo"]) - t <= NUVEM_ATRASO_MS and int(p.get("voltas", 0)) < NUVEM_VOLTAS:
+        gravar_partida(jog, tem["partida"], p, {**p, "tempo": t, "voltas": int(p.get("voltas", 0)) + 1})
 
 
 # ------------------------------------------------------------------ mapas para o mentor
@@ -1120,7 +1192,7 @@ def atender(metodo, caminho, q, corpo, ip):
         if caminho == "/site":
             return site()
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/recuperar": recuperar, "/conta": ligar, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/recuperar": recuperar, "/conta": ligar, "/nuvem": nuvem, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
     if caminho == "/entrar":
         acao = lambda d: bater(d, ip)
     if metodo != "POST" or not acao:

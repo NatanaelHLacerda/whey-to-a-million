@@ -610,6 +610,86 @@ def contas():
     ok(not f.tudo_de("JOG#" + r(j.chave)[:24]), "ao apagar a conta, não sobra nada do jogador")
 
 
+def nuvem():
+    print("Partida na conta")
+    limpar()
+    import base64
+    import hashlib
+    r = lambda x: hashlib.sha256(x.encode()).hexdigest()
+    def nova(n):
+        a = secrets.token_hex(32)
+        if not f.pegar("CONTA#" + n):
+            f.tabela.put_item(Item={"pk": "CONTA#" + n, "sk": "A", "email": n})
+        f.tabela.put_item(Item={"pk": "ACESSO#" + r(a), "sk": "A", "conta": n, "computador": "PC", "expira": int(T[0]) + 90 * f.DIA})
+        return a
+    j = Jogo(chave=secrets.token_hex(32))
+    a, b, z = nova("lia"), nova("lia"), nova("zeca")
+    j.nome("Lia")
+    pedir("/conta", {"acesso": a, "chave": j.chave})
+    pedir("/conta", {"acesso": z, "chave": secrets.token_hex(32)})
+    b64 = lambda x: base64.b64encode(x).decode()
+    p1, p2 = "a" * 32, "b" * 32
+    guarda = lambda quem, antes, dados, partida=p1, tempo=10.5, **k: pedir("/nuvem", {"acesso": quem, "guardar": b64(dados), "antes": antes, "partida": partida, "tempo": tempo, "fat": 130, "fim": False, **k})
+    um, dois = secrets.token_bytes(3000), secrets.token_bytes(3000)
+    ok(pedir("/nuvem", {"chave": secrets.token_hex(32)})[0] == 403 and pedir("/nuvem", {"acesso": secrets.token_hex(32)})[0] == 401, "só quem tem conta guarda partida")
+    ok(pedir("/nuvem", {"acesso": a}) == (200, {"tem": None}), "no começo não há nada")
+    ok(guarda(a, 0, um) == (200, {"vez": 1}), "a primeira cópia entra")
+    d = pedir("/nuvem", {"acesso": b})[1]["tem"]
+    ok(d == {"vez": 1, "partida": p1, "tempo": 10.5, "fat": 130, "fim": False, "quando": int(T[0] * 1000)}, "o outro computador vê o resumo")
+    ok(base64.b64decode(pedir("/nuvem", {"acesso": b, "pegar": 1})[1]["dados"]) == um, "e traz a partida igual, byte por byte")
+    ok(pedir("/nuvem", {"acesso": z}) == (200, {"tem": None}) and pedir("/nuvem", {"acesso": z, "pegar": 1})[0] == 409, "outra conta não vê nem traz")
+    c, d = guarda(b, 0, dois)
+    ok(c == 409 and d["tem"]["vez"] == 1 and guarda(b, 5, dois)[0] == 409, "quem não viu a última cópia não passa por cima dela")
+    ok(guarda(b, 1, dois) == (200, {"vez": 2}) and guarda(a, 1, um)[0] == 409 and pedir("/nuvem", {"acesso": a, "pegar": 1})[0] == 409, "quem viu, passa; e o primeiro computador é que fica para trás")
+    ruins = [dict(guardar="@@@"), dict(guardar=5), dict(guardar=b64(b"x")), dict(guardar=b64(b"x" * 250_001)), dict(partida="x"), dict(tempo="1"), dict(tempo=-1), dict(tempo=True), dict(fat="a"), dict(antes="2")]
+    ok(all(pedir("/nuvem", {"acesso": a, "guardar": b64(um), "antes": 2, "partida": p1, "tempo": 1, "fat": 1, **k})[0] == 400 for k in ruins), "cópia torta ou grande demais é recusada")
+    ok(pedir("/nuvem", {"acesso": a})[1]["tem"]["vez"] == 2, "e a boa continua lá")
+    v = pedir("/nuvem", {"acesso": a})[1]["tem"]["vez"]
+    ultimo = base64.b64decode(pedir("/nuvem", {"acesso": a, "pegar": v})[1]["dados"])
+    guarda(a, v, dois, partida=p2)
+    antes = f.pegar("JOG#" + r(j.chave)[:24], "NUV#antes")
+    ok(antes and antes["dados"].value == ultimo, "uma partida nova não apaga a de antes")
+    for i in range(6):
+        guarda(a, v + 1 + i, secrets.token_bytes(3000), partida=p2)
+    copias = [i for i in f.tudo_de("JOG#" + r(j.chave)[:24]) if i["sk"].startswith("NUV#")]
+    ok(len(copias) == 4 and sorted(int(i["vez"]) for i in copias if i["sk"] != "NUV#antes") == [v + 5, v + 6, v + 7] and f.pegar("JOG#" + r(j.chave)[:24], "NUV#antes") == antes, "ficam só as 3 últimas, e a de antes")
+    res = []
+    vez = pedir("/nuvem", {"acesso": a})[1]["tem"]["vez"]
+    ts = [threading.Thread(target=lambda: res.append(guarda(a, vez, um)[0])) for _ in range(6)]
+    [t.start() for t in ts], [t.join() for t in ts]
+    ok(sorted(res) == [200] + [409] * 5, "com vários ao mesmo tempo, só um entra")
+    # o computador desligou sem avisar: a cópia está 2 minutos atrás do último sinal
+    corpo = j.corpo
+    def da_conta(**k):
+        d = corpo(**k)
+        d.pop("chave")
+        return {**d, "acesso": a}
+    j.corpo = da_conta
+    j.ate(1200)
+    vez = pedir("/nuvem", {"acesso": a})[1]["tem"]["vez"]
+    guarda(a, vez, um, partida=j.partida, tempo=1200.0)
+    j.ate(1320)
+    T[0] += 600
+    j.crono += 600
+    pedir("/nuvem", {"acesso": b, "pegar": vez + 1})
+    j.t = 1201.0
+    ok(j.sinal()["vale"], "continuar de uma cópia um pouco atrasada não tira a corrida do ranking")
+    cr = f.pegar("JOG#" + r(j.chave)[:24], "PAR#" + j.partida)
+    ok(int(cr["visto"]) - int(cr["inicio"]) >= 1920_000, "e o cronômetro não volta")
+    j.ate(1800)
+    pedir("/nuvem", {"acesso": b, "pegar": vez + 1})
+    j.t = 1201.0
+    ok(j.sinal()["motivo"] == "voltou", "mas voltar 10 minutos ainda tira")
+    pedir("/apagar", {"acesso": a})
+    ok(pedir("/nuvem", {"acesso": a})[1]["tem"] and not f.pegar("JOG#" + r(j.chave)[:24]), "apagar os dados do ranking não apaga a partida")
+    novo = secrets.token_hex(32)
+    pedir("/nome", {"chave": novo, "nome": "Lia Dois"})
+    pedir("/conta", {"acesso": a, "chave": novo, "usar": "este"})
+    ok(pedir("/nuvem", {"acesso": a}) == (200, {"tem": None}), "outro jogador na mesma conta tem a partida dele")
+    pedir("/apagar", {"acesso": a, "tudo": True})
+    ok(not f.tudo_de("JOG#" + r(j.chave)[:24]) and not f.tudo_de("JOG#" + r(novo)[:24]), "apagar a conta leva os jogadores que ela já teve e todas as cópias")
+
+
 def ranking_de(versao):
     return pedir("/ranking", metodo="GET", versao=versao)[1]["lista"]
 
@@ -635,7 +715,7 @@ def iguais_ao_jogo():
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, contas, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, contas, nuvem, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

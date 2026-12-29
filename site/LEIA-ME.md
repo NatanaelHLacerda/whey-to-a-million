@@ -43,6 +43,7 @@ A conta (ficha 09, `conta.py`) guarda as compras e os cupons no e-mail da pessoa
 - **Limites:** 5 códigos por hora por e-mail, 20 por hora por lugar e 1.000 por dia no site inteiro (no começo de `conta.py`).
 - **No lançador:** ele entra por `/api/entrar` e `/api/entrar/codigo` e recebe um acesso só daquele computador, que vale 90 dias sem uso. São até 10 por conta, e cada um se desconecta em Minha conta.
 - **No jogo:** o acesso vai no lugar da chave. Quem liga a conta ao jogador é o servidor do jogo, em `/conta`; o site não lê dados dos jogadores.
+- **A partida:** o jogo manda uma cópia a cada 2 minutos e ao fechar, para `/nuvem`. Ficam as 3 últimas, e a que perdeu o lugar para outra partida. Só some quando a conta é apagada.
 - **Neste computador:** `python3 local.py` não envia e-mail; o código aparece na janela.
 
 ## Versões novas
