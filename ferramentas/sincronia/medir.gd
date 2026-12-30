@@ -9,6 +9,7 @@ var m: Node
 var de_novo := false
 var arg := {}
 var medidas: Array[float] = []
+var medidor: Array[int] = []      # o que o jogo mostraria na tela, para comparar com o atraso de verdade
 var antes := Vector3.ZERO
 var paradas := 0
 var pulos := 0
@@ -89,7 +90,8 @@ func _ready() -> void:
 		fim.sort()
 		medidas.sort()
 		var q := func(p: float) -> float: return medidas[int((medidas.size() - 1) * p)] if medidas else -1.0
-		print("RES ", JSON.stringify({"mediana": roundi(q.call(0.5)), "p95": roundi(q.call(0.95)), "maior": roundi(q.call(1.0)), "no_fim": roundi(fim[150]) if fim.size() > 299 else -1, "paradas": snappedf(100.0 * paradas / maxi(1, quadros), 0.1), "pulos": pulos, "quadros": quadros}))
+		medidor.sort()
+		print("RES ", JSON.stringify({"medidor": medidor[medidor.size() >> 1] if medidor else -1, "mediana": roundi(q.call(0.5)), "p95": roundi(q.call(0.95)), "maior": roundi(q.call(1.0)), "no_fim": roundi(fim[150]) if fim.size() > 299 else -1, "paradas": snappedf(100.0 * paradas / maxi(1, quadros), 0.1), "pulos": pulos, "quadros": quadros}))
 	for f in [Salvo.arquivo, Rede.arquivo, Rede.arquivo + ".copia"]:
 		DirAccess.remove_absolute(f)
 	get_tree().quit()
@@ -149,6 +151,9 @@ func _process(dt: float) -> void:
 		var d := v.global_position - Vector3(0, 0.1, 25)
 		var a := fposmod(atan2(d.z, d.x), TAU)
 		medidas.append(fposmod(fposmod(agora, VOLTA_S) - a / TAU * VOLTA_S, VOLTA_S) * 1000.0)
+		var na_tela := v.atraso_ms(Time.get_ticks_msec(), m.sala._ao_vivo.ping())
+		if na_tela >= 0:
+			medidor.append(na_tela)
 		if antes != Vector3.ZERO:
 			var andou := v.global_position.distance_to(antes)
 			quadros += 1

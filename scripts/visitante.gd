@@ -25,6 +25,7 @@ var _folga := 60.0
 var _ouvida := -INF
 var _estava := false
 var _resto := Vector3.ZERO     # ao trocar de caminho, a diferença some aos poucos
+var ping := -1                 # a ida e a volta dele até o repetidor, contada por ele. -1: ainda não contou
 
 
 static func criar(pai: Node, quem: String, aparencia: int, dono: bool) -> Visitante:
@@ -83,6 +84,21 @@ func ao_vivo(l: Array, agora: float) -> void:
 
 func vivo(agora: float) -> bool:
 	return _viva.size() > 1 and agora - _ouvida < CAIU_MS
+
+
+## Há quantos ms ele estava onde aparece agora nesta tela. -1: ainda não dá para saber.
+## Ao vivo: a viagem (metade da ida e volta de cada um até o repetidor) mais a espera que alisa o movimento.
+## Os relógios dos dois computadores não são iguais, e por isso a conta não usa a hora de quem andou.
+func atraso_ms(aqui: float, meu_ping: int) -> int:
+	if vivo(aqui):
+		return roundi((ping + meu_ping) / 2.0 + _folga) if ping >= 0 and meu_ping >= 0 else -1
+	return roundi(_atraso) if _trilha else -1
+
+
+static func texto_atraso(ms: int, ao: bool) -> String:
+	if ms < 0:
+		return ""
+	return "%d ms" % ms if ao else ("%.1f s (sem o ao vivo)" % (ms / 1000.0)).replace(".", ",")
 
 
 func falar(n: int) -> void:

@@ -5495,6 +5495,29 @@ func _ao_vivo() -> void:
 		os_dois.call()
 		await get_tree().process_frame
 	ok(dona.ligado() and visita.ligado(), "os dois entram no repetidor")
+	# o medidor do atraso: cada um mede a sua ida e volta até o repetidor e conta ao outro
+	var contou := {}
+	var zeros := [0]
+	visita.ping_de.connect(func(j: String, ms: int) -> void: contou[j] = ms)
+	visita.andou.connect(func(_j: String, l: Array) -> void: zeros[0] += l.filter(func(x: Array) -> bool: return x[0] == 0.0).size())
+	fim = Time.get_ticks_msec() + 5000
+	while (dona.ping() < 0 or visita.ping() < 0 or contou.is_empty()) and Time.get_ticks_msec() < fim:
+		os_dois.call()
+		await get_tree().process_frame
+	ok(dona.ping() >= 0 and dona.ping() < 60 and visita.ping() >= 0 and visita.ping() < 60, "cada um mede a ida e a volta até o repetidor (%d e %d ms, neste computador)" % [dona.ping(), visita.ping()])
+	ok(contou.keys() == [dono] and absi(contou[dono] - dona.ping()) < 40, "e a visita recebe a medida da dona")
+	ok(zeros[0] == 0, "o recado da medida não vira uma posição")
+	var boneco := Visitante.criar(m, "Ana", 0, false)
+	var t0 := float(Time.get_ticks_msec())
+	ok(boneco.atraso_ms(t0, 20) == -1, "sem notícia do outro, o medidor não inventa um número")
+	boneco.ao_vivo([[1000.0, Vector3.ZERO, 0.0], [1033.0, Vector3.ONE, 0.0]], t0)
+	ok(boneco.atraso_ms(t0, 20) == -1 and boneco.atraso_ms(t0, -1) == -1, "nem enquanto falta a medida de um dos dois")
+	boneco.ping = 40
+	ok(boneco.atraso_ms(t0, 20) == 30 + roundi(boneco._folga), "ao vivo: metade da ida e volta de cada um, mais a espera que alisa o movimento (%d ms)" % boneco.atraso_ms(t0, 20))
+	boneco.chegar(5000.0, [0, 0, 0, 0, 0], 5000.0)
+	ok(boneco.atraso_ms(t0 + Visitante.CAIU_MS + 1.0, 20) == roundi(boneco._atraso), "pelo caminho reserva: o atraso com que o boneco é desenhado")
+	ok(Visitante.texto_atraso(96, true) == "96 ms" and Visitante.texto_atraso(2140, false) == "2,1 s (sem o ao vivo)" and Visitante.texto_atraso(-1, true) == "", "e a tela escreve a medida em ms, ou em segundos pelo caminho reserva")
+	boneco.queue_free()
 	dona.mandar_fazenda(p)
 	fim = Time.get_ticks_msec() + 2000
 	while chegaram.is_empty() and Time.get_ticks_msec() < fim:

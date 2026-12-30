@@ -9,9 +9,12 @@ const VIVA_MS := 1500          # sem resposta por este tempo, a ligação caiu
 const PEDACO := 1180           # cabe em uma mensagem só, em qualquer rede
 const PEDACOS_MAX := 40
 const FAZENDA_MAX := 1 << 20   # bytes, já aberta
+const PINGS := 8               # vale a do meio das últimas
+const CONTA_A_CADA := 15       # posições: o outro recebe a minha medida 2 vezes por segundo
 
 signal andou(jogador: String, posicoes: Array)      # [[hora de quem andou, lugar, giro]]
 signal fazenda(d: Dictionary)                       # como o dono tem a fazenda agora. Quem recebe confere: veio de outro computador
+signal ping_de(jogador: String, ms: int)            # a ida e a volta do outro até o repetidor, medida por ele
 
 var _u := PacketPeerUDP.new()
 var _onde := ""
@@ -27,6 +30,9 @@ var _nf := 0                   # número da última fazenda mandada
 var _vista := -1               # e da última montada
 var _juntando := -1
 var _pedacos := {}
+var _k_em := 0                 # quando saiu o último "ainda estou aqui", em µs. 0: já teve resposta
+var _olhou := 0                # a última vez em que as mensagens foram lidas, em µs
+var _pings: Array[float] = []
 
 
 func _init() -> void:
@@ -48,6 +54,15 @@ func ligado() -> bool:
 	return not _sessao.is_empty() and Time.get_ticks_msec() - _ouviu < VIVA_MS
 
 
+## A ida e a volta até o repetidor, em ms. -1: ainda não mediu.
+func ping() -> int:
+	if _pings.is_empty():
+		return -1
+	var o := _pings.duplicate()
+	o.sort()
+	return roundi(o[o.size() >> 1])
+
+
 func fechar() -> void:
 	if _sessao:
 		_dizer("X", _sessao)
@@ -55,6 +70,8 @@ func fechar() -> void:
 	_onde = ""
 	_sessao = PackedByteArray()
 	_guardadas.clear()
+	_pings.clear()
+	_k_em = 0
 	_vista = -1
 	_juntando = -1
 	_pedacos.clear()
@@ -122,6 +139,7 @@ func passo(t: int, lugar: Vector3, giro: float) -> void:
 			_renova = t + 20_000
 		if _sessao:
 			_dizer("K", _sessao)
+			_k_em = Time.get_ticks_usec()
 	if _sessao and t >= _manda:
 		_manda = maxi(_manda + 1000 / POR_SEGUNDO, t - 20)
 		var b := PackedByteArray()
@@ -137,6 +155,11 @@ func passo(t: int, lugar: Vector3, giro: float) -> void:
 		var m := _sessao.duplicate()
 		m.resize(10)
 		m.encode_u16(8, _n)
+		if _n % CONTA_A_CADA == 0 and ping() >= 0:      # um recado no lugar de uma posição: hora zero, e a minha medida
+			var r := PackedByteArray()
+			r.resize(12)
+			r.encode_u16(4, mini(ping(), 65535))
+			m.append_array(r)
 		for g in _guardadas:
 			m.append_array(g)
 		_dizer("P", m)
@@ -147,6 +170,9 @@ func _dizer(o_que: String, resto: PackedByteArray) -> void:
 
 
 func _ouvir() -> void:
+	var agora := Time.get_ticks_usec()
+	var vao := agora - _olhou      # a resposta chegou em algum momento deste intervalo: conta o meio dele
+	_olhou = agora
 	while _u.get_available_packet_count() > 0:
 		var m := _u.get_packet()
 		if m.is_empty():
@@ -158,6 +184,11 @@ func _ouvir() -> void:
 					_ouviu = Time.get_ticks_msec()
 			75:      # K
 				_ouviu = Time.get_ticks_msec()
+				if _k_em > 0:
+					_pings.append(maxf(0.0, (agora - _k_em - mini(vao, 100_000) / 2.0) / 1000.0))
+					if _pings.size() > PINGS:
+						_pings.pop_front()
+					_k_em = 0
 			70:      # F
 				if m.size() > 5:
 					_juntar(m)
@@ -166,5 +197,9 @@ func _ouvir() -> void:
 					continue
 				var l := []
 				for i in range(15, m.size(), 12):
+					if m.decode_u32(i) == 0:
+						ping_de.emit(m.slice(1, 13).hex_encode(), m.decode_u16(i + 4))
+						continue
 					l.append([float(m.decode_u32(i)), Vector3(m.decode_s16(i + 4), m.decode_s16(i + 6), m.decode_s16(i + 8)) / 100.0, m.decode_u16(i + 10) / 65535.0 * TAU])
-				andou.emit(m.slice(1, 13).hex_encode(), l)
+				if l:
+					andou.emit(m.slice(1, 13).hex_encode(), l)

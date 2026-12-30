@@ -89,6 +89,8 @@ var _so_minha: Array[Control] = []      # quadros que não valem na fazenda dos 
 var _gente: Control            # quem está na fazenda agora
 var _gente_t: Label
 var _gente_n: Label
+var _atrasos := {}             # jogador -> o atraso dele nesta tela, já escrito
+var _atrasos_em := 0
 var _falas: Control
 var _ouvi: Label               # última fala ouvida
 var _ouvi_t := 0.0
@@ -457,9 +459,7 @@ func _pintar_voz() -> void:
 			s = ["MICROFONE ABERTO   [N] desligar", Color("a8e39a")]
 	_mic.text = s[0]
 	_mic.add_theme_color_override("font_color", s[1])
-	_gente_n.text = ", ".join(mundo.sala.gente.keys().map(func(j: String) -> String:
-		var v: Visitante = mundo.sala.gente[j]
-		return v.nome + (" (silenciado)" if Rede.mudos.has(j) else " (falando)" if v.boca.falando() else "")))
+	_pintar_nomes(true)
 
 
 ## O dono continua vendendo durante a visita.
@@ -493,8 +493,21 @@ func _pintar_gente() -> void:
 	var nomes: Array = mundo.sala.gente.values().map(func(v: Visitante) -> String: return v.nome)
 	_gente.visible = mundo.visitando or not nomes.is_empty()
 	_gente_t.text = "Só você está aqui agora" if nomes.is_empty() else ("COM VOCÊ AQUI" if mundo.visitando else "VISITAS NA SUA FAZENDA") + "   [C] falar"
-	_gente_n.text = ", ".join(nomes)
+	_pintar_nomes(_mic != null and _mic.visible)
 	_gente_n.visible = not nomes.is_empty()
+
+
+## Quem está aqui, quem fala e o atraso com que cada um aparece nesta tela. O número muda 2 vezes por segundo, para dar tempo de ler.
+func _pintar_nomes(com_voz: bool) -> void:
+	if Time.get_ticks_msec() >= _atrasos_em:
+		_atrasos_em = Time.get_ticks_msec() + 500
+		_atrasos.clear()
+		for j: String in mundo.sala.gente:
+			_atrasos[j] = mundo.sala.atraso_de(mundo.sala.gente[j])
+	_gente_n.text = ", ".join(mundo.sala.gente.keys().map(func(j: String) -> String:
+		var v: Visitante = mundo.sala.gente[j]
+		var a: String = _atrasos.get(j, "")
+		return v.nome + ((" (silenciado)" if Rede.mudos.has(j) else " (falando)" if v.boca.falando() else "") if com_voz else "") + ("  •  " + a if a != "" else "")))
 
 
 func ouvir(quem: String, n: int) -> void:
@@ -1449,6 +1462,8 @@ func _process(dt: float) -> void:
 	if not _jogo.visible:
 		return
 	_pintar_voz()
+	if _gente_n.visible and not _mic.visible:
+		_pintar_nomes(false)
 	_ouvi_t -= dt
 	_ouvi.visible = _ouvi_t > 0.0
 	_fazendas.passar(dt)

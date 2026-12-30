@@ -56,6 +56,9 @@ func _ready() -> void:
 		if gente.has(j):
 			gente[j].ao_vivo(l, Time.get_ticks_msec()))
 	_ao_vivo.fazenda.connect(_do_dono)
+	_ao_vivo.ping_de.connect(func(j: String, ms: int) -> void:
+		if gente.has(j):
+			gente[j].ping = ms)
 	_sino.stream = _ding_dong()
 	add_child(_sino)
 	_visita = mundo.visitando
@@ -117,6 +120,12 @@ func _process(_dt: float) -> void:
 			_ao_vivo.mandar_fazenda(Vivo.embalar(_agora().merged({"fat": roundi(Partida.faturamento), "modo": Partida.modo})))
 	for v: Visitante in gente.values():
 		v.andar(t + _desvio, t)
+
+
+## O atraso com que este jogador aparece aqui, já escrito. "": ainda não dá para saber.
+func atraso_de(v: Visitante) -> String:
+	var t := float(Time.get_ticks_msec())
+	return Visitante.texto_atraso(v.atraso_ms(t, _ao_vivo.ping()), v.vivo(t))
 
 
 # ------------------------------------------------------------------ a minha fazenda no ar
