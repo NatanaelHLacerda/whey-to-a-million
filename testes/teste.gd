@@ -5594,5 +5594,17 @@ func _prototipo() -> void:
 	p.free()
 	await get_tree().process_frame
 	ok(Partida.hora_do_teste < 0.0, "e o sol volta a ser o do servidor")
+	get_tree().paused = true      # aberto pela tela de início, que para o jogo
+	p = Prototipo.new()
+	p.process_mode = Node.PROCESS_MODE_PAUSABLE      # como na cena de verdade: aqui ele herdaria o modo do teste, que nunca para
+	add_child(p)
+	await passos(0.2)
+	var comecar := p.telas._janela.find_children("*", "Button", true, false).filter(func(x: Button) -> bool: return x.text == "Começar")
+	ok(not get_tree().paused and comecar.size() == 1 and comecar[0].can_process() and p.telas._meta.text != "", "aberto pela tela de início, o teste não fica parado")
+	comecar[0].pressed.emit()
+	ok(not p.parado, "e o Começar começa")
+	p.free()
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Rede.abrir_cena = de_antes
 	Rede.direto = false

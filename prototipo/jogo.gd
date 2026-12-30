@@ -126,6 +126,7 @@ var _fardo := 0.0
 
 
 func _ready() -> void:
+	get_tree().paused = false      # a tela de início do jogo para tudo, e a pausa continua quando a cena troca
 	Partida.jogando = false
 	Partida.hora_do_teste = _hora()
 	add_child(ceu)
