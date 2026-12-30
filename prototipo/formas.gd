@@ -16,11 +16,12 @@ static func grupo(pai: Node3D, pos := Vector3.ZERO, giro := 0.0) -> Node3D:
 	return n
 
 
-static func parede(pai: Node3D, tam: Vector3, pos: Vector3) -> void:
+static func parede(pai: Node3D, tam: Vector3, pos: Vector3) -> StaticBody3D:
 	var c := StaticBody3D.new()
 	c.collision_layer = 1
 	Malhas.colisao(c, tam, pos)
 	pai.add_child(c)
+	return c
 
 
 ## Uma vara entre dois pontos: corda, tubo ou jato de leite.
@@ -107,6 +108,28 @@ static func banquinho(pai: Node3D, pos: Vector3) -> Node3D:
 	for i in 3:
 		var d := Vector3(0.14, 0, 0).rotated(Vector3.UP, i * TAU / 3.0)
 		vara(n, d + Vector3(0, 0.35, 0), d * 1.4, 0.022, Color("7a4b28"))
+	return n
+
+
+## Caixote aberto que leva os potes de whey.
+static func caixote(pai: Node3D) -> Node3D:
+	var n := grupo(pai)
+	Malhas.caixa(n, Vector3(0.72, 0.03, 0.5), Vector3(0, 0.02, 0), TABUA)
+	for z: float in [-0.25, 0.25]:
+		Malhas.caixa(n, Vector3(0.74, 0.15, 0.025), Vector3(0, 0.09, z), Color("b98a55"))
+	for x: float in [-0.36, 0.36]:
+		Malhas.caixa(n, Vector3(0.025, 0.15, 0.5), Vector3(x, 0.09, 0), Color("b98a55"))
+	return n
+
+
+## Corda enrolada na mão, para levar a vaca.
+static func laco(pai: Node3D) -> Node3D:
+	var n := grupo(pai)
+	for i in 4:
+		var t := TorusMesh.new()
+		t.inner_radius = 0.115
+		t.outer_radius = 0.145
+		Malhas.por(n, t, Vector3(i * 0.012, 0, i * 0.022), Color("d9bd85"), Vector3(80, i * 9, 0))
 	return n
 
 

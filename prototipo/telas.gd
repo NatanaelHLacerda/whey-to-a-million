@@ -8,9 +8,13 @@ var _dinheiro: Label
 var _relogio: Label
 var _meta: Label
 var _meta_barra := ProgressBar.new()
-var _carga: Label
-var _carga_barra := ProgressBar.new()
-var _dica: Label
+var _rodape: VBoxContainer
+var _acao: PanelContainer     # o que dá para fazer com o que está na frente
+var _acao_linha: HBoxContainer
+var _acao_era := ""
+var _vagas: Array[Dictionary] = []
+var _ritmo := ProgressBar.new()
+var _ritmo_nome: Label
 var _aviso: Label
 var _aviso_t := 0.0
 var _mira: Label
@@ -39,22 +43,17 @@ func _ready() -> void:
 	r.get_parent().offset_left = -20
 	r.get_parent().offset_top = 18
 	_relogio = Estilo.texto(r, "00:00", 28, Estilo.TINTA, true)
-	# embaixo: a carga
-	var b := _cartao(Vector2.ZERO)
-	b.get_parent().set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 18)
-	b.get_parent().grow_horizontal = Control.GROW_DIRECTION_BOTH
-	b.get_parent().grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_carga = Estilo.texto(b, "", 18, Estilo.TINTA, true)
-	_carga.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_barra(_carga_barra, Color("fffdf2"), 280)
-	b.add_child(_carga_barra)
+	_montar_rodape()
 	_mira = Estilo.texto(_raiz, "•", 22, Color.WHITE)
 	_centro(_mira, 0)
-	_dica = Estilo.etiqueta(_raiz, "", 19, Color(0.16, 0.1, 0.06, 0.86))
-	_centro(_dica, 90)
 	_barra(_mexer, Estilo.OURO, 260)
 	_raiz.add_child(_mexer)
-	_centro(_mexer, 142)
+	_centro(_mexer, 118)
+	_barra(_ritmo, Color("e8742a"), 260)
+	_raiz.add_child(_ritmo)
+	_centro(_ritmo, 92)
+	_ritmo_nome = Estilo.etiqueta(_raiz, "", 16, Color(0.16, 0.1, 0.06, 0.86))
+	_centro(_ritmo_nome, 66)
 	_aviso = Estilo.etiqueta(_raiz, "", 19, Color("8a5a00"))
 	_centro(_aviso, -170)
 	_aviso.visible = false
@@ -65,6 +64,99 @@ func _ready() -> void:
 	_faixa.visible = false
 	if not jogo.robo:
 		inicio()
+
+
+## Rodapé fixo: a ação do momento, as ferramentas com os números e os comandos gerais.
+func _montar_rodape() -> void:
+	_rodape = VBoxContainer.new()
+	_rodape.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rodape.add_theme_constant_override("separation", 7)
+	_raiz.add_child(_rodape)
+	_rodape.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 10)
+	_rodape.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_rodape.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_acao = _faixa_escura(_rodape)
+	_acao_linha = _acao.get_child(0)
+	var h := HBoxContainer.new()
+	h.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_theme_constant_override("separation", 8)
+	_rodape.add_child(h)
+	for i in Prototipo.FERRAMENTAS.size():
+		var p := PanelContainer.new()
+		p.custom_minimum_size = Vector2(150, 0)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(p)
+		var v := VBoxContainer.new()
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 2)
+		p.add_child(v)
+		var nome := Estilo.texto(v, "%d  %s" % [i + 1, Prototipo.FERRAMENTAS[i].nome], 16, Estilo.TINTA, true)
+		nome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var carga := Estilo.texto(v, "", 14, Estilo.TINTA_2)
+		carga.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var barra := ProgressBar.new()
+		_barra(barra, Color("fffdf2"), 120)
+		barra.custom_minimum_size.y = 8
+		v.add_child(barra)
+		_vagas.append({"painel": p, "carga": carga, "barra": barra})
+	var geral := _faixa_escura(_rodape)
+	for t: Array in [["W A S D", "Andar"], ["Shift", "Correr"], ["Espaço", "Pular"], ["1 a 4", "Trocar ferramenta"], ["Esc", "Pausa"]]:
+		_comando(geral.get_child(0), t[0], t[1], 13)
+
+
+func _faixa_escura(pai: Node) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", Estilo.caixa(Color(0.16, 0.1, 0.06, 0.86), 10, 6))
+	pai.add_child(p)
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_theme_constant_override("separation", 8)
+	p.add_child(h)
+	return p
+
+
+## Uma tecla desenhada e o que ela faz. Sem tecla, é só um recado.
+func _comando(pai: Node, tecla: String, faz: String, tam: int) -> void:
+	if tecla != "":
+		Estilo.etiqueta(pai, tecla, tam, Estilo.PAPEL, Estilo.TINTA)
+	var l := Estilo.texto(pai, faz + "  ", tam, Color.WHITE if tecla != "" else Estilo.OURO, true)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
+func _atualizar_rodape() -> void:
+	_rodape.visible = not jogo.parado
+	for i in _vagas.size():
+		var f: Dictionary = Prototipo.FERRAMENTAS[i]
+		var v := _vagas[i]
+		var livre := jogo.tem_ferramenta(f)
+		var na_mao: bool = jogo.ferramenta == f.id
+		if v.get("era") != [livre, na_mao]:
+			v.era = [livre, na_mao]
+			v.painel.add_theme_stylebox_override("panel", Estilo.caixa(Estilo.CARTAO if na_mao else Estilo.PAPEL, 10, 7, Estilo.OURO if na_mao else Estilo.MADEIRA, 4))
+			v.painel.modulate.a = 1.0 if na_mao else 0.9 if livre else 0.68
+		v.barra.visible = livre and f.id != "corda"
+		if not livre:
+			v.carga.text = "Compre na venda"
+		elif f.id == "corda":
+			v.carga.text = "Muda a vaca de lugar"
+		elif f.id == "caixa":
+			v.carga.text = "%d de %d potes" % [jogo.potes, Prototipo.CABE_CAIXA]
+			v.barra.value = float(jogo.potes) / Prototipo.CABE_CAIXA
+		else:
+			v.carga.text = "%s de %s" % [Prototipo.litros(snappedf(jogo.cargas[f.id], 0.1)), Prototipo.litros(jogo.cabe_em(f.id))]
+			v.barra.value = jogo.cargas[f.id] / jogo.cabe_em(f.id)
+	var cs := _comandos()
+	if str(cs) != _acao_era:
+		_acao_era = str(cs)
+		for c in _acao_linha.get_children():
+			_acao_linha.remove_child(c)
+			c.queue_free()
+		for c: Array in cs:
+			_comando(_acao_linha, c[0], c[1], 19)
+	_acao.visible = not cs.is_empty()
 
 
 func _cartao(pos: Vector2) -> VBoxContainer:
@@ -113,11 +205,12 @@ func _process(dt: float) -> void:
 		var p := jogo.proxima()
 		_meta.text = "Próxima: %s, %s" % [p.nome, Dados.dinheiro(p.preco)]
 		_meta_barra.value = jogo.dinheiro / p.preco
-	_carga.text = "%s de %s" % [Prototipo.litros(jogo.leite), Prototipo.litros(jogo.cabe())] + ("   +   %d %s de whey" % [jogo.potes, "pote" if jogo.potes == 1 else "potes"] if jogo.potes else "")
-	_carga_barra.value = jogo.leite / jogo.cabe()
-	var d := _texto_dica()
-	_dica.text = d
-	_dica.visible = d != "" and not jogo.parado
+	_atualizar_rodape()
+	var clicando := jogo.alvo == "fogao" and jogo.na_panela > 0.0 or jogo.alvo == "vaca" and jogo.cabe() > 0.0 and not jogo.cheio() and not jogo.tem.has("ordenhadeira")
+	_ritmo.visible = clicando and not jogo.parado
+	_ritmo.value = jogo.ritmo
+	_ritmo_nome.visible = _ritmo.visible
+	_ritmo_nome.text = "RITMO MÁXIMO!" if jogo.ritmo > 0.85 else "Ritmo +%d%%" % roundi(jogo.ritmo * Prototipo.RITMO_BONUS * 100.0)
 	_mira.visible = not jogo.parado
 	_mexer.visible = jogo.alvo == "fogao" and jogo.na_panela > 0.0 and not jogo.parado
 	_mexer.value = jogo.mexido
@@ -125,27 +218,64 @@ func _process(dt: float) -> void:
 	_aviso.visible = _aviso_t > 0.0 and not jogo.parado
 
 
-func _texto_dica() -> String:
+## O que dá para fazer agora: [tecla, ação]. Muda com o que está na frente e com o que está na mão.
+func _comandos() -> Array:
+	const ALTERNA := "Mouse: esquerdo, direito"
+	if jogo.movendo:
+		return [["E", "Pôr a vaca aqui"] if jogo.cabe_aqui else ["", "Aqui não cabe"], ["R", "Girar"], ["Botão direito", "Devolver ao lugar"]]
+	var f := jogo.ferramenta
+	var cs := []
 	match jogo.alvo:
 		"vaca":
+			if f == "corda":
+				return [["E", "Levar a vaca para outro lugar"], ["1", "Balde"]]
+			if f == "caixa":
+				return [["1", "Pegar o balde"], ["4", "Mudar a vaca de lugar"]]
+			if jogo.cheio():
+				return [["", "Cheio! É só andar até a %s: o leite vai com você" % ("cozinha" if jogo.tem.has("panela") else "venda")]]
 			if jogo.tem.has("ordenhadeira"):
-				return "[E] Pegar o leite do latão"
-			if jogo.leite >= jogo.cabe():
-				return "Cheio! Leve até a %s" % ("cozinha" if jogo.tem.has("panela") else "venda")
-			return "Aperte os botões do mouse, um de cada vez: esquerdo, direito, esquerdo..." if jogo.apertadas < 14 else "Ordenhar: botões do mouse, alternando"
+				return [["E", "Pegar o leite do latão"], ["4", "Mudar a vaca de lugar"]]
+			return [[ALTERNA, "Ordenhar: quanto mais rápido, mais leite"], ["4", "Mudar a vaca de lugar"]]
 		"venda":
 			if jogo.carregado():
-				return "[E] Vender por %s" % Dados.dinheiro(jogo.leite * Prototipo.LEITE_L + jogo.potes * Prototipo.WHEY) + ("     [B] Loja" if jogo.loja_aberta else "")
-			return "[E] Abrir a loja" if jogo.loja_aberta else "Traga leite para vender"
+				cs.append(["E", "Vender por %s" % Dados.dinheiro(jogo.valor_na_mao())])
+				if jogo.loja_aberta:
+					cs.append(["B", "Loja"])
+			elif jogo.loja_aberta:
+				cs.append(["E", "Abrir a loja"])
+			cs.append_array(_outras_cargas(0.01, true))
+			return cs if cs else [["", "Traga leite para vender"]]
 		"fogao":
 			if not jogo.tem.has("panela"):
-				return "O fogão está sem panela"
+				return [["", "O fogão está sem panela. A venda tem"]]
 			if jogo.na_panela > 0.0:
-				return "Segure o botão do mouse para mexer"
-			if jogo.leite >= Prototipo.LITROS_POTE:
-				return "[E] Pôr o leite na panela"
-			return "Leve os potes para a venda" if jogo.potes else "Precisa de 10 L de leite"
-	return ""
+				cs.append([ALTERNA, "Mexer: quanto mais rápido, antes fica pronto"])
+			if jogo.mexido <= 0.0 and jogo.por_na_panela() > 0.0:
+				cs.append(["E", "Pôr %s na panela" % Prototipo.litros(jogo.por_na_panela())])
+			if jogo.na_panela > 0.0:
+				return cs
+			if jogo.potes_balcao > 0:
+				cs.append(["E", "Pegar os potes"] if f == "caixa" else ["2", "Pegar a caixa para levar o whey"])
+			elif f == "caixa" and jogo.potes > 0:
+				cs.append(["", "Leve os potes para a venda"])
+			if cs.is_empty():
+				cs = _outras_cargas(Prototipo.LITROS_POTE, false)
+			return cs if cs else [["", "Traga 10 L de leite"]]
+	if jogo.cheio():
+		return [["", "Cheio: leve até a %s. O leite já vai com você" % ("cozinha" if jogo.tem.has("panela") else "venda")]]
+	if jogo.vendido < 5.0:
+		return [["", "Vá até a vaca e olhe para ela"]]
+	return []
+
+
+## As ferramentas guardadas que têm carga, para lembrar de trocar.
+func _outras_cargas(minimo: float, com_potes: bool) -> Array:
+	var cs := []
+	for i in Prototipo.FERRAMENTAS.size():
+		var id: String = Prototipo.FERRAMENTAS[i].id
+		if id != jogo.ferramenta and (jogo.cargas.get(id, 0.0) >= minimo or com_potes and id == "caixa" and jogo.potes > 0):
+			cs.append([str(i + 1), "Usar " + {"balde": "o balde", "carrinho": "o carrinho", "caixa": "a caixa de whey"}[id]])
+	return cs
 
 
 func avisar(t: String) -> void:
@@ -249,7 +379,7 @@ func _botao(pai: Node, t: String, cor: Color, faz: Callable, tam := 20) -> Butto
 func inicio() -> void:
 	var v := _abrir("inicio", "Os primeiros 15 minutos", 640, false)
 	Estilo.texto(v, "Você tem uma vaca, um balde e uma venda ao lado de casa. Chegue até a primeira ordenhadeira.", 19, Estilo.TINTA, false, true)
-	for l: String in ["W A S D ou setas andam, o mouse olha", "Na vaca: botões do mouse, alternando esquerdo e direito", "E vende, abre a loja e usa a cozinha", "Esc para o jogo, o relógio, e ajusta a velocidade do mouse"]:
+	for l: String in ["W A S D ou setas andam, Shift corre, o mouse olha", "Na vaca e na panela: alterne os botões do mouse o mais rápido que puder", "1 a 4 trocam a ferramenta da mão. A corda muda a vaca de lugar", "O rodapé mostra os comandos de cada lugar", "Esc para o jogo, o relógio, e ajusta a velocidade do mouse"]:
 		Estilo.texto(v, "•  " + l, 18, Estilo.TINTA_2)
 	Estilo.texto(v, "As formas são simples de propósito: aqui o que se testa é o ritmo. Ainda não tem som.", 16, Estilo.CINZA, false, true)
 	_botao(v, "Começar", Estilo.VERDE, fechar, 24)
@@ -354,7 +484,7 @@ func resultado(nome: String) -> void:
 		Estilo.texto(g, c.nome, 18, Estilo.TINTA)
 		Estilo.texto(g, Prototipo.relogio(d[0].t), 18, Estilo.TINTA, true)
 		Estilo.texto(g, Prototipo.relogio(c.alvo * 60.0), 18, Estilo.TINTA_2)
-	Estilo.texto(v, "Apertadas: %d. Viagens: %d. Andou %d m. Potes: %d. Ingrediente: %s." % [jogo.apertadas, jogo.viagens, jogo.metros, jogo.potes_feitos, nome], 17, Estilo.TINTA_2, false, true)
+	Estilo.texto(v, "Cliques: %d. Viagens: %d. Andou %d m. Potes: %d. Ingrediente: %s." % [jogo.apertadas, jogo.viagens, jogo.metros, jogo.potes_feitos, nome], 17, Estilo.TINTA_2, false, true)
 	Estilo.texto(v, "O resultado ficou guardado em arquivo.", 15, Estilo.CINZA)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
