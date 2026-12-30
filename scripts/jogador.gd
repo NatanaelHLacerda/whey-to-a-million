@@ -33,6 +33,8 @@ var _pega := Vector2i.ZERO       # célula mirada quando a peça foi pega
 
 var _molde := MeshInstance3D.new()
 var _molde2 := MeshInstance3D.new()      # o pedaço antes da esquina
+var _quadros := MultiMeshInstance3D.new()      # os quadrados do chão que a peça na mão vai ocupar
+var _quadros_de := []            # [quadrado, está livre] de cada um deles
 var _seta: MeshInstance3D
 var _raio: MeshInstance3D
 var _modelos := {}
@@ -75,6 +77,20 @@ func _ready() -> void:
 	_molde2.top_level = true
 	_molde2.visible = false
 	add_child(_molde2)
+	var qd := PlaneMesh.new()
+	qd.size = Vector2(0.9, 0.9)
+	_quadros.multimesh = MultiMesh.new()
+	_quadros.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	_quadros.multimesh.use_colors = true
+	_quadros.multimesh.mesh = qd
+	var tinta := StandardMaterial3D.new()
+	tinta.vertex_color_use_as_albedo = true
+	tinta.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tinta.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_quadros.material_override = tinta
+	_quadros.top_level = true
+	_quadros.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_quadros)
 	var p := PrismMesh.new()
 	p.size = Vector3(0.7, 0.9, 0.08)
 	_seta = Malhas.por(_molde, p, Vector3.ZERO, Color("ffc46b"), Vector3(-90, 0, 0))
@@ -441,6 +457,7 @@ func _preco_vaca() -> float:
 func _mostrar_molde() -> void:
 	_molde.visible = construindo != ""
 	_molde2.visible = false
+	_quadros.visible = construindo != ""
 	if construindo == "":
 		return
 	_mirar_celula()
@@ -459,6 +476,7 @@ func _mostrar_molde() -> void:
 	if lugar:      # só a vaca, na plataforma que já existe
 		cels = [lugar.celula]
 		g = lugar.giro
+	_por_quadros(cels[0], g, lugar != null)
 	var ok := lugar != null or cels.all(func(c: Vector2i) -> bool: return mundo.pode_colocar(_peca(), c, g, not movendo))
 	if not movendo:
 		var valor := _preco_vaca() if construindo in Dados.RACAS else Partida.preco(construindo)
@@ -483,9 +501,38 @@ func _cor_do_molde(ok: bool) -> Material:
 	return Malhas.material(Color(0.2, 0.8, 0.5, 0.45) if ok else Color(0.9, 0.25, 0.2, 0.45), 0.0, true)
 
 
+## Um quadrado no chão para cada metro que a peça ocupa: verde se está livre, vermelho se não.
+func _por_quadros(cel: Vector2i, g: int, livre_ja: bool) -> void:
+	var t := Peca.tamanho(_peca(), g)
+	var l: Array[Vector2i] = []
+	for x in t.x:
+		for z in t.y:
+			l.append(cel + Vector2i(x, z))
+	_pintar_quadros(l, func(c: Vector2i) -> bool: return livre_ja or mundo.ocupado(_peca(), c, not movendo) == "")
+
+
+func _pintar_quadros(l: Array[Vector2i], pode: Callable) -> void:
+	_quadros_de = l.map(func(c: Vector2i) -> Array: return [c, pode.call(c)])
+	var mm := _quadros.multimesh
+	if mm.instance_count < l.size():
+		mm.instance_count = l.size() + 16
+	mm.visible_instance_count = l.size()
+	for i in l.size():
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(l[i].x + 0.5, 0.04, l[i].y + 0.5)))
+		mm.set_instance_color(i, Color(0.25, 0.95, 0.55, 0.6) if _quadros_de[i][1] else Color(1.0, 0.25, 0.2, 0.75))
+
+
+## Por que a peça na mão não cabe onde a mira está, ou vazio.
+func _nao_cabe() -> String:
+	if _traco or (construindo in Dados.RACAS and mundo.com_lugar(construindo, celula)):
+		return ""
+	return mundo.por_que_nao_cabe(_peca(), celula, giro, not movendo)
+
+
 ## O trecho mirado: uma caixa, ou duas quando há esquina.
 func _mostrar_traco() -> void:
 	var l := _traco.cels
+	_pintar_quadros(l, func(c: Vector2i) -> bool: return _traco._cabe_em(l.find(c), l.size()) or (c == l[0] and _traco.cabe()))
 	var largo := 0.36 if construindo == "tubo" else 1.0
 	var cor := _cor_do_molde(_traco.cabe() and Partida.pode_pagar(Partida.preco_metros(construindo, _traco.novas().size())))
 	var quina := l.size() - 1      # onde começa o último pedaço reto
@@ -684,6 +731,9 @@ func _no_meio(o: Vector3, p: Produto) -> Array:
 
 func dica() -> String:
 	if construindo != "":
+		var nao := _nao_cabe()
+		if nao != "":
+			return "Não cabe: %s   •   ocupa %s%s%s   •   direito cancela" % [nao, Dados.quadrados(construindo), "" if construindo in ["vaga", "cruzamento"] else "   •   [R] gira", _dica_venda()]
 		if movendo:
 			return "Solte para colocar aqui   •   [R] gira%s%s   •   botão direito cancela" % [": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else "", _dica_venda()]
 		if _traco:
@@ -695,12 +745,12 @@ func dica() -> String:
 			return "%s: %d m por %s   •   clique constrói%s   •   direito termina" % [nome, _traco.novas().size(), Dados.dinheiro(Partida.preco_metros(construindo, _traco.novas().size())), "   •   [R] troca a esquina" if _traco.tem_esquina() else ""]
 		if construindo in Dados.RACAS:
 			var lugar: Peca = mundo.com_lugar(construindo, celula)
-			return "%s%s por %s   •   botão esquerdo coloca%s   •   direito cancela" % ["2 × " if mundo.faltam_vacas(construindo, lugar) == 2 else "", Dados.RACAS[construindo].nome + (" nesta plataforma" if lugar else " com plataforma"), Dados.dinheiro(_preco_vaca()), "" if lugar else "   •   [R] gira: a seta é a SAÍDA"]
+			return "%s%s por %s   •   botão esquerdo coloca%s   •   direito cancela" % ["2 × " if mundo.faltam_vacas(construindo, lugar) == 2 else "", Dados.RACAS[construindo].nome + (" nesta plataforma" if lugar else " com plataforma"), Dados.dinheiro(_preco_vaca()), "" if lugar else "   •   ocupa %s   •   [R] gira: a seta é a SAÍDA" % Dados.quadrados(construindo)]
 		if construindo == "vaga":
-			return "Caminhão extra por %s   •   encoste na rua   •   botão esquerdo coloca   •   direito cancela" % Dados.dinheiro(Partida.preco(construindo))
+			return "Caminhão extra por %s   •   ocupa %s   •   encoste na rua   •   botão esquerdo coloca   •   direito cancela" % [Dados.dinheiro(Partida.preco(construindo)), Dados.quadrados(construindo)]
 		if construindo == "cruzamento":
 			return "Cruzamento por %s   •   ponha em cima de um cano   •   [R] gira: a seta é o cano de cima   •   direito cancela" % Dados.dinheiro(Partida.preco(construindo))
-		return "%s por %s   •   botão esquerdo coloca   •   [R] gira%s   •   direito cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo)), ": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else ""]
+		return "%s por %s   •   ocupa %s   •   botão esquerdo coloca   •   [R] gira%s   •   direito cancela" % [Dados.PECAS[construindo].nome, Dados.dinheiro(Partida.preco(construindo)), Dados.quadrados(construindo), ": a seta é a SAÍDA" if construindo in Dados.ENCAIXES else ""]
 	if segurando:
 		if segurando is Vaca:
 			var c: Peca = mundo.cercado_em(segurando.global_position, segurando.raca)

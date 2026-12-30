@@ -646,31 +646,50 @@ func tem_alimentador(c: Peca) -> bool:
 
 ## trocar: a esteira rápida pode ocupar o lugar de uma normal.
 func pode_colocar(tipo: String, cel: Vector2i, giro: int, trocar := false) -> bool:
+	return por_que_nao_cabe(tipo, cel, giro, trocar) == ""
+
+
+## Vazio se a peça cabe. Senão, o motivo, para a tela dizer.
+func por_que_nao_cabe(tipo: String, cel: Vector2i, giro: int, trocar := false) -> String:
 	var r := Rect2i(cel, Peca.tamanho(tipo, giro))
-	var m := Dados.LADO / 2
-	if not Rect2i(-m, -m, Dados.LADO, Dados.LADO).encloses(r):
-		return false
-	if tipo != "tubo" and r.intersects(VIA):
-		return false
-	if tipo == "vaga" and not _encosta_na_rua(r, giro):
-		return false
 	for x in range(r.position.x, r.end.x):
 		for z in range(r.position.y, r.end.y):
-			var c := Vector2i(x, z)
-			var p: Peca = chao.get(c)
-			if tipo == "tubo":
-				if canos.has(c) or (p and p.tipo != "cercado" and not p.tipo in Dados.ESTEIRAS):
-					return false
-			elif tipo == "cruzamento":      # no chão livre, ou no lugar de um cano que não faça curva ali
-				if p or (canos.has(c) and (canos[c].tipo == "cruzamento" or _faz_curva(c))):
-					return false
-			elif canos.has(c) and canos[c].tipo == "cruzamento":
-				return false
-			elif trocar and tipo == "rapida" and p and p.tipo == "esteira":
-				continue
-			elif p or (canos.has(c) and tipo != "cercado" and not tipo in Dados.ESTEIRAS):
-				return false
-	return true
+			var motivo := ocupado(tipo, Vector2i(x, z), trocar)
+			if motivo != "":
+				return motivo
+	return "a vaga precisa encostar na rua" if tipo == "vaga" and not _encosta_na_rua(r, giro) else ""
+
+
+## O que impede esta peça de usar este quadrado do terreno, ou vazio se ele está livre para ela.
+func ocupado(tipo: String, c: Vector2i, trocar := false) -> String:
+	var m := Dados.LADO / 2
+	if not Rect2i(-m, -m, Dados.LADO, Dados.LADO).has_point(c):
+		return "passa da cerca"
+	if tipo != "tubo" and VIA.has_point(c):
+		return "aqui é a rua do caminhão"
+	var p: Peca = chao.get(c)
+	var cano: Peca = canos.get(c)
+	if tipo == "tubo":
+		if cano:
+			return "já há um cano aqui"
+		return _ja_ha(p) if p and p.tipo != "cercado" and not p.tipo in Dados.ESTEIRAS else ""
+	if tipo == "cruzamento":      # no chão livre, ou no lugar de um cano que não faça curva ali
+		if p:
+			return _ja_ha(p)
+		if not cano:
+			return ""
+		return "já há um cruzamento aqui" if cano.tipo == "cruzamento" else "aqui o cano faz uma curva" if _faz_curva(c) else ""
+	if cano and cano.tipo == "cruzamento":
+		return "há um cruzamento de canos aqui"
+	if trocar and tipo == "rapida" and p and p.tipo == "esteira":
+		return ""
+	if p:
+		return _ja_ha(p)
+	return "há um cano aqui" if cano and tipo != "cercado" and not tipo in Dados.ESTEIRAS else ""
+
+
+static func _ja_ha(p: Peca) -> String:
+	return "aqui já há: " + p.nome()
 
 
 ## A frente da vaga dá para a rua, de um lado ou do outro.

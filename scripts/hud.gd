@@ -610,7 +610,7 @@ func _cartao(id: String) -> void:
 	foto.texture = load("res://imagens/loja/%s.png" % id)
 	foto.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	foto.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	foto.custom_minimum_size.y = 118
+	foto.custom_minimum_size.y = 98
 	foto.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(foto)
 	var nome: String = (Dados.RACAS if Dados.RACAS.has(id) else Dados.PECAS)[id].nome
@@ -618,9 +618,17 @@ func _cartao(id: String) -> void:
 	var serve: String = "Dá %s L de leite por segundo" % str(Dados.RACAS[id].lps).trim_suffix(".0").replace(".", ",") if Dados.RACAS.has(id) else Dados.PARA_QUE[id]
 	Estilo.texto(v, serve, 14, Estilo.TINTA_2, false, true)
 	var nota := Estilo.texto(v, "", 14, Color("1c5f64"), true, true)
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	Quadrados.criar(h, Dados.tamanho(id))
+	var ocupa := Estilo.texto(h, Dados.ocupa(id), 12, Estilo.TINTA, true, true)
+	ocupa.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ocupa.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var tem := Estilo.texto(v, "", 13, Estilo.TINTA_2)
 	tem.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
-	_botoes[id] = {"b": b, "nota": nota, "tem": tem, "preco": Estilo.etiqueta(v, "", 18, Estilo.VERDE)}
+	_botoes[id] = {"b": b, "nota": nota, "tem": tem, "ocupa": ocupa, "preco": Estilo.etiqueta(v, "", 18, Estilo.VERDE)}
 
 
 func _trocar_aba(a: String) -> void:
@@ -644,6 +652,7 @@ func _pintar_loja() -> void:
 		var pode: bool = gratis or Partida.pode_pagar(preco)
 		c.b.disabled = not pode
 		c.nota.text = "Só a vaca: há plataforma livre" if livre else Partida.nota(id)
+		c.ocupa.text = "Usa a plataforma livre" if livre else Dados.ocupa(id)
 		var n: int = mundo.vacas.filter(func(v: Vaca) -> bool: return v.raca == id).size() if Dados.RACAS.has(id) else mundo.pecas.filter(func(p: Peca) -> bool: return p.tipo == id).size()
 		c.tem.text = "Você tem %d%s" % [n, " m" if id in Dados.POR_METRO else ""]
 		var valor := Dados.dinheiro(preco) + (" / m" if id in Dados.POR_METRO else "")

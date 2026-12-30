@@ -20,7 +20,7 @@ const FORA := {
 	"vaca": ["cercado", "segurado", "postos", "_anima", "_ritmo"],
 	"produto": ["segurado", "espera"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
-	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "_na_marreta", "_realce", "_golpes", "_derrubou", "vista", "corpo", "_fora"],
+	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "_na_marreta", "_realce", "_quadros", "_quadros_de", "_golpes", "_derrubou", "vista", "corpo", "_fora"],
 }
 
 static var arquivo := "user://partida.save"

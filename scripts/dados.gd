@@ -108,7 +108,7 @@ const DEMOLIR_METRO_S := 0.3     # em cada metro de esteira ou tubo
 const RACAS := {
 	"gir": {"nome": "Gir Leiteiro", "lps": 5.0, "preco": 800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("a8583a"), "mancha": Color("e3cfae"), "nota": "A mais barata"},
 	"girolando": {"nome": "Girolando", "lps": 7.5, "preco": 1900.0, "racao": 1.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("40312a"), "mancha": Color("8f6242"), "nota": "Come metade"},
-	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("cf9a5e"), "mancha": Color("7a4a2c"), "nota": "Vêm 2 na mesma plataforma"},
+	"jersey": {"nome": "Jersey", "lps": 10.0, "preco": 4600.0, "racao": 2.0, "por_cercado": 2, "extra_s": 0.0, "cor": Color("cf9a5e"), "mancha": Color("7a4a2c"), "nota": "Vêm 2 por plataforma"},
 	"pardo": {"nome": "Pardo-Suíço", "lps": 12.5, "preco": 4800.0, "racao": 2.0, "por_cercado": 1, "extra_s": 600.0, "cor": Color("93806e"), "mancha": Color("5c4a3f"), "nota": "10 min com cocho vazio"},
 	"holandesa": {"nome": "Holandesa", "lps": 15.0, "preco": 6200.0, "racao": 3.0, "por_cercado": 1, "extra_s": 0.0, "cor": Color("efe6d2"), "mancha": Color("2a1c17"), "nota": "A que dá mais leite"},
 }
@@ -178,6 +178,23 @@ const PARA_QUE := {
 	"cruzamento": "Um cano passa por cima do outro",
 	"vaga": "Mais um caminhão levando potes",
 }
+## Largura e fundo do item no terreno. A vaca ocupa a plataforma dela.
+static func tamanho(id: String) -> Vector2i:
+	return PECAS["cercado" if RACAS.has(id) else id].tam
+
+
+## "2 × 3 quadrados". Cada quadrado do terreno tem 1 metro.
+static func quadrados(id: String) -> String:
+	var t := tamanho(id)
+	if t == Vector2i.ONE:
+		return "1 quadrado por metro" if id in POR_METRO else "1 quadrado"
+	return "%d × %d quadrados" % [t.x, t.y]
+
+
+static func ocupa(id: String) -> String:
+	return ("" if id in POR_METRO else "Ocupa ") + quadrados(id)
+
+
 const POR_METRO := ["esteira", "rapida", "tubo"]
 const CANOS := ["tubo", "cruzamento"]      # ficam no mapa dos canos, e não no do chão
 const PRECO_FIXO := ["esteira", "rapida", "tubo", "cruzamento"]      # os outros encarecem 5% a cada compra

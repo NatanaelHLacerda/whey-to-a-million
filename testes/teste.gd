@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
+## Grupos: quadrados, mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
 ## Os grupos ranking, visitas, vizinha, codigo, conta, contas, nuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente, "leite": _leite, "mira": _mira}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -277,6 +277,88 @@ func _dois_postos() -> void:
 		r.estoque = 0.0
 	perto(ps[1]._vazao, 25, 0.2, "se um quebra, o outro vai até o limite dele")
 	ps[0].quebrada = false
+
+
+## O espaço que cada item ocupa: na loja, antes de comprar, e no chão, com a peça na mão.
+func _quadrados() -> void:
+	print("Quadrados do terreno")
+	await novo_mundo()
+	Partida.saldo = 1e6
+	m.hud._pintar_loja()
+	var errados := []
+	for id: String in m.hud._botoes:
+		var t: Vector2i = Dados.PECAS["cercado" if Dados.RACAS.has(id) else id].tam
+		var quer := "1 quadrado por metro" if id in Dados.POR_METRO else "Ocupa 1 quadrado" if t == Vector2i.ONE else "Ocupa %d × %d quadrados" % [t.x, t.y]
+		var q: Quadrados = m.hud._botoes[id].b.find_children("*", "Quadrados", true, false)[0]
+		if m.hud._botoes[id].ocupa.text != quer or q.tam.x * q.tam.y != t.x * t.y:
+			errados.append([id, m.hud._botoes[id].ocupa.text])
+	ok(errados.is_empty() and m.hud._botoes.size() == 16, "os %d itens da loja dizem quanto ocupam %s" % [m.hud._botoes.size(), errados])
+	Partida.saldo = 0.0      # sem dinheiro, o preço ganha uma linha: é quando o cartão fica mais cheio
+	m.hud.abrir_loja(true)
+	var vazou := []
+	for a: String in Dados.ABAS:
+		m.hud._trocar_aba(a)
+		m.hud._pintar_loja()
+		for i in 3:
+			await get_tree().process_frame
+		for id: String in Dados.ABAS[a]:
+			var b: Button = m.hud._botoes[id].b
+			var fim: Rect2 = m.hud._botoes[id].preco.get_global_rect()
+			if b.visible and fim.end.y > b.get_global_rect().end.y:
+				vazou.append([id, fim.end.y - b.get_global_rect().end.y])
+	m.hud.abrir_loja(false)
+	Partida.saldo = 1e6
+	ok(vazou.is_empty(), "tudo cabe dentro do cartão, mesmo com o texto mais comprido %s" % [vazou])
+	m.soltar_vaca(m.vacas[0])
+	m.hud._aba = "VACAS"
+	m.hud._pintar_loja()
+	ok(m.hud._botoes.gir.ocupa.text == "Usa a plataforma livre", "com plataforma livre, a vaca não ocupa espaço novo")
+	var j: Jogador = m.jogador
+	var cores := func() -> Array:
+		return j._quadros_de.map(func(q: Array) -> bool: return q[1])
+	var olhar := func(x: float, z: float) -> void:
+		var o := j.camera.global_position
+		j.rotation.y = atan2(o.x - x, o.z - z)
+		j.camera.rotation.x = atan2(-o.y, Vector2(x - o.x, z - o.z).length())
+		j._mostrar_molde()
+	j.global_position = Vector3(20, 0, 24)
+	await passos(0.1)
+	j.por_na_mao("maquina")
+	olhar.call(20.0, 21.0)
+	ok(j._quadros.visible and cores.call() == [true, true, true, true, true, true] and "ocupa 2 × 3 quadrados" in j.dica(), "máquina na mão: 6 quadrados verdes no chão (%s)" % j.dica())
+	var antes := j._quadros_de.map(func(q: Array) -> Vector2i: return q[0])
+	j._girar()
+	j._mostrar_molde()
+	ok(j._quadros_de.map(func(q: Array) -> Vector2i: return q[0]) != antes and cores.call().size() == 6, "girar com R muda o desenho")
+	j._girar()
+	var c := j.celula
+	m.por_peca("posto", c + Vector2i(1, 2), 0)
+	olhar.call(20.0, 21.0)
+	ok(cores.call().count(false) == 1 and "Não cabe: aqui já há: Posto de coleta" in j.dica(), "um quadrado ocupado fica vermelho, e a tela diz por quê (%s)" % j.dica())
+	j.cancelar()
+	j._mostrar_molde()
+	ok(not j._quadros.visible, "sem nada na mão, somem")
+	j.global_position = Vector3(49, 0, 30)
+	await passos(0.1)
+	j.por_na_mao("receptor")
+	olhar.call(50.2, 28.0)
+	ok(false in cores.call() and "passa da cerca" in j.dica(), "na cerca, diz que passa dela (%s)" % j.dica())
+	j.cancelar()
+	j.global_position = Vector3(20, 0, -4)
+	await passos(0.1)
+	j.por_na_mao("receptor")
+	olhar.call(20.0, -7.5)
+	ok("rua do caminhão" in j.dica(), "na rua, também (%s)" % j.dica())
+	j.cancelar()
+	j.global_position = Vector3(30, 0, 24)
+	await passos(0.1)
+	j.por_na_mao("esteira")
+	olhar.call(30.5, 21.5)
+	ok(cores.call() == [true], "a esteira começa com 1 quadrado")
+	j._traco.comecar()
+	olhar.call(33.5, 21.5)
+	ok(cores.call().size() == 4 and not false in cores.call(), "e mostra um por metro do trecho (%d)" % cores.call().size())
+	j.cancelar()
 
 
 ## A pistola pega o pote que se vê por baixo ou por trás da esteira, e não a esteira.
