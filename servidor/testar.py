@@ -716,6 +716,31 @@ def fantasmas():
     f._lembra.clear()
     ok(nomes() == ["Sem Conta"], "conta apagada por fora: a fazenda dela também sai")
 
+    # o jogador que a conta deixou de usar não tem cadastro: 12 horas depois da troca, some por inteiro
+    limpar()
+    velho, novo, a = Jogo(chave=secrets.token_hex(32)), secrets.token_hex(32), nova("natan")
+    velho.nome("Natanael")
+    velho.ate(velho.dura).fim()
+    pedir("/conta", {"acesso": a, "chave": velho.chave})
+    ido = r(velho.chave)[:24]
+    pedir("/nome", {"chave": novo, "nome": "Natan"})
+    T[0] += 5 * f.DIA
+    abre = lambda: (f._lembra.clear(), pedir("/conta", {"acesso": a, "chave": novo}))[1]
+    pedir("/conta", {"acesso": a, "chave": novo, "usar": "este"})
+    T[0] += 11 * 3600
+    ok(abre()[1]["nome"] == "Natan" and f.pegar("JOG#" + ido)["nome"] == "Natanael" and len(ranking_de(velho.versao)) == 1, "11 horas depois da troca, o jogador de antes ainda está lá, mesmo parado há dias: dá tempo de voltar atrás")
+    ok(pedir("/conta", {"acesso": a, "chave": velho.chave, "usar": "este"})[1]["nome"] == "Natanael" and pedir("/conta", {"acesso": a, "chave": novo, "usar": "este"})[1]["nome"] == "Natan", "e a pessoa pode voltar para ele")
+    T[0] += 13 * 3600
+    ok(abre()[1]["nome"] == "Natan" and not f.tudo_de("JOG#" + ido) and ranking_de(velho.versao) == [] and not f.pegar("NOME#natanael"), "depois de 12 horas ele some por inteiro: nome, partidas e ranking")
+    ok(f.pegar("CONTA#natan")["jogadores"] == {r(novo)[:24]} and abre()[0] == 200, "sai da lista da conta, e o jogador que ela usa fica intacto")
+    ok(pedir("/nome", {"chave": secrets.token_hex(32), "nome": "Natanael"})[0] == 200, "e o nome fica livre")
+    b, livre = nova("yuri"), secrets.token_hex(32)
+    pedir("/nome", {"chave": livre, "nome": "Sem Conta"})
+    T[0] += 30 * f.DIA
+    f._lembra.clear()
+    pedir("/conta", {"acesso": nova("yuri"), "chave": livre})
+    ok(f.pegar("JOG#" + r(livre)[:24])["nome"] == "Sem Conta" and pedir("/conta", {"acesso": nova("natan"), "chave": livre})[0] == 200 and f.pegar("JOG#" + r(livre)[:24])["nome"] == "Sem Conta", "o jogador de outra conta nunca é tocado")
+
     # partidas fantasmas: um sinal só, com a fazenda de um vizinho, mandado ao sair da visita pelos jogos até a 0.27.1
     limpar()
     j, a = Jogo(chave=secrets.token_hex(32)), nova("lia")

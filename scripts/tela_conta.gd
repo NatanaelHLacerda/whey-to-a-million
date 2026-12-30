@@ -1,6 +1,7 @@
 class_name TelaConta
 extends ColorRect
-## A conta já tem um jogador e este computador, outro; ou os dois têm partidas diferentes. A pessoa escolhe: nada é juntado nem apagado sozinho.
+## A conta já tem um jogador e este computador, outro; ou os dois têm partidas diferentes. A pessoa escolhe: nada é juntado sozinho.
+## O jogador que a conta deixa de usar sai do servidor 12 horas depois (LARGADO_MS, em servidor/funcao.py).
 
 const PARTIDA := "QUAL PARTIDA CONTINUAR?"
 const ACHADA := "ESTA FAZENDA É SUA?"
@@ -57,7 +58,7 @@ func ver() -> void:
 	elif not visible and hud._tela.visible and not hud.mundo.visitando:
 		_titulo.text = "COM QUAL JOGADOR?"
 		var da_conta := Rede.nome if Rede.nome != "" else "jogador ainda sem nome"
-		_texto.text = "A sua conta já joga como %s.\nNeste computador, você jogava como %s.\n\nO nome e os tempos do outro não são apagados. A partida salva neste computador não muda." % [da_conta, Rede.outro]
+		_texto.text = "A sua conta já joga como %s.\nNeste computador, você jogava como %s.\n\nSe você trocar, o nome, a fazenda e os tempos do jogador da conta são apagados do servidor em 12 horas.\nA partida salva neste computador não muda." % [da_conta, Rede.outro]
 		_da_conta.text = "Usar " + (Rede.nome if Rede.nome != "" else "o da conta")
 		_daqui.text = "Usar " + Rede.outro
 		_erro.text = ""
@@ -70,7 +71,7 @@ func _mostrar_achada() -> void:
 	var de: String = a.nome if a.nome != "" else "sem nome"
 	_titulo.text = ACHADA
 	_texto.text = "Já havia uma fazenda neste computador, de antes de cada conta ter a sua.\n\nJogador:  %s%s\nVocê entrou como:  %s\n\n" % [de, "" if a.partida.is_empty() else "\nPartida:  " + _resumo(a.partida), Rede.usuario()]
-	_texto.text += "A sua conta já joga como %s.\nSe você trocar, ela passa a jogar como %s, e nada é apagado." % [Rede.nome, de] if troca else "Se for sua, ela fica na sua conta. Se for de outra pessoa, ela continua guardada aqui\naté essa pessoa entrar, e você começa uma fazenda nova."
+	_texto.text += "A sua conta já joga como %s.\nSe você trocar, ela passa a jogar como %s.\nO nome, a fazenda e os tempos de %s são apagados do servidor em 12 horas." % [Rede.nome, de, Rede.nome] if troca else "Se for sua, ela fica na sua conta. Se for de outra pessoa, ela continua guardada aqui\naté essa pessoa entrar, e você começa uma fazenda nova."
 	_da_conta.text = ("Trocar para " + de) if troca else "É minha"
 	_daqui.text = ("Continuar como " + Rede.nome) if troca else "Não é minha"
 	_erro.text = ""

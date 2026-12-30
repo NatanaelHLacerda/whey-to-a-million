@@ -59,7 +59,8 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 - **Quanto custa:** perto de 1 centavo de dólar por jogador a cada hora com companhia, pelos preços da AWS em São Paulo de dezembro de 2026.
 - **Limite:** 40 notícias por segundo, ou seja, umas 40 pessoas em visita ao mesmo tempo. Passando disso, alguns movimentos falham. Para aumentar, mude `POST /sala` em `modelo_base.yaml`.
 - **Nome ofensivo:** a página de métricas mostra as fazendas abertas e troca o nome por um neutro.
-- **Fazenda sem dono:** quando a conta passa a jogar com outro jogador, a fazenda do de antes fecha. A que ficou aberta assim, ou cuja conta foi apagada, sai da lista sozinha depois de 1 hora parada (`sem_dono`). O jogador e as partidas dele continuam guardados.
+- **Fazenda sem dono:** quando a conta passa a jogar com outro jogador, a fazenda do de antes fecha. A que ficou aberta assim, ou cuja conta foi apagada, sai da lista sozinha depois de 1 hora parada (`sem_dono`).
+- **Jogador sem cadastro:** o jogador que a conta deixou de usar é apagado por inteiro (nome, fazenda, partidas, cópias e ranking) 12 horas depois da troca, quando a conta abre o jogo (`varrer_jogadores`).
 - **Partida fantasma:** até a 0.27.1, o jogo mandava um sinal com a fazenda do vizinho ao sair de cada visita. Ao abrir o jogo, o servidor apaga as partidas de um sinal só, sem venda, paradas há mais de 1 hora e que não são a guardada na conta (`varrer_partidas`).
 - **O que fica guardado:** a última versão da fazenda de quem abriu, até ele fechar, apagar os dados ou passar 180 dias sem jogar com ela aberta.
 

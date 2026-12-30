@@ -85,6 +85,7 @@ NUVEM_POR_DIA = 2000         # cópias por jogador. O jogo manda uma a cada 2 mi
 NUVEM_ATRASO_MS = 180_000    # o último sinal pode estar isto à frente da última cópia, se o computador desligou sem avisar
 NUVEM_VOLTAS = 5             # quantas vezes cada partida pode usar essa folga
 PARTIDA_MORTA_MS = 3_600_000 # a partida de um sinal só que não é a guardada na conta sai depois disto
+LARGADO_MS = 12 * 3_600_000  # o jogador que a conta deixou de usar é apagado por inteiro depois disto
 SEM_DONO_MS = 3_600_000      # a fazenda parada há mais que isto é conferida: ainda tem dono?
 ACESSO_DIAS = 90              # o computador sai da conta depois deste tempo sem jogar
 LEITE = [5, 7.5, 10, 12.5, 15]          # litros por segundo de cada raça, na ordem de RACAS em dados.gd
@@ -307,9 +308,11 @@ def ligar(d):
             raise Erro(503, "tente de novo")
         if atual:      # a fazenda do jogador de antes fecha: ninguém mais a atualiza, e ela ficaria na lista parada para sempre
             fechar(atual)
+            tabela.put_item(Item={"pk": "JOG#" + atual, "sk": "CONTA", "conta": conta, "largado": int(agora() * 1000)})
         atual = novo
     _lembra.clear()
     varrer_partidas(atual)
+    varrer_jogadores(conta, atual)
     eu = pegar("JOG#" + atual) or {}
     outro = pegar("JOG#" + daqui) if daqui != atual and not dono else None
     return {"jogador": atual, "nome": eu.get("nome", ""), "porta": int((pegar("JOG#" + atual, "FAZ") or {}).get("porta", 0)), **({"outro": outro["nome"]} if outro else {})}
@@ -597,6 +600,23 @@ def sem_dono(jog):
         return False
     conta = pegar("CONTA#" + c["conta"])
     return not conta or conta.get("jogador") != jog
+
+
+def varrer_jogadores(conta, atual):
+    """Apaga por inteiro os jogadores que esta conta já teve e deixou de usar: nome, fazenda, partidas, cópias e ranking.
+    Espera LARGADO_MS desde a troca, ou desde a última notícia de quem foi trocado antes de a troca ficar anotada."""
+    ms, fora = int(agora() * 1000), []
+    for j in set((pegar("CONTA#" + conta) or {}).get("jogadores", ())) - {atual}:
+        itens = tudo_de("JOG#" + j)
+        c = next((i for i in itens if i["sk"] == "CONTA"), None)
+        if c and c["conta"] != conta:      # já é de outra conta
+            continue
+        if ms - max([int(i.get(k, 0)) for i in itens for k in ("largado", "visto", "v", "quando")], default=0) > LARGADO_MS:
+            limpar(j, True)
+            fora.append(j)
+    if fora:
+        tabela.update_item(Key={"pk": "CONTA#" + conta, "sk": "A"}, UpdateExpression="DELETE jogadores :js", ExpressionAttributeValues={":js": set(fora)}, ConditionExpression=Attr("pk").exists())
+    return len(fora)
 
 
 def varrer_partidas(jog):
