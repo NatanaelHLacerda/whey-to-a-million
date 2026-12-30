@@ -766,6 +766,19 @@ func fixar(p: Peca, cel: Vector2i, giro: int) -> void:
 	recalcular()
 
 
+## O pote solto dentro de uma peça: na esteira, fica em cima dela; em máquina, vai para o chão ao lado.
+func desenroscar(o: Produto) -> void:
+	var p: Peca = chao.get(Vector2i(floori(o.position.x), floori(o.position.z)))
+	if not p or o.position.y > Peca.ALTURA[p.tipo] + 0.2:
+		return
+	if p.tipo in Dados.ESTEIRAS:
+		o.position = Vector3(p.celula.x + 0.5, Peca.ALTURA[p.tipo] + 0.25, p.celula.y + 0.5)
+		o.rotation = Vector3.ZERO
+		o.linear_velocity = Vector3.ZERO
+	else:
+		_tirar_de_baixo(p)
+
+
 ## Os potes que estavam no lugar da peça nova vão para o chão livre mais perto. Embaixo dela, ninguém os alcançaria.
 func _tirar_de_baixo(p: Peca) -> void:
 	if p.tipo in Dados.ESTEIRAS or p.tipo in Dados.CANOS or p.tipo == "vaga":

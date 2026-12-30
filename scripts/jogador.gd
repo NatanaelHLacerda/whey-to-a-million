@@ -9,6 +9,8 @@ const LONGE := 3.8               # da cabeça à câmera de fora
 var mundo: Node3D
 var camera := Camera3D.new()     # os olhos: a mira sai sempre daqui
 var vista := 0                   # 0 primeira pessoa, 1 de costas, 2 de frente
+const ATRAVESSA := 16            # o pote puxado de trás de uma esteira só bate na cerca, até chegar à mão
+
 var corpo := Boneco.new()        # só aparece em terceira pessoa
 var _fora := Camera3D.new()
 var ferramenta := 1
@@ -36,6 +38,7 @@ var _raio: MeshInstance3D
 var _modelos := {}
 var _na_marreta: Peca = null     # a peça que está levando marteladas
 var _golpes := 0.0               # há quantos segundos
+var _realce = null               # o que está aceso na mira. Sem tipo: pode ter sumido
 var _derrubou := ""              # o tipo do que acabou de cair, até soltar o botão
 
 
@@ -268,6 +271,20 @@ func pegar(o: RigidBody3D) -> void:
 	o.gravity_scale = 0.0
 	o.sleeping = false
 	distancia = clampf(camera.global_position.distance_to(o.global_position), 1.8 if o is Produto else 2.8, alcance())
+	if o is Produto and _no_meio(camera.global_position, o)[1]:      # debaixo ou atrás da esteira: vem até a mão sem emperrar nela
+		o.collision_mask = ATRAVESSA
+		distancia = 1.8
+
+
+## O pote na mão está dentro de alguma peça?
+func _enroscado(o: RigidBody3D) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var s := SphereShape3D.new()
+	s.radius = 0.2
+	q.shape = s
+	q.transform.origin = Vector3(o.global_position.x, maxf(o.global_position.y, 0.22), o.global_position.z)
+	q.collision_mask = 1
+	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
 func largar() -> void:
@@ -278,6 +295,9 @@ func largar() -> void:
 	if not is_instance_valid(o):
 		return
 	o.segurado = false
+	if o is Produto and o.collision_mask == ATRAVESSA:
+		o.collision_mask = Produto.BATE
+		mundo.desenroscar(o)
 	o.gravity_scale = 1.0
 	o.linear_velocity = o.linear_velocity.limit_length(3.0)
 	if o is Vaca:
@@ -517,6 +537,8 @@ func _physics_process(dt: float) -> void:
 			p.y = maxf(p.y, 0.25)
 			segurando.linear_velocity = ((p - segurando.global_position) * 12.0).limit_length(14.0)
 			segurando.angular_velocity = segurando.angular_velocity * 0.8
+			if segurando.collision_mask == ATRAVESSA and segurando is Produto and p.distance_to(segurando.global_position) < 0.3 and not _enroscado(segurando):
+				segurando.collision_mask = Produto.BATE
 			if segurando is Vaca:
 				segurando.rotation = Vector3(0, rotation.y + PI / 2.0, 0)
 		else:
@@ -537,6 +559,7 @@ func _process(_dt: float) -> void:
 		_por_camera()
 	_modelos[3].rotation.x = -absf(sin(_golpes * TAU * 1.5)) * 0.9      # a batida
 	_mostrar_molde()
+	_realcar(alvo if ferramenta == 1 and construindo == "" and not segurando and not mundo.visitando else null)
 	_raio.visible = segurando != null and is_instance_valid(segurando)
 	if _raio.visible:
 		var a: Vector3 = _modelos[1].to_global(Vector3(0, 0, -0.26)) if vista == 0 else to_global(Vector3(0.42, 0.95, -0.25))
@@ -544,6 +567,20 @@ func _process(_dt: float) -> void:
 		_raio.global_position = (a + b) / 2.0
 		var eixo := (b - a).normalized()
 		_raio.global_basis = Basis(Quaternion(Vector3.UP, eixo)).scaled_local(Vector3(1, a.distance_to(b), 1))
+
+
+## Acende o que o botão esquerdo vai pegar, para a pessoa saber antes de clicar.
+func _realcar(o: Object) -> void:
+	if o is Caminhao and not o.vaga:
+		o = null
+	if o == _realce:
+		return
+	for liga in [false, true]:
+		var n: Object = o if liga else _realce
+		if is_instance_valid(n) and n is Node:
+			for g: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+				g.material_overlay = Malhas.material(Color(1.0, 0.86, 0.4, 0.3), 0.0, true) if liga else null
+	_realce = o
 
 
 ## Botão esquerdo segurado com a chave ou com o martelo.
@@ -605,21 +642,44 @@ func mirar() -> Object:
 	var d := -camera.global_basis.z
 	var q := PhysicsRayQueryParameters3D.create(o, o + d * alcance(), 1 | 4 | 8, [get_rid()])
 	var r := get_world_3d().direct_space_state.intersect_ray(q)
-	var ate: float = o.distance_to(r.position) if r else alcance()
 	var c: Object = r.collider if r else null
 	if c is Vaca or c is Produto or ferramenta != 1:
 		return c if c is Vaca or c is Produto or c is Peca or c is Caminhao else null
-	# potes são pequenos: aceita mirar quase em cima
-	var melhor := 0.3
+	var pote := _pote_na_mira(o, d)
+	return pote if pote else c if c is Peca or c is Caminhao else null
+
+
+## O pote mais perto do centro da mira. Potes são pequenos: aceita mirar quase em cima. A esteira e o tubo são blocos cheios
+## para a física, mas o jogador enxerga por baixo e por cima deles: não tapam o pote. Máquina e caminhão tapam.
+func _pote_na_mira(o: Vector3, d: Vector3) -> Produto:
+	var perto := []
 	for p: Produto in mundo.produtos:
 		var v := p.global_position - o
 		var t := v.dot(d)
-		if t > 0.3 and t < ate + 0.35:
+		if t > 0.3 and t < alcance():
 			var lado := (v - d * t).length()
-			if lado < melhor:
-				melhor = lado
-				c = p
-	return c if c is Produto or c is Peca or c is Caminhao else null
+			if lado < 0.3:
+				perto.append([lado, p])
+	perto.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for x: Array in perto:
+		if _no_meio(o, x[1])[0] == null:
+			return x[1]
+	return null
+
+
+## O que há entre os olhos e o pote: [a máquina ou o caminhão que o tapa, ou null; se há esteira ou tubo no caminho].
+func _no_meio(o: Vector3, p: Produto) -> Array:
+	var q := PhysicsRayQueryParameters3D.create(o, p.global_position, 1, [get_rid()])
+	var passa := false
+	for i in 12:
+		var r := get_world_3d().direct_space_state.intersect_ray(q)
+		if not r or r.position.distance_to(p.global_position) < 0.2:
+			return [null, passa]
+		if not (r.collider is Peca and (r.collider.tipo in Dados.ESTEIRAS or r.collider.tipo in Dados.CANOS)):
+			return [r.collider, passa]
+		passa = true
+		q.exclude = q.exclude + [r.rid]
+	return [null, passa]
 
 
 func dica() -> String:
@@ -649,7 +709,8 @@ func dica() -> String:
 	if _a_demolir():
 		return _dica_do_martelo(_a_demolir())
 	if alvo is Vaca:
-		return "%s: %d L%s" % [alvo.nome(), int(alvo.leite), "" if alvo.cercado else ". Leve para uma plataforma de ordenha"]
+		var guardado := "   •   %d L guardados" % int(alvo.leite) if alvo.leite >= 1.0 else ""
+		return "%s: %s%s" % [alvo.nome(), alvo.situacao() if alvo.cercado else "leve para uma plataforma de ordenha", guardado]
 	if alvo is Produto:
 		return alvo.nome()
 	if alvo is Caminhao:

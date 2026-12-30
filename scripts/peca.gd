@@ -99,7 +99,7 @@ func descricao() -> String:
 		return "%s sem operar: %s" % [nome(), falta]
 	match tipo:
 		"cercado":
-			return "%s: %s, %s" % [nome(), "vazia" if vacas.is_empty() else vacas[0].nome(), "ração automática" if mundo.tem_alimentador(self) else "SEM RAÇÃO" if racao <= 0.0 else "ração para %d min" % ceili(racao / 60.0)]
+			return "%s: %s, %s" % [nome(), "vazia" if vacas.is_empty() else _o_que_dao(), "ração automática" if mundo.tem_alimentador(self) else "SEM RAÇÃO" if racao <= 0.0 else "ração para %d min" % ceili(racao / 60.0)]
 		"alimentador":
 			return "%s: cuida de %d de %d vacas" % [nome(), n_vacas(), Dados.VACAS_ALIMENTADOR]
 		"receptor":
@@ -121,6 +121,15 @@ func descricao() -> String:
 			var nao: String = mundo.por_que_nao(celula)
 			return nome() + ": " + (nao if nao != "" else mundo.o_que_liga(self))
 	return nome()
+
+
+## As vacas desta plataforma e quanto elas dão, somadas.
+func _o_que_dao() -> String:
+	var quem := vacas[0].nome() if vacas.size() == 1 else "%d vacas %s" % [vacas.size(), vacas[0].nome()]
+	var soma := vacas.reduce(func(s: float, v: Vaca) -> float: return s + v.ritmo(), 0.0) as float
+	if soma < 0.05:
+		return quem + (" com o úbere cheio" if vacas[0].produzindo() else " sem dar leite")
+	return "%s dando %s L por segundo" % [quem, _numero(soma)]
 
 
 static func _numero(v: float) -> String:

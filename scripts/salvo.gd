@@ -17,10 +17,10 @@ const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position"
 const FORA := {
 	"partida": ["jogando", "visitando", "pondo_em_dia", "_gastos", "_gasto_t"],
 	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "_marca", "nivel", "_modelo", "_niveis", "_volante", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
-	"vaca": ["cercado", "segurado", "postos", "_anima"],
+	"vaca": ["cercado", "segurado", "postos", "_anima", "_ritmo"],
 	"produto": ["segurado", "espera"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
-	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "_na_marreta", "_golpes", "_derrubou", "vista", "corpo", "_fora"],
+	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "_na_marreta", "_realce", "_golpes", "_derrubou", "vista", "corpo", "_fora"],
 }
 
 static var arquivo := "user://partida.save"

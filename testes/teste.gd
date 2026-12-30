@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
+## Grupos: mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
 ## Os grupos ranking, visitas, vizinha, codigo, conta, contas, nuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente, "leite": _leite, "mira": _mira}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -277,6 +277,181 @@ func _dois_postos() -> void:
 		r.estoque = 0.0
 	perto(ps[1]._vazao, 25, 0.2, "se um quebra, o outro vai até o limite dele")
 	ps[0].quebrada = false
+
+
+## A pistola pega o pote que se vê por baixo ou por trás da esteira, e não a esteira.
+func _mira() -> void:
+	print("Mira no pote perto da esteira")
+	await novo_mundo(true)
+	Partida.saldo = 1e6
+	var j: Jogador = m.jogador
+	j.trocar(1)
+	for x in range(30, 36):
+		m.por_peca("esteira", Vector2i(x, 30), 1)
+	for x in range(20, 26):
+		m.por_peca("rapida", Vector2i(x, 30), 1)
+	m.recalcular()
+	var olhar := func(a: Vector3) -> void:
+		var o := j.camera.global_position
+		j.rotation.y = atan2(o.x - a.x, o.z - a.z)
+		j.camera.rotation.x = atan2(a.y - o.y, Vector2(a.x - o.x, a.z - o.z).length())
+	for linha: Array in [["esteira", 33.0], ["esteira rápida", 23.0]]:
+		for deitado in [false, true]:
+			var errou := []
+			for z in [31.35, 30.85, 30.5, 29.75, 29.2]:
+				for dist in [1.5, 2.5, 3.5]:
+					if Vector2(31.0 + dist - z, 1.41).length() > Dados.ALCANCE_MAO:      # longe demais para a mão
+						continue
+					var p: Produto = m.criar_produto(Vector3(linha[1], 0.21, z))
+					p.freeze = true
+					if deitado:
+						p.rotation.z = PI / 2.0
+					j.global_position = Vector3(linha[1], 0.0, 31.0 + dist)
+					j.velocity = Vector3.ZERO
+					await passos(0.04)
+					olhar.call(p.global_position)
+					if j.mirar() != p:
+						errou.append([z, dist])
+					m.produtos.erase(p)
+					p.free()
+			ok(errou.is_empty(), "%s, pote %s: na frente, embaixo e atrás, sempre o pote %s" % [linha[0], "deitado" if deitado else "de pé", errou])
+	# sem pote por perto, a esteira
+	j.global_position = Vector3(33, 0, 33)
+	await passos(0.05)
+	olhar.call(Vector3(33.0, 0.5, 30.5))
+	var e: Object = j.mirar()
+	ok(e is Peca and e.tipo == "esteira", "sem pote por perto, a mira pega a esteira")
+	var longe: Produto = m.criar_produto(Vector3(34.0, 0.21, 30.5))
+	longe.freeze = true
+	await passos(0.05)
+	ok(j.mirar() == e, "e com um pote a 1 metro da mira também")
+	m.produtos.erase(longe)
+	longe.free()
+	# dois potes: o mais perto do centro
+	var a: Produto = m.criar_produto(Vector3(32.8, 0.21, 29.7))
+	var b: Produto = m.criar_produto(Vector3(33.25, 0.21, 29.7))
+	a.freeze = true
+	b.freeze = true
+	await passos(0.05)
+	olhar.call(b.global_position + Vector3(-0.05, 0, 0))
+	ok(j.mirar() == b, "com dois potes juntos, vem o mais perto do centro")
+	olhar.call(a.global_position)
+	ok(j.mirar() == a, "e o outro, ao mirar nele")
+	m.produtos.erase(b)
+	b.free()
+	# aceso antes do clique, e chega à mão
+	j.alvo = j.mirar()
+	j._process(0.0)
+	var malha: MeshInstance3D = a.find_children("*", "MeshInstance3D", true, false)[0]
+	ok(malha.material_overlay != null, "o pote na mira acende antes do clique")
+	a.freeze = false
+	a.global_position = Vector3(33.0, 0.21, 29.72)
+	await passos(0.05)
+	olhar.call(a.global_position)
+	j.pegar(j.mirar())
+	ok(j.segurando == a, "o clique pega o pote de trás da esteira")
+	j._process(0.0)
+	ok(malha.material_overlay == null, "na mão, ele apaga")
+	await passos(0.8)
+	var mao := j.camera.global_position - j.camera.global_basis.z * j.distancia
+	ok(a.global_position.distance_to(mao) < 0.3 or a.global_position.y <= 0.3, "e ele chega à mão sem emperrar (a %.2f m)" % a.global_position.distance_to(mao))
+	olhar.call(Vector3(33.0, 1.5, 30.5))
+	await passos(0.6)
+	ok(a.collision_mask == Produto.BATE and a.global_position.y > 1.0, "fora da esteira, ele volta a bater nas peças")
+	j.largar()
+	# solto dentro da esteira: fica em cima dela
+	a.global_position = Vector3(32.5, 0.3, 30.5)
+	a.collision_mask = Jogador.ATRAVESSA
+	j.segurando = a
+	a.segurado = true
+	j.largar()
+	ok(a.global_position.y > 0.8 and a.collision_mask == Produto.BATE, "solto dentro da esteira, fica em cima dela")
+	m.produtos.erase(a)
+	a.free()
+	# através de máquina, não
+	var maq: Peca = m.por_peca("maquina", Vector2i(30, 24), 0)
+	var atras: Produto = m.criar_produto(Vector3(31.0, 0.21, 23.5))
+	atras.freeze = true
+	j.global_position = Vector3(31.0, 0, 28.0)
+	await passos(0.05)
+	olhar.call(atras.global_position)
+	ok(j.mirar() == maq, "não dá para pegar um pote através de uma máquina")
+
+
+## Cada vaca diz quanto está dando. O posto tira o leite na hora: o guardado fica em zero, e era só ele que a tela mostrava.
+func _leite() -> void:
+	print("Quanto cada vaca dá")
+	await novo_mundo()
+	Partida.saldo = 1e6
+	var j: Jogador = m.jogador
+	var posto: Peca = m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "posto")[0]
+	var receptor: Peca = m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "receptor")[0]
+	var diz := func(v: Vaca) -> String:
+		j.alvo = v
+		return j.dica()
+	# a fábrica do Pedro: duas plataformas no mesmo cano, uma Gir e uma Girolando
+	m.vacas[0].cercado.racao = Dados.COCHO_S
+	var gir: Vaca = m.vacas[0]
+	m.soltar_vaca(gir)
+	m.retirar(m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "cercado")[0])
+	var a: Peca = m.por_peca("cercado", Vector2i(-3, 13), 0)
+	var b: Peca = m.por_peca("cercado", Vector2i(-6, 13), 0)
+	for x in range(-5, 1):
+		if not m.canos.has(Vector2i(x, 10)):
+			m.por_peca("tubo", Vector2i(x, 10), 0)
+	for c in [Vector2i(-2, 11), Vector2i(-2, 12), Vector2i(-5, 11), Vector2i(-5, 12)]:
+		if not m.canos.has(c):
+			m.por_peca("tubo", c, 0)
+	m.prender_vaca(gir, a)
+	var nova: Vaca = m.chegar_vaca("girolando")
+	m.prender_vaca(nova, b)
+	m.recalcular()
+	ok(a.falta == "" and b.falta == "" and posto.fontes.size() == 2, "preparo: as duas ligadas ao mesmo posto (%s | %s)" % [a.falta, b.falta])
+	await passos(5)
+	ok(int(nova.leite) == 0 and diz.call(nova) == "Girolando: dando 7,5 L por segundo", "com o posto tirando tudo na hora, a vaca mostra o que dá: " + diz.call(nova))
+	ok(diz.call(gir) == "Gir Leiteiro: dando 5 L por segundo", "e a outra, o dela: " + diz.call(gir))
+	perto(gir.ritmo() + nova.ritmo(), posto._vazao, 0.1, "a soma é o que o posto diz que tira")
+	ok("Girolando dando 7,5 L por segundo, ração para" in b.descricao(), "a plataforma também diz: " + b.descricao())
+	receptor.estoque = Dados.RECEPTOR_L
+	for p in m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina"):
+		p.lote = 1e6
+	await passos(14)
+	ok(diz.call(nova) == "Girolando: úbere cheio, esperando o posto   •   50 L guardados", "receptor cheio: " + diz.call(nova))
+	ok("úbere cheio" in b.descricao(), "e a plataforma: " + b.descricao())
+	receptor.estoque = 0.0
+	await passos(12)
+	ok(diz.call(nova) == "Girolando: dando 7,5 L por segundo", "o receptor abriu lugar: volta a dar tudo")
+	b.racao = 0.0
+	await passos(1)
+	ok(diz.call(nova) == "Girolando: parada, sem ração" and "SEM RAÇÃO" in b.descricao() and diz.call(gir) == "Gir Leiteiro: dando 5 L por segundo", "sem ração, diz o motivo: " + diz.call(nova))
+	b.racao = Dados.COCHO_S
+	m.retirar(m.canos[Vector2i(-5, 11)])
+	await passos(1)
+	ok("ligue a SAÍDA a um posto de coleta" in diz.call(nova) and diz.call(nova).begins_with("Girolando: parada"), "sem cano, diz o que ligar: " + diz.call(nova))
+	m.soltar_vaca(nova)
+	ok(diz.call(nova) == "Girolando: leve para uma plataforma de ordenha", "fora da plataforma: " + diz.call(nova))
+	Partida.skills.append("pasto")
+	await passos(1)
+	ok(diz.call(gir) == "Gir Leiteiro: dando 6 L por segundo", "com a skill Pasto melhor, o número acompanha: " + diz.call(gir))
+	Partida.skills.clear()
+	for raca: String in Dados.RACAS:
+		while not a.vacas.is_empty():
+			m.soltar_vaca(a.vacas[0])
+		var n: int = Dados.RACAS[raca].por_cercado
+		for i in n:
+			m.prender_vaca(m.chegar_vaca(raca), a)
+		a.racao = Dados.COCHO_S
+		await passos(3)
+		perto(a.vacas.reduce(func(s: float, v: Vaca) -> float: return s + v.ritmo(), 0.0), posto._vazao, 0.15, "%s: a tela da vaca e a do posto combinam" % Dados.RACAS[raca].nome)
+		ok(("%d vacas Jersey dando 20 L" % n if n == 2 else Dados.RACAS[raca].nome + " dando") in a.descricao(), "a plataforma: " + a.descricao())
+	# salvar, fechar e abrir: as ligações ficam
+	m.por_peca("tubo", Vector2i(-5, 11), 0)
+	m.recalcular()
+	var ligadas: int = posto.fontes.size()
+	_reabrir()
+	m.hud.continuar()
+	await passos(1)
+	ok(ligadas == 2 and m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "posto")[0].fontes.size() == 2, "ao reabrir, as duas plataformas continuam ligadas")
 
 
 ## Puxar o leite de pote em pote não pode reduzir a produção.
