@@ -4291,6 +4291,33 @@ func _nuvem_com_servidor() -> void:
 	ok("neste computador" in m.hud._t_texto.text, "sem internet, a pergunta avisa que a partida só está aqui")
 	Rede.nuvem._falhou = ""
 
+	# sair da conta de dentro da fazenda de um vizinho
+	m.hud._voltar()
+	m.hud.continuar()
+	await passos(2)
+	Partida.saldo = 55555.0
+	var carol := "c".repeat(64)
+	await Rede._pedir("/nome", {"chave": carol, "nome": "Carol"})
+	await Rede._pedir("/fazenda", {"chave": carol, "aberta": true, "planta": [0, -1, 10, 0], "vacas": [0, 4], "skills": [], "fat": 0, "missao": 0})
+	await Rede.escolher("Zeca", false)
+	var foi := await _ir(carol.sha256_text().left(24))
+	ok(foi == "" and m.visitando, "com conta, ele vai visitar a Carol (%s)" % foi)
+	m.hud.abrir_menu()
+	ok(m.hud._t_titulo.text == "VISITA" and m.hud._t_sair.is_visible_in_tree(), "na fazenda do vizinho, o menu também tem o botão de sair")
+	m.hud._t_sair.pressed.emit()
+	ok(m.hud._t_titulo.text == Hud.SAIR and m.hud._t_nova.text == "Sair da conta", "ele pergunta antes")
+	m.hud._t_botao.pressed.emit()
+	ok(m.hud._t_titulo.text == "VISITA" and m.hud._t_nova.text == "Voltar para a minha fazenda" and m.visitando and Rede.na_conta(), "voltar não sai da conta nem da visita")
+	m.hud._t_sair.pressed.emit()
+	_recarregou = false
+	m.hud._t_nova.pressed.emit()
+	ok(await _ate(func() -> bool: return _recarregou, 14.0) and not FileAccess.file_exists(Rede.conta_em) and Rede.acesso == "" and not Rede.na_conta() and Rede.visita.is_empty(), "confirmar sai da conta, e não só da visita")
+	_computador("e")
+	await _entrar_na_conta("zeca", "8".repeat(64))
+	_computador("e")
+	await _abrir_e_sincronizar()
+	ok(Partida.numero == do_zeca and absf(Partida.saldo - 55555.0) < 900.0 and not m.visitando, "e a partida dele estava guardada na conta como ele a deixou ao sair para a visita (%s)" % Partida.saldo)
+
 	# sem conta e com servidor antigo
 	Rede.nuvem._sem = true
 	ok(not Rede.nuvem.vale() and Rede.nuvem.estado() == "", "com o servidor antigo, nada disso aparece")

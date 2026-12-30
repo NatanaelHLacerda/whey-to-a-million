@@ -908,12 +908,12 @@ func _montar_tela() -> void:
 			_voltar())
 	_t_nova = _botao_grande(v, Color("2f4c5a"))
 	_t_nova.pressed.connect(func() -> void:
-		if mundo.visitando:
+		if _t_titulo.text == SAIR:      # vale também na fazenda de um vizinho
+			_sair_da_conta()
+		elif mundo.visitando:
 			Rede.voltar()
 		elif _antes.is_empty():
 			_confirmar_nova()
-		elif _t_titulo.text == SAIR:
-			_sair_da_conta()
 		else:
 			mundo.nova_partida())
 	_t_visitar = _botao_grande(v, Estilo.AZUL)
@@ -985,7 +985,7 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_t_dados.visible = Rede.ligada()
 	_t_visitar.visible = Rede.ligada() and titulo in ["MENU", "VISITA", "WHEY TO A MILLION"]
 	_t_prefs.visible = _t_visitar.visible
-	_t_sair.visible = Rede.na_conta() and titulo in ["MENU", "WHEY TO A MILLION"]
+	_t_sair.visible = Rede.na_conta() and titulo in ["MENU", "VISITA", "WHEY TO A MILLION"]
 	_prefs.fundo.visible = false
 	_na_vitoria = false
 	_t_medalha.visible = titulo.begins_with("PATENTE")
@@ -1052,7 +1052,10 @@ func _sair_da_conta() -> void:
 
 
 func _voltar() -> void:
-	mostrar_tela.callv(_antes)
+	if mundo.visitando:      # o menu da visita tem os botões dele
+		abrir_menu()
+	else:
+		mostrar_tela.callv(_antes)
 
 
 ## O jogo é online e não tem pausa: a fábrica trabalha com o menu aberto.
