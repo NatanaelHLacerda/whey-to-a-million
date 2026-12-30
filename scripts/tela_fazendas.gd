@@ -236,6 +236,9 @@ func atualizar() -> void:
 	for f: Dictionary in _dados:      # o servidor leva alguns segundos para contar quem chegou
 		if f.jogador == Rede.visita.get("jogador", Rede.jogador()):
 			f.gente = maxi(int(f.gente), 1)
+		if f.jogador == Rede.jogador() and Rede.visita.is_empty():      # a minha, como está agora
+			f.fat = Partida.faturamento
+			f.missao = Partida.missao
 	_pintar()
 
 

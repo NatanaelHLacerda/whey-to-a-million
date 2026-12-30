@@ -71,6 +71,8 @@ var _feita_premio: Label
 var _feita_t := 0.0
 var _fazendas: TelaFazendas
 var _t_visitar: Button
+var _visita_m: Medalha
+var _visita_t: Label
 var _t_prefs: Button
 var _t_sair: Button            # sair da conta
 var _saindo := false
@@ -278,14 +280,15 @@ func _montar_gente() -> void:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 12)
 		g.add_child(h)
-		Medalha.criar(h, 44, Partida.patente())
+		_visita_m = Medalha.criar(h, 44, Partida.patente())
 		var v := VBoxContainer.new()
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_theme_constant_override("separation", -2)
 		h.add_child(v)
 		_rotulo(v, "VISITA À FAZENDA DE", 13, CLARO)
 		_rotulo(v, Rede.visita.nome, 24)
-		_rotulo(v, "Patente %s   •   %s" % [Dados.PATENTES[Partida.patente()].nome, Dados.dinheiro(Partida.faturamento)], 14, Color("ffe3b0"))
+		_visita_t = _rotulo(v, "", 14, Color("ffe3b0"))
+		_pintar_visita()
 	_gente_t = _rotulo(g, "", 14, Color("a8e39a"))
 	_gente_n = _rotulo(g, "", 16)
 	_gente_n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -375,6 +378,12 @@ func _pintar_voz() -> void:
 	_gente_n.text = ", ".join(mundo.sala.gente.keys().map(func(j: String) -> String:
 		var v: Visitante = mundo.sala.gente[j]
 		return v.nome + (" (silenciado)" if Rede.mudos.has(j) else " (falando)" if v.boca.falando() else "")))
+
+
+## O dono continua vendendo durante a visita.
+func _pintar_visita() -> void:
+	_visita_m.n = Partida.patente()
+	_visita_t.text = "Patente %s   •   %s" % [Dados.PATENTES[Partida.patente()].nome, Dados.dinheiro(Partida.faturamento)]
 
 
 func trocar_microfone() -> void:
@@ -1303,6 +1312,7 @@ func _process(dt: float) -> void:
 	_fazendas.passar(dt)
 	if mundo.visitando:
 		_pintar_dia()
+		_pintar_visita()
 		_passar_avisos(dt)
 		_dica.visible = false
 		_chama.visible = false

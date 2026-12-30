@@ -62,6 +62,8 @@ func _ready() -> void:
 	jogador.position = Vector3(16.5, 0.1, 48.2) if visitando else Vector3(7, 0.1, 17)      # em casa, já ao lado da fábrica
 	jogador.rotation.y = 0.0 if visitando else 0.5
 	add_child(jogador)
+	if visitando:
+		_soltar_visita()
 	if not salvo.is_empty():
 		Salvo.restaurar(self, salvo)
 		paisagem.promover(Partida.patente())
@@ -110,12 +112,8 @@ func aplicar_fazenda(d: Dictionary) -> void:
 	Partida.missao = d.missao
 	paisagem.promover(Partida.patente())
 	paisagem.enfeitar(Partida.missao)
-	for v in vacas:
-		v.queue_free()
-	vacas.clear()
 	var tem := {}
 	for p in pecas:
-		p.vacas.clear()
 		tem[[p.tipo, p.celula, p.get_meta("planta", -1 if p.tipo == "cruzamento" else posmod(p.giro, 4))]] = p
 	var na_ordem: Array[Peca] = []
 	var novas := []
@@ -127,6 +125,9 @@ func aplicar_fazenda(d: Dictionary) -> void:
 		elif Dados.PECAS.has(k[0]):
 			novas.append([i / 4, k])
 	for p: Peca in tem.values():
+		for v in p.vacas:
+			vacas.erase(v)
+			v.queue_free()
 		_tirar_do_mapa(p)
 		if p.caminhao:
 			p.caminhao.queue_free()
@@ -141,12 +142,74 @@ func aplicar_fazenda(d: Dictionary) -> void:
 		var v: int = p.get_meta("planta", posmod(p.giro, 4))
 		p.ramos = v & 1 | (v >> 1 & 1) << 2
 	casar_ramos()
-	for i in range(0, d.vacas.size(), 2):
-		var c := na_ordem[d.vacas[i]]
-		var raca: String = Dados.RACAS.keys()[d.vacas[i + 1]]
-		if c and c.vagas_para(raca) > 0:
-			prender_vaca(chegar_vaca(raca), c)
+	_por_vacas(d.vacas, na_ordem)
 	recalcular()
+	if d.has("vivo"):      # a produção pode ser de outra planta: a de quando eu saí daqui
+		var de: Dictionary = d.get("vivo_de", d)
+		var ordem := _pecas_da_planta(de.planta)
+		Vivo.aplicar(self, d.vivo, ordem, _vacas_da_lista(de.vacas, ordem))
+	if jogador and not novas.is_empty():
+		_soltar_visita()
+
+
+## As vacas que já estão na plataforma certa ficam, com o leite delas.
+func _por_vacas(lista: Array, na_ordem: Array[Peca]) -> void:
+	var quer := {}
+	for i in range(0, lista.size(), 2):
+		var c := na_ordem[lista[i]]
+		if c:
+			quer.get_or_add(c, []).append(Dados.RACAS.keys()[lista[i + 1]])
+	for c: Peca in na_ordem:
+		if not c or c.tipo != "cercado":
+			continue
+		var racas: Array = quer.get(c, [])
+		for v: Vaca in c.vacas.duplicate():
+			if v.raca in racas:
+				racas.erase(v.raca)
+			else:
+				c.vacas.erase(v)
+				vacas.erase(v)
+				v.queue_free()
+		for r: String in racas:
+			if c.vagas_para(r) > 0:
+				prender_vaca(chegar_vaca(r), c)
+
+
+static func _chave_na_planta(l: Array, i: int) -> Array:
+	return [Dados.PLANTA[l[i]], Vector2i(l[i + 1], l[i + 2])]
+
+
+## A peça deste mundo em cada lugar de uma planta, ou null se ela já não está aqui.
+func _pecas_da_planta(l: Array) -> Array:
+	var tem := {}
+	for p in pecas:
+		tem[[p.tipo, p.celula]] = p
+	return range(0, l.size(), 4).map(func(i: int) -> Peca: return tem.get(_chave_na_planta(l, i)))
+
+
+## A vaca deste mundo em cada lugar de uma lista de vacas, ou null.
+func _vacas_da_lista(l: Array, na_ordem: Array) -> Array:
+	var usadas := {}
+	var r := []
+	for i in range(0, l.size(), 2):
+		var c: Peca = na_ordem[l[i]]
+		var n: int = usadas.get(l[i], 0)
+		usadas[l[i]] = n + 1
+		r.append(c.vacas[n] if c and n < c.vacas.size() else null)
+	return r
+
+
+## O dono construiu onde a visita está, ou onde ela chega: ela vai para o chão livre mais próximo.
+func _soltar_visita() -> void:
+	var c := Vector2i(floori(jogador.position.x), floori(jogador.position.z))
+	var p: Peca = chao.get(c)
+	if not p or p.tipo in Dados.ESTEIRAS or p.tipo == "vaga" or jogador.position.y >= Peca.ALTURA[p.tipo] - 0.1:
+		return
+	for d in _por_perto():
+		if _chao_livre(c + d):
+			jogador.position = Vector3(c.x + d.x + 0.5, 0.1, c.y + d.y + 0.5)
+			jogador.velocity = Vector3.ZERO
+			return
 
 
 ## Começo manual: tudo igual para todos os jogadores. A primeira vaca já está na plataforma.
@@ -173,8 +236,8 @@ func _physics_process(dt: float) -> void:
 			for v in p.vacas_ligadas():
 				v.postos += 1
 	for p in _com_passo:
-		if visitando:
-			p.racao = Dados.COCHO_S      # na visita, ninguém precisa cuidar do cocho
+		if visitando:      # na visita, ninguém cuida do cocho: ele só está vazio se o dono o deixou vazio
+			p.racao = 0.0 if p.has_meta("cocho_vazio") else Dados.COCHO_S
 		p.passo(dt)
 	_centralizar_na_esteira()
 	for c in caminhoes:

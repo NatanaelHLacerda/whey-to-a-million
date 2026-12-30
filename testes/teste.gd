@@ -2,8 +2,8 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, consertos, janelas, codigo, conta, contas, nuvem, voz
-## Os grupos ranking, visitas, codigo, conta, contas, nuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
+## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
+## Os grupos ranking, visitas, vizinha, codigo, conta, contas, nuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
 var _total := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -2493,9 +2493,164 @@ func _visitas_com_servidor() -> void:
 	ok(r.gente[0].cara == 7, "e a visita vê o personagem que ele escolheu")
 	Partida.saldo = 90_000.0
 	m.construir("alimentador", Vector2i(20, 20), 0)
-	ok(await _ate(func() -> bool: return m.sala._v > d.v, 14.0) and (await Rede.ver_fazenda(minha)).planta == m.planta(), "o que o dono constrói chega às visitas em segundos")
+	ok(await _ate(func() -> bool: return m.sala._v > d.v and (await Rede.ver_fazenda(minha)).planta == m.planta(), 14.0), "o que o dono constrói chega às visitas em segundos")
 	Rede.carregar()
 	ok(Rede.cara == 7, "a escolha fica guardada no computador")
+
+
+# ------------------------------------------------------------------ a produção da fazenda visitada
+
+func _vizinha() -> void:
+	print("Produção na fazenda do vizinho")
+	await novo_mundo()
+	var pid := await _subir_servidor()
+	if pid > 0:
+		await _vizinha_com_servidor()
+	Rede.visita = {}
+	Rede.vistas.clear()
+	Rede.voltou = false
+	Rede.recarregar = func() -> void: get_tree().reload_current_scene()
+	if is_instance_valid(m):
+		m.free()
+	_baixar_servidor(pid)
+
+
+## Os potes que existem, em qualquer lugar da fazenda.
+func _potes_aqui() -> int:
+	return m.produtos.size() + m.caminhoes.reduce(func(n: int, c: Caminhao) -> int: return n + c.potes, 0)
+
+
+func _da(tipo: String) -> Peca:
+	return m.pecas.filter(func(p: Peca) -> bool: return p.tipo == tipo)[0]
+
+
+## Troca de mundo, como o jogo faz ao visitar e ao voltar.
+func _ir(quem: String) -> String:
+	var e := await Rede.visitar(quem)
+	if e == "":
+		m.free()
+		_abrir_jogo()
+	return e
+
+
+func _casa() -> void:
+	Rede.voltar()
+	m.free()
+	_abrir_jogo()
+
+
+func _vizinha_com_servidor() -> void:
+	Rede.recarregar = func() -> void: _recarregou = true
+	var ana := "a".repeat(64)
+	var ana_id := ana.sha256_text().left(24)
+	var carol := "c".repeat(64)
+	var carol_id := carol.sha256_text().left(24)
+	for x: Array in [[ana, "Ana"], [carol, "Carol"]]:
+		await Rede._pedir("/nome", {"chave": x[0], "nome": x[1]})
+	await Rede._pedir("/fazenda", {"chave": carol, "aberta": true, "planta": [0, -1, 10, 0], "vacas": [0, 4], "skills": [], "fat": 0, "missao": 0})
+	await Rede.escolher("Beto", false)
+	var beto := Rede.chave
+	var beto_id := Rede.jogador()
+	ok(await _ate(func() -> bool: return m.sala.dentro, 14.0), "a fazenda do Beto está no ar")
+
+	# o Beto produz, e sai para visitar a Carol
+	m.criar_produto(Vector3(12.5, 0.3, 20.5))
+	for i in 7:
+		m.caminhao._empilhar()
+	_da("embaladora").quebrada = true
+	await passos(70)
+	var potes := _potes_aqui()
+	var leite: float = _da("receptor").estoque
+	var whey: float = _da("embaladora").estoque
+	var hora := Partida.tempo
+	ok(potes >= 8 and leite + whey > 1.0, "o Beto tem produção: %d potes, %d L no receptor" % [potes, leite])
+	ok(await _ir(carol_id) == "" and m.visitando, "ele vai visitar a Carol")
+
+	# a Ana visita o Beto, que não está lá
+	Rede.chave = ana
+	Rede.nome = "Ana"
+	Rede.vistas.clear()
+	ok(await _ir(beto_id) == "", "a Ana entra na fazenda do Beto")
+	perto(_potes_aqui(), potes, 0, "e vê os potes que ele deixou, no chão e no caminhão")
+	ok(m.produtos.any(func(p: Produto) -> bool: return Vector2(p.position.x - 12.5, p.position.z - 20.5).length() < 0.6), "cada um no seu lugar")
+	perto(_da("receptor").estoque, leite, 12.0, "o leite do receptor")
+	perto(_da("embaladora").estoque, whey, 0.2, "o whey da embaladora")
+	ok(_da("embaladora").quebrada, "a máquina quebrada continua quebrada")
+	perto(Partida.tempo, hora, 3.0, "e a hora do dia é a da fazenda dele")
+
+	# ela sai e volta: a produção não some
+	_da("embaladora").quebrada = false
+	await passos(60)
+	potes = _potes_aqui()
+	leite = _da("receptor").estoque
+	ok(await _ir(carol_id) == "" and await _ir(beto_id) == "", "ela passa na Carol e volta ao Beto")
+	perto(_potes_aqui(), potes, 0, "a produção continua lá")
+	perto(_da("receptor").estoque, leite, 12.0, "com o mesmo leite")
+	ok(not _da("embaladora").quebrada, "de onde ela parou de ver")
+
+	# o Beto em casa: a partida dele é a que ele deixou, e a visita acompanha o que ele faz
+	Rede.chave = beto
+	Rede.nome = "Beto"
+	_casa()
+	ok(not m.visitando and _da("embaladora").quebrada and _potes_aqui() >= 8, "em casa, o Beto acha a produção dele como deixou")
+	_da("embaladora").quebrada = false
+	ok(await _ate(func() -> bool: return m.sala.dentro, 14.0), "e volta para o ar")
+	await _outro(ana, beto_id, 3.0)
+	ok(await _ate(func() -> bool: return m.sala.gente.has(ana_id), 9.0), "a Ana chega")
+	var antes: int = m.sala._v
+	m.caminhao._empilhar()
+	ok(await _ate(func() -> bool:
+		await _outro(ana, beto_id, 3.0)
+		return m.sala._v > antes, 14.0), "sem construir nada, a produção dele segue indo para a visita")
+	var d := await Rede.ver_fazenda(beto_id)
+	ok(d.has("vivo") and absi(int(d.vivo.caminhoes[0]) - m.caminhao.potes) <= 3, "com o caminhão como está agora")
+
+	# a visita que já está lá recebe a novidade sem ver tudo piscar
+	Rede.chave = ana
+	Rede.nome = "Ana"
+	Rede.visita = d
+	m.free()
+	_abrir_jogo()
+	await passos(1)
+	var pote: Produto = m.produtos[0]
+	var vaca: Vaca = m.vacas[0]
+	var leite_dela := vaca.leite
+	m.aplicar_fazenda(d)
+	ok(m.produtos.has(pote) and is_instance_valid(vaca) and m.vacas[0] == vaca, "os potes e as vacas que já estavam ficam os mesmos")
+	perto(vaca.leite, leite_dela, 6.0, "e a vaca não perde o leite")
+	var mais: Dictionary = d.duplicate(true)
+	mais.fat = 6_000
+	mais.vivo.potes.append_array([1450, 21, 2050, 0, 0])
+	m.aplicar_fazenda(mais)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(m.produtos.size() == d.vivo.potes.size() / 5 + 1, "um pote novo aparece")
+	ok(Dados.dinheiro(6_000) in _textos(m.hud._gente), "e o faturamento no painel acompanha")
+	m.aplicar_fazenda(d)
+	ok(m.produtos.size() == d.vivo.potes.size() / 5, "e o que ele levou some")
+
+	# o dono constrói onde a visita está
+	m.jogador.position = Vector3(20.5, 0.1, 20.5)
+	mais = d.duplicate(true)
+	mais.planta.append_array([Dados.PLANTA.find("maquina"), 20, 20, 0])
+	m.aplicar_fazenda(mais)
+	ok(not m.chao.has(Vector2i(floori(m.jogador.position.x), floori(m.jogador.position.z))), "a visita não fica presa dentro da máquina nova")
+
+	# servidor de antes desta versão: não manda a produção
+	var velho := d.duplicate(true)
+	velho.erase("vivo")
+	Rede.vistas.clear()
+	Rede.visita = velho
+	m.free()
+	_abrir_jogo()
+	ok(_da("receptor").estoque > 0.0, "sem a produção na resposta, a fábrica já começa com leite")
+	await passos(60)
+	potes = _potes_aqui()
+	Rede.lembrar_visita()
+	Rede.visita = Rede.com_o_que_vi(velho)
+	m.free()
+	_abrir_jogo()
+	ok(potes > 0 and _potes_aqui() == potes, "e quem volta acha o que tinha visto (%d potes)" % potes)
 
 
 # ------------------------------------------------------------------ a porta da fazenda

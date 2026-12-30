@@ -11,7 +11,7 @@ O que fica na tabela (pk / sk):
   REG#<registro>/ A              skills e planta da fábrica
   MET#<versão>  / A e B          somas das métricas, sem ligação com o jogador
   SENHA         / A              a senha da página de métricas, embaralhada
-  JOG#<jogador> / FAZ e PLA      a fazenda aberta para visitas: o cartão da lista e a planta
+  JOG#<jogador> / FAZ e PLA      a fazenda aberta para visitas: o cartão da lista, e a planta com a produção como o dono a deixou
   FAZENDAS      / <hora...>      as fazendas abertas, das mais recentes para as mais antigas
   SALA#<dono>   / <jogador>      quem está na fazenda agora e por onde anda. Vale por segundos
   PORTA#<dono>  / <jogador>      quem tocou a campainha ou já pode entrar numa fazenda trancada. Vale por minutos
@@ -521,6 +521,22 @@ def vacas_certas(d, planta):
     return v
 
 
+def vivo_certo(d, planta, vacas):
+    """A produção da fazenda agora: só para a visita ver. O jogo de antes da 0.25 não manda."""
+    v, n = d.get("vivo"), len(planta) // 4
+    if v is None:
+        return {}
+    if not isinstance(v, dict):
+        raise Erro(400, "campo inválido: vivo")
+    r = {"tempo": inteiro(v, "tempo", 0, 10 ** 9), "curvas": inteiro(v, "curvas", 0, 10 ** 6), "pecas": lista_de_numeros(v, "pecas", 5, 100_000, 10 ** 7), "leite": lista_de_numeros(v, "leite", 1, len(vacas) // 2, 10 ** 6),
+         "potes": lista_de_numeros(v, "potes", 5, 3000, 20_000), "soltas": lista_de_numeros(v, "soltas", 5, 1000, 20_000), "caminhoes": lista_de_numeros(v, "caminhoes", 3, 3 * n + 3, 10_000)}
+    c = r["caminhoes"]
+    if not all(0 <= i < n for i in r["pecas"][::5]) or not all(0 <= x < RACAS_VACA for x in r["soltas"][::5]) or not all(0 <= x <= 100 for x in c[::3]) or not all(x in (0, 1) for x in c[1::3]) \
+            or min(r["pecas"] + r["leite"] + c, default=0) < 0:
+        raise Erro(400, "campo inválido: vivo")
+    return {"vivo": r}
+
+
 def fazenda(d):
     """O dono abre a fazenda, atualiza o que os outros veem ou fecha. porta: 0 aberta, 1 campainha, 2 senha."""
     jog, ms = quem(d, True), int(agora() * 1000)
@@ -541,7 +557,8 @@ def fazenda(d):
         trava = sal.hex() + embaralhar(senha, sal).hex()
     if porta == 2 and not trava:
         raise Erro(409, "Escolha uma senha")
-    tudo = {"planta": planta, "vacas": vacas_certas(d, planta), "skills": sk}
+    vacas = vacas_certas(d, planta)
+    tudo = {"planta": planta, "vacas": vacas, "skills": sk, **vivo_certo(d, planta, vacas)}
     expira = int(agora()) + 180 * DIA
     ordem = velha["ordem"] if velha and ms - int(velha["ordem"][:13]) < 600_000 else f"{ms:013d}#{jog}"
     cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira, "porta": porta, **({"trava": trava} if porta == 2 else {})}

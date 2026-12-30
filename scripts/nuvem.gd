@@ -258,7 +258,9 @@ func _notification(o: int) -> void:
 		return
 	_fechando = true
 	await get_tree().process_frame      # a fazenda grava o arquivo neste mesmo aviso
+	await Rede.fechar_a_porta()
 	await _ultima()
+	await Rede.esperar_despedida(FECHAR_S)
 	get_tree().quit()
 
 

@@ -312,6 +312,10 @@ def visitas():
     ok([i["nome"] for i in lista()] == ["Ana", "Bia do Whey"] and len(f.tudo_de("FAZENDAS")) == 2, "quem atualiza sobe na lista sem repetir")
     ana.nome("Ana Maria")
     ok(lista()[0]["nome"] == ver(ida)[1]["nome"] == "Ana Maria", "trocar o nome muda a fazenda")
+    vivo = {"tempo": 90, "curvas": 3, "pecas": [0, 0, 0, 0, 2, 1, 25_000, 0, 0, 1], "leite": [120, 0], "potes": [150, 21, -950, 90, 0], "soltas": [2, 1500, 20, 4400, 0], "caminhoes": [7, 0, 0]}
+    ok("vivo" not in r and abrir(ana, vivo=vivo)[0] == 200 and ir(bia, ida)[0] == 200 and pedir("/entrar", {"chave": bia.chave, "dono": ida})[1]["vivo"] == vivo, "a visita recebe a produção como o dono a deixou")
+    ok(all(abrir(ana, vivo={**vivo, **x})[0] == 400 for x in ({"pecas": [999, 0, 0, 0, 0]}, {"leite": [1] * 9}, {"potes": [1]}, {"potes": [0] * 3005}, {"caminhoes": [101, 0, 0]}, {"caminhoes": [1, 2, 0]}, {"soltas": [9, 0, 0, 0, 0]}, {"tempo": -1}, {"leite": "x"})) and abrir(ana, vivo=[])[0] == 400, "produção impossível é recusada")
+    abrir(ana)
     ruins = [{"vacas": [1, 0]}, {"vacas": [0, 5]}, {"vacas": [0, 0] * 3}, {"vacas": [0]}, {"vacas": [99, 0]}, {"planta": []}, {"skills": ["obra"]}, {"fat": -1}, {"missao": 17}]
     ok(all(abrir(ana, **r)[0] == 400 for r in ruins), "vaca fora da plataforma e planta impossível são recusadas")
     ruins = [{"passos": [1, 2]}, {"passos": [0, 1e9, 0, 0, 0]}, {"passos": [0] * 105}, {"passos": "x"}, {"cara": 20}, {"fala": 10}, {"fala": "oi"}, {"vez": -1}]

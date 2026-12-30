@@ -116,11 +116,16 @@ func _retrato() -> Dictionary:
 	return {"planta": mundo.planta(), "vacas": vacas, "skills": Partida.skills.duplicate(), "missao": Partida.missao}
 
 
+## O que a visita vê: a fazenda e a produção como está agora.
+func _agora() -> Dictionary:
+	return _retrato().merged({"vivo": Vivo.fotografar(mundo)})
+
+
 func _publicar() -> void:
 	var t := Time.get_ticks_msec()
 	_publica = t + int((Dados.PUBLICAR_VISITA_S if gente else Dados.PUBLICAR_S) * 1000.0)
-	var d := _retrato()
-	var marca := hash([d, Rede.porta, Partida.patente(), t / 900_000])      # sem mudança, só a cada 15 minutos
+	var d := _agora()
+	var marca := hash([d, Rede.porta, Partida.patente(), t / 900_000])      # parada e sem mudança, só a cada 15 minutos
 	if marca == _marca or d.planta.is_empty():
 		return
 	_publicando = true
@@ -131,11 +136,32 @@ func _publicar() -> void:
 	_publicando = false
 
 
-func _enviar(d: Dictionary) -> String:
+func _corpo(d: Dictionary) -> Dictionary:
 	var c := d.merged({"chave": Rede.chave, "aberta": true, "fat": roundi(Partida.faturamento), "porta": Rede.porta})
 	if Rede.porta == 2 and not Rede.senha_foi:
 		c.senha = Rede.senha_porta
+	return c
+
+
+## O dono vai sair: as visitas ficam com a fazenda como ele a deixou. Quem espera a resposta é Rede, que continua depois desta tela.
+func despedir() -> void:
+	if _visita or not _aberta() or Rede.parada():
+		return
+	var ate := Time.get_ticks_msec() + 3000
+	while _publicando and Time.get_ticks_msec() < ate:      # senão a notícia antiga chegaria depois
+		await get_tree().process_frame
+	var d := _agora()
+	if not d.planta.is_empty():
+		_publicando = true
+		Rede.despedida(_corpo(d))
+
+
+func _enviar(d: Dictionary) -> String:
+	var c := _corpo(d)
 	var r := await Rede._pedir("/fazenda", c)
+	if r.codigo == 400 and c.has("vivo"):      # a produção não passou na conferência: a fazenda abre sem ela
+		c.erase("vivo")
+		r = await Rede._pedir("/fazenda", c)
 	if r.codigo == 200:
 		_v = int(r.dados.v)
 		if c.has("senha") and c.senha == Rede.senha_porta:
@@ -151,7 +177,7 @@ func _enviar(d: Dictionary) -> String:
 func publicar_agora() -> String:
 	while _publicando:      # senão a notícia antiga poderia chegar depois e abrir a porta
 		await get_tree().process_frame
-	var d := _retrato()
+	var d := _agora()
 	if d.planta.is_empty():      # vai junto com a primeira peça
 		return ""
 	_publicando = true

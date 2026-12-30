@@ -124,6 +124,25 @@ func recarregar(n: int) -> void:
 		_empilhar()
 
 
+## Na visita: a carga e a viagem que o dono tem agora. Diferença pequena é só o caminho da notícia, e fica como está.
+func acertar(n: int, viajando: bool, t: float) -> void:
+	if viajando == fora and (absf(relogio - t) < 3.0 if fora else potes == n):
+		return
+	if viajando or potes > n:
+		for c in _carga.get_children():
+			c.queue_free()
+		potes = 0
+	if not viajando:
+		recarregar(n - potes)
+		if vaga:
+			estacionar(vaga)
+		else:
+			position = VAGA
+	fora = viajando
+	relogio = t
+	collision_layer = 0 if fora else 1
+
+
 ## Uma esteira que termina neste ponto entrega aqui? Vale para o lugar dele parado, mesmo na estrada.
 func alcanca(ponto: Vector3) -> bool:
 	var casa := Transform3D(Basis.IDENTITY, VAGA)

@@ -52,6 +52,8 @@ var volume_voz := 1.0
 var aparelho := ""                       # nome do microfone escolhido. Vazio = o padrão do computador
 var mudos := {}                          # jogador -> nome de quem eu silenciei
 var visita := {}                         # a fazenda que estou visitando, ou vazio na minha
+var vistas := {}                         # jogador -> a fazenda dele como eu a deixei, para a produção não recomeçar a cada visita
+var _despedindo := 0
 var meu_inicio := 0.0                    # quando a minha partida começou, enquanto visito. 0 = sem corrida: a meta já foi batida
 var voltou := false                      # acabou de voltar de uma visita
 var resultado := ""                      # o que aconteceu com o último tempo enviado
@@ -356,7 +358,9 @@ func _esquecer_acesso() -> void:
 func deixar_conta() -> void:
 	nuvem._fechando = true
 	await get_tree().process_frame
+	await fechar_a_porta()
 	await nuvem._ultima()
+	await esperar_despedida(nuvem.FECHAR_S)
 	await _avisar_site("/api/sair", {"acesso": acesso})      # se não chegar, dá para desligar em Minha conta
 	_esquecer_acesso()
 	nuvem._fechando = false
@@ -887,15 +891,60 @@ func visitar(quem: String, senha := "") -> String:
 		return d.erro
 	if visita.is_empty() and Partida.tempo > 0.0 and not mundo.salvar():
 		return "Não consegui salvar a sua partida. Veja se há espaço no disco"
+	await mundo.sala.despedir()
+	lembrar_visita()
 	if visita.is_empty():
 		meu_inicio = Partida.inicio if Partida.tempo > 0.0 and Partida.tempo_final <= 0.0 else 0.0
 	mundo.sala.sair()
-	visita = d
+	visita = com_o_que_vi(d)
 	recarregar.call()
 	return ""
 
 
+const VISTAS_MAX := 20
+
+## Guarda, só enquanto o jogo está aberto, a produção da fazenda de onde a visita está saindo.
+func lembrar_visita() -> void:
+	if visita.is_empty() or not is_instance_valid(mundo) or not mundo.visitando:
+		return
+	vistas.erase(visita.jogador)
+	vistas[visita.jogador] = {"v": mundo.sala._v, "de": mundo.sala._retrato(), "vivo": Vivo.fotografar(mundo)}
+	if vistas.size() > VISTAS_MAX:
+		vistas.erase(vistas.keys()[0])
+
+
+## Vale o que o dono mandou. Se ele não mandou nada desde a última visita, vale o que eu já tinha visto depois disso.
+func com_o_que_vi(d: Dictionary) -> Dictionary:
+	var antes: Dictionary = vistas.get(d.jogador, {})
+	if antes.is_empty() or (d.has("vivo") and int(antes.v) != int(d.v)):
+		return d
+	return d.merged({"vivo": antes.vivo, "vivo_de": antes.de}, true)
+
+
+## O jogo vai fechar: as visitas continuam vendo a produção como ela está agora.
+func fechar_a_porta() -> void:
+	if is_instance_valid(mundo) and mundo.sala:
+		await mundo.sala.despedir()
+
+
+func esperar_despedida(seg: float) -> void:
+	var ate := Time.get_ticks_msec() + seg * 1000.0
+	while _despedindo > 0 and Time.get_ticks_msec() < ate:
+		await get_tree().process_frame
+
+
+## A última notícia da minha fazenda, quando eu saio dela.
+func despedida(c: Dictionary) -> void:
+	_despedindo += 1
+	var r := await _pedir("/fazenda", c)
+	_despedindo -= 1
+	if r.codigo == 200 and c.has("senha") and c.senha == senha_porta and c.chave == chave:
+		senha_foi = true
+		gravar()
+
+
 func voltar() -> void:
+	lembrar_visita()
 	mundo.sala.sair()
 	visita = {}
 	meu_inicio = 0.0
