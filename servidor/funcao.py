@@ -84,6 +84,8 @@ NUVEM_BYTES = 250_000        # a maior partida que cabe. Uma de 151 peças tem 3
 NUVEM_POR_DIA = 2000         # cópias por jogador. O jogo manda uma a cada 2 minutos
 NUVEM_ATRASO_MS = 180_000    # o último sinal pode estar isto à frente da última cópia, se o computador desligou sem avisar
 NUVEM_VOLTAS = 5             # quantas vezes cada partida pode usar essa folga
+PARTIDA_MORTA_MS = 3_600_000 # a partida de um sinal só que não é a guardada na conta sai depois disto
+SEM_DONO_MS = 3_600_000      # a fazenda parada há mais que isto é conferida: ainda tem dono?
 ACESSO_DIAS = 90              # o computador sai da conta depois deste tempo sem jogar
 LEITE = [5, 7.5, 10, 12.5, 15]          # litros por segundo de cada raça, na ordem de RACAS em dados.gd
 MAPA_CADA = 3000             # segundos entre dois mapas do mesmo jogador. O jogo manda de hora em hora
@@ -303,8 +305,11 @@ def ligar(d):
                                   "ConditionExpression": Attr("jogador").eq(atual) if atual else Attr("email").exists() & Attr("jogador").not_exists()}),
                       ("Put", {"Item": {"pk": "JOG#" + novo, "sk": "CONTA", "conta": conta}, "ConditionExpression": Attr("pk").not_exists() | Attr("conta").eq(dono or conta)})):
             raise Erro(503, "tente de novo")
+        if atual:      # a fazenda do jogador de antes fecha: ninguém mais a atualiza, e ela ficaria na lista parada para sempre
+            fechar(atual)
         atual = novo
     _lembra.clear()
+    varrer_partidas(atual)
     eu = pegar("JOG#" + atual) or {}
     outro = pegar("JOG#" + daqui) if daqui != atual and not dono else None
     return {"jogador": atual, "nome": eu.get("nome", ""), "porta": int((pegar("JOG#" + atual, "FAZ") or {}).get("porta", 0)), **({"outro": outro["nome"]} if outro else {})}
@@ -584,6 +589,30 @@ def fazenda(d):
     return {"v": ms}
 
 
+def sem_dono(jog):
+    """A fazenda de um jogador que já não é o de conta nenhuma: a conta passou a jogar com outro, ou foi apagada.
+    Ninguém consegue mais abri-la, e ela ficaria na lista como o dono a deixou, sem nunca mais mudar."""
+    c = pegar("JOG#" + jog, "CONTA")
+    if not c:      # jogador de antes das contas: a primeira conta a entrar naquele computador fica com ele
+        return False
+    conta = pegar("CONTA#" + c["conta"])
+    return not conta or conta.get("jogador") != jog
+
+
+def varrer_partidas(jog):
+    """Tira as partidas que só deram um sinal, não faturaram e não são a que está guardada na conta. Até a 0.27.1, o jogo
+    mandava uma assim ao sair de cada visita, com a fazenda do vizinho. Ninguém tem como continuá-las."""
+    nuv, ms = pegar("JOG#" + jog, "NUV"), int(agora() * 1000)
+    if not nuv:
+        return 0
+    mortas = [i for i in tudo_de("JOG#" + jog, KeyConditionExpression=Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("PAR#"))
+              if i["sk"] != "PAR#" + nuv["partida"] and int(i.get("vez", 1)) == 1 and not int(i["fat"]) and not i.get("fim") and ms - int(i["visto"]) > PARTIDA_MORTA_MS]
+    with tabela.batch_writer() as lote:
+        for i in mortas:
+            lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
+    return len(mortas)
+
+
 def fechar(jog):
     velha = pegar("JOG#" + jog, "FAZ")
     with tabela.batch_writer() as lote:
@@ -612,6 +641,10 @@ def fazendas(q):
         return {"lista": []}
     r = banco.batch_get_item(RequestItems={tabela.name: {"Keys": [{"pk": "JOG#" + j, "sk": "FAZ"} for j in jogs]}})
     achei = {i["pk"][4:]: i for i in r["Responses"].get(tabela.name, [])}
+    for j in [j for j in achei if ms - int(achei[j]["v"]) > SEM_DONO_MS]:      # parada há mais de uma hora: ainda tem dono?
+        if lembrar("o" + j, lambda j=j: sem_dono(j)):
+            fechar(j)
+            del achei[j]
     return {"lista": [cartao(achei[j], gente.get(j)) for j in jogs if j in achei]}
 
 

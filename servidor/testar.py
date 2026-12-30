@@ -665,6 +665,94 @@ def contas():
     ok(not f.tudo_de("JOG#" + r(j.chave)[:24]), "ao apagar a conta, não sobra nada do jogador")
 
 
+def fantasmas():
+    print("Fazendas sem dono e partidas fantasmas")
+    limpar()
+    import hashlib
+    r = lambda x: hashlib.sha256(x.encode()).hexdigest()
+    def nova(n):
+        a = secrets.token_hex(32)
+        if not f.pegar("CONTA#" + n):
+            f.tabela.put_item(Item={"pk": "CONTA#" + n, "sk": "A", "email": n})
+        f.tabela.put_item(Item={"pk": "ACESSO#" + r(a), "sk": "A", "conta": n, "computador": "PC", "expira": int(T[0]) + 90 * f.DIA})
+        return a
+    boa = {"aberta": True, "planta": COMECO, "vacas": [0, 0], "skills": [], "fat": 0, "missao": 0}
+    nomes = lambda: sorted(x["nome"] for x in pedir("/fazendas", metodo="GET")[1]["lista"])
+    # como aconteceu de verdade: a conta jogava com o jogador do computador, abriu a fazenda e depois passou a jogar com outro
+    velho, a = secrets.token_hex(32), nova("natan")
+    pedir("/nome", {"chave": velho, "nome": "Natanael"})
+    pedir("/conta", {"acesso": a, "chave": velho})
+    pedir("/fazenda", {"acesso": a, **boa})
+    ok(nomes() == ["Natanael"], "a fazenda do primeiro jogador da conta está na lista")
+    novo = secrets.token_hex(32)
+    pedir("/nome", {"chave": novo, "nome": "Natan"})
+    f._lembra.clear()
+    ok(pedir("/conta", {"acesso": a, "chave": novo, "usar": "este"})[1]["nome"] == "Natan" and nomes() == [], "a conta passa a jogar com outro: a fazenda do de antes fecha na hora")
+    ok(f.pegar("JOG#" + r(velho)[:24])["nome"] == "Natanael" and pedir("/fazenda", {"acesso": a, **boa})[0] == 200 and nomes() == ["Natan"], "o jogador de antes continua existindo, e o novo abre a dele")
+    # a que já estava assim antes desta versão: some da lista sozinha, depois de um dia parada
+    orfa = r(velho)[:24]
+    def deixar(ha_ms):
+        ms = int(T[0] * 1000) - ha_ms
+        f.tabela.put_item(Item={"pk": "JOG#" + orfa, "sk": "FAZ", "nome": "Natanael", "fat": 0, "missao": 0, "v": ms, "ordem": f"{ms:013d}#{orfa}", "expira": int(T[0]) + 180 * f.DIA, "porta": 0})
+        f.tabela.put_item(Item={"pk": "JOG#" + orfa, "sk": "PLA", "tudo": b"x"})
+        f.tabela.put_item(Item={"pk": "FAZENDAS", "sk": f"{ms:013d}#{orfa}"})
+        f._lembra.clear()
+    deixar(1_800_000)
+    ok(nomes() == ["Natan", "Natanael"], "fazenda sem dono parada há meia hora ainda aparece: só as de mais de uma hora são conferidas")
+    f.fechar(orfa)
+    deixar(18 * 3_600_000)
+    ok(nomes() == ["Natan"] and not f.pegar("JOG#" + orfa, "FAZ") and not f.pegar("JOG#" + orfa, "PLA") and len(f.tudo_de("FAZENDAS")) == 1, "parada há 18 horas e sem dono: sai da lista e é apagada do servidor")
+    ok(f.pegar("JOG#" + orfa)["nome"] == "Natanael", "o jogador e as partidas dele não são apagados, só a fazenda aberta")
+    T[0] += 3 * f.DIA
+    f._lembra.clear()
+    ok(nomes() == ["Natan"], "a fazenda de quem tem conta e só está fora há 3 dias continua na lista")
+    sozinho = Jogo()
+    sozinho.nome("Sem Conta")
+    pedir("/fazenda", {"chave": sozinho.chave, **boa})
+    T[0] += 3 * f.DIA
+    f._lembra.clear()
+    ok(nomes() == ["Natan", "Sem Conta"], "nem a de um jogador de antes das contas, que a primeira conta daquele computador ainda pode assumir")
+    f.tabela.delete_item(Key={"pk": "CONTA#natan", "sk": "A"})
+    f._lembra.clear()
+    ok(nomes() == ["Sem Conta"], "conta apagada por fora: a fazenda dela também sai")
+
+    # partidas fantasmas: um sinal só, com a fazenda de um vizinho, mandado ao sair da visita pelos jogos até a 0.27.1
+    limpar()
+    j, a = Jogo(chave=secrets.token_hex(32)), nova("lia")
+    j.nome("Lia")
+    pedir("/conta", {"acesso": a, "chave": j.chave})
+    eu = f.quem({"acesso": a})
+    corpo = j.corpo
+    def da_conta(**k):
+        d = corpo(**k)
+        d.pop("chave")
+        return {**d, "acesso": a}
+    j.corpo = da_conta
+    j.ate(600)
+    import base64
+    guardar = lambda: pedir("/nuvem", {"acesso": a, "guardar": base64.b64encode(secrets.token_bytes(100)).decode(), "antes": int((f.pegar("JOG#" + eu, "NUV") or {"vez": 0})["vez"]), "partida": j.partida, "tempo": 600.0, "fat": 0, "fim": False})
+    def fantasma(fat=0):
+        p = secrets.token_hex(16)
+        pedir("/sinal", {"acesso": a, "partida": p, "versao": j.versao, "tempo": 75_000, "jogo": 75_000, "fat": fat})
+        return p
+    tem = lambda: sorted(i["sk"][4:] for i in f.tudo_de("JOG#" + eu) if i["sk"].startswith("PAR#"))
+    f1, f2 = fantasma(), fantasma()
+    T[0] += 2 * 3600
+    f._lembra.clear()
+    pedir("/conta", {"acesso": a, "chave": j.chave})
+    ok(len(tem()) == 3, "sem partida guardada na conta, não dá para saber qual é a de verdade: nada é apagado")
+    ok(guardar()[0] == 200, "a partida de verdade é guardada na conta")
+    com_venda, nova_agora = fantasma(130), fantasma()
+    T[0] += 600
+    pedir("/conta", {"acesso": a, "chave": j.chave})
+    ok(tem() == sorted([j.partida, com_venda, nova_agora]), "ao abrir o jogo, as partidas de um sinal só, sem venda e paradas há mais de 1 hora são apagadas")
+    T[0] += 2 * 3600
+    pedir("/conta", {"acesso": a, "chave": j.chave})
+    ok(tem() == sorted([j.partida, com_venda]) and int(f.pegar("JOG#" + eu, "PAR#" + j.partida)["vez"]) > 1, "a guardada na conta e a que faturou ficam")
+    j.andar(60)
+    ok(j.sinal()["vale"], "e a partida de verdade segue valendo no ranking")
+
+
 def nuvem():
     print("Partida na conta")
     limpar()
@@ -770,7 +858,7 @@ def iguais_ao_jogo():
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, contas, nuvem, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, contas, fantasmas, nuvem, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))
