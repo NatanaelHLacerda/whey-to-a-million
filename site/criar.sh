@@ -27,8 +27,8 @@ e=$(estado "$PILHA")
 case "$e" in *IN_PROGRESS) sair "A AWS ainda está trabalhando nesta pilha ($e). Espere 5 minutos e rode de novo.";; esac
 echo
 echo "Conta: $conta    Região: São Paulo ($REGIAO)"
-echo "Vou fazer 4 coisas, sem apagar nada:"
-echo "  1. Atualizar o servidor do jogo . O ranking continua lá."
+echo "Vou fazer 4 coisas:"
+echo "  1. Atualizar o servidor do jogo e, se você quiser, criar a máquina do movimento ao vivo (US\$ 5 por mês). O ranking continua lá."
 echo "  2. Criar ou atualizar o site e a fábrica que monta o jogo."
 echo "  3. Montar a versão mais nova do jogo e publicar. Depois a AWS confere o GitHub a cada minuto e publica sozinha."
 echo "  4. Ligar o Asaas, que recebe o Pix de quem compra o jogo, se você já tiver a chave."
@@ -38,6 +38,8 @@ read -rp "Digite SIM para continuar: " r; [ "${r^^}" = SIM ] || { echo "Cancelad
 echo; echo "1 de 4. Servidor do jogo"
 curl -fsSL "$CODIGO/servidor/criar.sh" -o "$T/jogo.sh" && curl -fsSL "$CODIGO/site/modelo.yaml" -o "$T/modelo.yaml" || sair "Não consegui baixar os arquivos do GitHub."
 SO_ATUALIZAR=1 MODELO="$CODIGO/aws/modelo.yaml" bash "$T/jogo.sh" || sair "Parei aqui: o site precisa do servidor do jogo funcionando."
+echo; echo "Movimento ao vivo"
+curl -fsSL "$CODIGO/servidor/ao_vivo.sh" -o "$T/vivo.sh" && CODIGO="$CODIGO" bash "$T/vivo.sh" || echo "Sem o movimento ao vivo por enquanto: o jogo continua no caminho de antes. Vou seguir com o resto."
 tabela=$(aws cloudformation describe-stack-resource --stack-name "$JOGO" --logical-resource-id Tabela --query StackResourceDetail.PhysicalResourceId --output text); jogo=$(saida "$JOGO" Servidor)
 [ -n "$tabela" ] && [[ $jogo == https://* ]] || sair "Não achei o banco do servidor do jogo."
 

@@ -925,6 +925,10 @@ def iguais_ao_jogo():
     ok("DeletionPolicy: Retain" in tabela and "DeletionProtectionEnabled: true" in tabela, "apagar a pilha não apaga o banco")
     ok(open("../aws/modelo.yaml", encoding="utf-8").read() == open("modelo.yaml", encoding="utf-8").read(), "o que a AWS lê é o mesmo modelo")
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
+    pacote = open("modelo.yaml", encoding="utf-8").read().split("        ZipFile: |\n")[1]
+    pacote = "".join(linha[10:] for linha in pacote.splitlines(True) if linha.startswith(" " * 10)).split("exec(compile(")[1].split(', "funcao.py", "exec")')[0]
+    aberto = eval(pacote, {"lzma": __import__("lzma"), "base64": __import__("base64")}).decode()
+    ok(aberto.replace("PAINEL = " + ascii(open("painel.html", encoding="utf-8").read()), "PAINEL = None      # montar.py coloca aqui o conteúdo de painel.html") == open("funcao.py", encoding="utf-8").read(), "o código que vai para a AWS abre e é igual a funcao.py")
 
 
 def modos():

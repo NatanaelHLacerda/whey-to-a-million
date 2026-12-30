@@ -47,7 +47,8 @@ fi
 servidor=$(saida Servidor)
 [[ $servidor == http* ]] || { echo "A AWS não devolveu o endereço do servidor. Situação: $(estado)"; exit 1; }
 for i in 1 2 3 4 5 6; do
-  t=$(curl -s -o /dev/null -w '%{http_code}' "$servidor/ranking?versao=0.7.0"); [ "$t" = 200 ] && break; sleep 5
+  # /site responde a qualquer um. As outras páginas recusam (426) quem não diz uma versão nova do jogo
+  t=$(curl -s -o /dev/null -w '%{http_code}' "$servidor/site"); [ "$t" = 200 ] && break; sleep 5
 done
 echo
 [ "$t" = 200 ] && echo "PRONTO. O servidor está no ar e respondeu." || echo "O servidor foi criado, mas ainda não respondeu (código $t). Rode este comando de novo em 1 minuto."

@@ -48,7 +48,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; cada máquina tem 1 ENTRADA e 1 SAÍDA e só opera ligada, encostada ou por tubo; cada máquina de whey atende até 2 receptores e até 2 embaladoras; com a peça Cruzamento, um tubo passa por cima de outro sem misturar; esteiras com física
 - Saldo negativo, frete e cocho. As máquinas não quebram. A tela mostra quanto a ordenha e a ração custam por minuto
-- Dois modos de jogo, cada um com a sua fazenda, que continua trabalhando enquanto se joga no outro. Modo livre: sem cronômetro e sem fim, com patentes. Speed run: até $ 1 milhão no menor tempo, sem patentes, valendo para o ranking. A corrida acaba na meta, e a fazenda pode ir para o Modo livre. Com um servidor que ainda não conhece os modos, o jogo tem uma fazenda só, como na 0.30
+- Dois modos de jogo, cada um com a sua fazenda, que continua trabalhando enquanto se joga no outro. Modo livre: sem cronômetro e sem fim, com patentes. Speed run: até $ 1 milhão no menor tempo, sem patentes, valendo para o ranking. A corrida acaba na meta, e a fazenda pode ir para o Modo livre. Com um servidor que ainda não conhece os modos, o jogo tem uma fazenda só, como na 0.31
 - Cronômetro do Speed run. Ele não para nem com o jogo fechado: vale o relógio do servidor, e é ele que ordena o ranking
 - A vaca é comprada junto com a plataforma dela, pela soma dos dois preços
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)

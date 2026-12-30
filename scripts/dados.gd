@@ -85,6 +85,7 @@ const VERSAO_S := 600.0            # pergunta se saiu versão nova
 const CAMPAINHA_S := 60.0         # quanto a visita espera o dono atender
 const PUBLICAR_S := 120.0         # a fazenda aberta se atualiza para os outros neste ritmo
 const PUBLICAR_VISITA_S := 8.0    # e neste, se tem visita
+const AO_VIVO_S := 0.5            # com o repetidor ligado, as visitas recebem a fazenda neste ritmo
 
 const VOZ_ALCANCE := 10.0          # metros. O servidor entrega até 2 metros a mais, para quem está andando
 

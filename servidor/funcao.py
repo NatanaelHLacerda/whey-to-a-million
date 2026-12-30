@@ -838,8 +838,16 @@ def _na_sala(d, jog, dono, ms):
     toca = []
     if jog == dono and d.get("porta") == 1:
         toca = [{"jogador": i["sk"], "nome": i["nome"]} for i in tudo_de("PORTA#" + dono, ConsistentRead=True) if i["estado"] == "toca" and int(i["t"]) > ms - TOCA_MS][:5]
-    return {"agora": ms, "espera": 1 if outros or toca else 6, "toca": toca, "voz": os.environ.get("VOZ", "") if outros and voz_cabe(0) else "", "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
+    return {"agora": ms, **ao_vivo(jog, dono, ms, outros), "espera": 1 if outros or toca else 6, "toca": toca, "voz": os.environ.get("VOZ", "") if outros and voz_cabe(0) else "", "v": max([int(i["v"]) for i in outros if i["sk"] == dono], default=0),
             "gente": [{"jogador": i["sk"], "nome": i["nome"], "t": int(i["t"]), "cara": int(i["cara"]), "fala": int(i["fala"]), "vez": int(i["vez"]), "passos": json.loads(i["passos"])} for i in outros]}
+
+
+def ao_vivo(jog, dono, ms, outros):
+    """A ficha para o repetidor do movimento (ao_vivo.py). Vale por 45 segundos: quem perde o lugar aqui, perde lá também."""
+    if not outros or not os.environ.get("AOVIVO"):
+        return {}
+    corpo = bytes.fromhex(dono) + bytes.fromhex(jog) + (ms // 1000 + 45).to_bytes(4, "big")
+    return {"ao_vivo": {"onde": os.environ["AOVIVO"], "ficha": (corpo + hmac.new(os.environ["AOVIVO_SEGREDO"].encode(), corpo, hashlib.sha256).digest()[:16]).hex()}}
 
 
 def contar(dono, pessoas, ms):
