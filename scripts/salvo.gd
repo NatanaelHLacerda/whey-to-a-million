@@ -6,7 +6,7 @@ const FORMATO := 2
 # Assinatura: um arquivo alterado por fora não abre. Só atrapalha: quem desmontar o jogo acha a chave.
 const SELO := "4b4fc1669edb040790f885f576f4c51faed7243d4274da3447b5d927356742ec"
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
-const PARTIDA := ["saldo", "faturamento", "tempo", "inicio", "tempo_final", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao", "consertos"]
+const PARTIDA := ["saldo", "faturamento", "tempo", "inicio", "tempo_final", "em", "ausente", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao", "consertos"]
 const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "lote", "_ativo", "ramos"]
 const PECA_SIMPLES := ["tipo", "celula", "giro", "ramos"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
@@ -15,7 +15,7 @@ const CAMINHAO := ["potes", "fora", "relogio", "position", "rotation"]
 const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position", "rotation", "velocity"]
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
-	"partida": ["jogando", "visitando", "_gastos", "_gasto_t"],
+	"partida": ["jogando", "visitando", "pondo_em_dia", "_gastos", "_gasto_t"],
 	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "_marca", "nivel", "_modelo", "_niveis", "_volante", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
 	"vaca": ["cercado", "segurado", "postos", "_anima"],
 	"produto": ["segurado", "espera"],
@@ -218,6 +218,10 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 	_por(Partida, PARTIDA, d.partida)
 	if Partida.inicio <= 0.0:      # partida de quando o cronômetro parava na pausa: segue de onde estava
 		Partida.inicio = Rede.relogio.call() - Partida.tempo
+	if Partida.em <= 0.0 and Partida.tempo > 0.0:      # partida de antes da 0.27, quando a fazenda parava com o jogo fechado: vale desde a última vez em que foi salva
+		var agora: float = Rede.relogio.call()
+		var gravado := float(FileAccess.get_modified_time(arquivo)) if Rede.relogio.get_object() == Time else 0.0
+		Partida.em = minf(gravado, agora) if gravado > 0.0 else agora
 	Partida.mudou_versao = Partida.mudou_versao or Partida.versao != versao_atual
 	for q: Dictionary in d.produtos:
 		var o: Produto = mundo.criar_produto(q.onde.origin)

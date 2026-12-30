@@ -8,6 +8,7 @@ const PERTO := 0.9             # metros. Até aqui, o pote que a visita vê e o 
 const COLADO := 0.34           # mais perto que isto, um pote empurraria o outro
 const QUEBRADA := 1
 const SEM_RACAO := 2
+const COM_RACAO := 4           # desde a 0.27: os segundos de ração que restam vêm junto, do 4º bit em diante
 const CAIU := 1
 const DEITADO := 2
 
@@ -21,7 +22,7 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 		var p: Peca = mundo.pecas[i]
 		if p.tem_passo():
 			# a embaladora que acaba de soltar um pote fica com o ciclo um pouco abaixo de zero, e o servidor não aceita
-			d.pecas.append_array([i, _cem(p.estoque), _cem(p.ciclo), _cem(p.lote),(QUEBRADA if p.quebrada else 0) | (SEM_RACAO if p.tipo == "cercado" and p.racao <= 0.0 else 0)])
+			d.pecas.append_array([i, _cem(p.estoque), _cem(p.ciclo), _cem(p.lote),(QUEBRADA if p.quebrada else 0) | (SEM_RACAO if p.tipo == "cercado" and p.racao <= 0.0 else 0) | (COM_RACAO | roundi(p.racao) << 3 if p.tipo == "cercado" else 0)])
 		for v: Vaca in p.vacas:
 			d.leite.append(maxi(0, roundi(v.leite * 10.0)))
 		if p.caminhao:
@@ -68,6 +69,11 @@ static func aplicar(mundo: Node3D, d: Dictionary, na_ordem: Array, vacas: Array)
 			p.set_meta("cocho_vazio", true)
 		elif p.has_meta("cocho_vazio"):
 			p.remove_meta("cocho_vazio")
+		if int(l[i + 4]) & COM_RACAO:      # com a ração do dono, o cocho da visita esvazia como o dele
+			p.racao = float(int(l[i + 4]) >> 3)
+			p.set_meta("racao_do_dono", true)
+		elif p.has_meta("racao_do_dono"):
+			p.remove_meta("racao_do_dono")
 	for i in mini(vacas.size(), d.leite.size()):
 		if vacas[i]:
 			vacas[i].leite = d.leite[i] / 10.0

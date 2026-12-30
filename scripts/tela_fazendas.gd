@@ -254,7 +254,7 @@ func _pintar() -> void:
 	if lista.is_empty():
 		_estado.text = "Nenhuma fazenda com este nome." if _procura.text.strip_edges() != "" else "Ninguém está nas fazendas agora." if _aba == 1 else "Nenhuma fazenda ainda."
 	else:
-		_estado.text = "%d %s. Clique em Entrar para visitar. A sua fábrica fica salva e parada%s." % [lista.size(), "fazenda" if lista.size() == 1 else "fazendas", ", mas o cronômetro da corrida continua" if _corre() else ""]
+		_estado.text = "%d %s. Clique em Entrar para visitar. A sua fábrica continua trabalhando enquanto você visita%s." % [lista.size(), "fazenda" if lista.size() == 1 else "fazendas", ", e o cronômetro da corrida também" if _corre() else ""]
 	for f: Dictionary in lista:
 		_linha(f)
 

@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
+## Grupos: ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
 ## Os grupos ranking, visitas, vizinha, codigo, conta, contas, nuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -89,8 +89,10 @@ func _economia() -> void:
 	perto(Partida.faturamento, 2600, 0, "20 potes faturam $ 2.600")
 	perto(Partida.saldo, -10 + 2600 - 100, 0, "frete de $ 100 sai do saldo, não do faturamento")
 	Partida.reiniciar()
-	Partida.tempo = 60.0
-	perto(Partida.hora(), 7.0, 0.001, "1 minuto real = 1 hora no jogo")
+	var hora := Partida.hora()
+	Rede.desvio += 60.0
+	perto(fposmod(Partida.hora() - hora, 24.0), 1.0, 0.01, "1 minuto real = 1 hora no jogo")
+	Rede.desvio -= 60.0
 	ok(Dados.dinheiro(-1234567) == "-$\u00a01.234.567", "formato do dinheiro, com o $ preso ao número")
 	await get_tree().physics_frame
 
@@ -890,18 +892,19 @@ func _cronometro() -> void:
 	var fazenda := Partida.tempo
 	var na_tela: String = m.hud._t_crono.text
 	_pulo += 600.0
-	await get_tree().process_frame
-	await get_tree().process_frame
-	perto(Partida.cronometro() - fazenda, 600.0, 0.2, "com o menu aberto ele continua")
+	await _em_dia()
+	perto(Partida.cronometro() - fazenda, 600.0, 0.5, "com o menu aberto ele continua")
+	perto(Partida.tempo - fazenda, 600.0, 0.5, "e a fazenda anda junto: o tempo é um só")
 	ok(m.hud._t_crono.is_visible_in_tree() and m.hud._t_crono.text != na_tela and "0:10:0" in m.hud._t_crono.text, "e aparece andando no menu")
 	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
 	m.free()
 	_pulo += 86400.0
 	_abrir_jogo()
-	perto(Partida.cronometro() - fazenda, 87000.0, 0.5, "fechar o jogo por um dia conta o dia inteiro")
+	perto(Partida.cronometro() - fazenda, 87000.0, 0.8, "fechar o jogo por um dia conta o dia inteiro")
 	m.hud.continuar()
+	await _em_dia()
 	await passos(1)
-	perto(Partida.tempo - fazenda, 1.0, 0.1, "e a fazenda segue de onde parou")
+	perto(Partida.tempo - fazenda, 87001.0, 1.5, "e a fazenda andou esse dia junto")
 	var d := Salvo.fotografar(m)
 	d.partida.erase("inicio")
 	d.partida.tempo = 5000.0
@@ -1898,6 +1901,7 @@ func _mapas_do_mentor() -> void:
 	await _mapa_agora()
 	ok(await quantos.call() == 0, "quem já jogava antes só envia depois de ser avisado")
 	Rede.soube_mapa = true
+	await _em_dia()      # o relógio pulou 2h50 aqui em cima, e a fazenda anda esse tempo
 
 
 func _avancar(seg: float, por_s := 0.0) -> void:
@@ -1905,6 +1909,7 @@ func _avancar(seg: float, por_s := 0.0) -> void:
 	while Partida.tempo < ate:
 		var s := minf(4.0, ate - Partida.tempo)
 		Partida.tempo += s
+		Partida.em += s      # a fazenda andou junto com o relógio
 		_pulo += s
 		Partida.faturamento += roundf(por_s * s / 130.0) * 130.0
 		await get_tree().process_frame
@@ -2023,8 +2028,9 @@ func _ranking_com_servidor(porta: int) -> void:
 		if Partida.pontos_livres() == 0:
 			Partida.pontos_ganhos += 1
 		Partida.aprender(ordem[i])
-	ok(Partida.fora == "", "um sinal por minuto, e a partida vale")
-	for e: Array in [[8000, 110_000.0], [10000, 420_000.0], [12000, 999_000.0]]:      # cresce como uma fábrica: o servidor recusa um salto
+	ok(Partida.fora == "", "um sinal por minuto, e a partida vale (%s, ausente %d s, fazenda %d s)" % [Partida.fora, Partida.ausente, Partida.tempo])
+	ok(Partida.tempo > 16000.0 and Partida.ausente > 10000.0 and Partida.fora == "", "as 2h50 com o jogo fechado entram no tempo da fazenda, e o servidor aceita")
+	for e: Array in [[18200, 110_000.0], [20200, 420_000.0], [22200, 999_000.0]]:      # cresce como uma fábrica: o servidor recusa um salto
 		await _avancar(e[0] - Partida.tempo, (e[1] - Partida.faturamento) / (e[0] - Partida.tempo))
 	Partida.faturamento = 999_960.0
 	_crescer()
@@ -2032,6 +2038,7 @@ func _ranking_com_servidor(porta: int) -> void:
 	Partida.vender(1)
 	var final := Partida.tempo_final
 	perto(final, 12000.0 + 10200.0, 60.0, "o tempo final inclui as 2h50 com o jogo fechado")
+	perto(Partida.tempo, final, 60.0, "e a fazenda andou o mesmo tempo que o cronômetro")
 	ok(m.hud._tela.visible and "Enviando" in m.hud._t_texto.text, "ao bater a meta, avisa que está enviando")
 	while Rede._enviando or "Enviando" in Rede.resultado:
 		await get_tree().process_frame
@@ -2636,6 +2643,32 @@ func _vizinha_com_servidor() -> void:
 	m.aplicar_fazenda(mais)
 	ok(not m.chao.has(Vector2i(floori(m.jogador.position.x), floori(m.jogador.position.z))), "a visita não fica presa dentro da máquina nova")
 
+	# o dono saiu há 5 minutos: a fazenda dele não parou, e a visita a encontra como ela está agora
+	var parada: Dictionary = await Rede.ver_fazenda(beto_id)
+	Rede.vistas.clear()
+	Rede.visita = parada.duplicate(true)
+	m.free()
+	_abrir_jogo()
+	var na_hora := _potes_aqui()
+	var era := Partida.tempo
+	perto(Partida.hora(), fmod(Rede.agora() / 60.0, 24.0), 0.05, "na fazenda do vizinho, a hora do dia é a mesma de todo mundo")
+	Rede.visita = parada.duplicate(true)
+	Rede.visita.vivo_em -= 300.0
+	m.free()
+	_abrir_jogo()
+	ok(_potes_aqui() >= na_hora + 6, "dono fora há 5 minutos: a fábrica dele fez os potes desses 5 minutos (%d, eram %d)" % [_potes_aqui(), na_hora])
+	perto(Partida.tempo - era, 300.0, 8.0, "e o tempo da fazenda dele andou junto")
+	ok(not Partida.pondo_em_dia and Partida.faturamento == float(parada.fat), "sem mexer no dinheiro de ninguém")
+	var cocho := _da("cercado").racao
+	Rede.visita = parada.duplicate(true)
+	Rede.visita.vivo_em -= 3000.0
+	m.free()
+	_abrir_jogo()
+	ok(cocho > 0.0 and _da("cercado").racao <= 0.0 and m.vacas.all(func(v: Vaca) -> bool: return not v.produzindo()), "dono fora há 50 minutos, sem alimentador: a ração dele acabou, e a visita vê as vacas paradas")
+	await passos(1)
+	Rede.lembrar_visita()
+	ok(absf(Rede.vistas[beto_id].quando - Rede.agora()) < 2.0, "o que a visita viu fica guardado com a hora em que ela saiu")
+
 	# servidor de antes desta versão: não manda a produção
 	var velho := d.duplicate(true)
 	velho.erase("vivo")
@@ -2651,6 +2684,213 @@ func _vizinha_com_servidor() -> void:
 	m.free()
 	_abrir_jogo()
 	ok(potes > 0 and _potes_aqui() == potes, "e quem volta acha o que tinha visto (%d potes)" % potes)
+
+
+# ------------------------------------------------------------------ a fazenda que não para
+
+## Espera a fazenda alcançar o relógio.
+func _em_dia() -> void:
+	await passos(0.1)
+	while m.ausente.ativo:
+		await get_tree().process_frame
+	await passos(0.1)
+
+
+## Fecha o jogo, deixa o tempo passar e abre de novo.
+func _fechar_por(seg: float) -> void:
+	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	m.free()
+	_pulo += seg
+	_abrir_jogo()
+
+
+func _ausente() -> void:
+	print("A fazenda não para")
+	Rede.relogio = _relogio
+	await novo_mundo(true)
+	perto(Partida.hora(), fmod(_relogio() / 60.0, 24.0), 0.01, "a hora do dia sai do relógio, e não da partida")
+	var hora := Partida.hora()
+	var ate_aqui := Partida.tempo
+	Partida.tempo = 5000.0
+	perto(Partida.hora(), hora, 0.01, "duas fazendas de idades diferentes veem o mesmo sol")
+	Partida.tempo = Dados.DIA_S * 2.0
+	ok(Partida.dia() == 3, "o dia conta desde o começo da fazenda (dia %d)" % Partida.dia())
+	Partida.tempo = ate_aqui
+	ok(Partida.dia() == 1, "e a fazenda nova está no dia 1")
+
+	# a mesma fábrica, 5 minutos: com o jogo aberto e com ele fechado
+	var fez := []
+	for fechado in [false, true]:
+		await _fabrica()
+		m.caminhao.recarregar(70)
+		await passos(2)
+		if fechado:
+			_fechar_por(300.0)
+			perto(Partida.tempo, 2.0, 0.3, "na tela de início a partida ainda é a do arquivo")
+			m.hud.continuar()
+			await _em_dia()
+		else:
+			await passos(300)
+		fez.append([Partida.potes_vendidos + _potes_aqui(), Partida.saldo, Partida.tempo])
+	ok(fez[0][0] >= 110, "em 5 minutos jogando, a fábrica faz uns 50 potes (%d com os 70 do caminhão)" % fez[0][0])
+	perto(fez[1][0], fez[0][0], 4, "com o jogo fechado pelos mesmos 5 minutos, ela faz o mesmo")
+	perto(fez[1][1], fez[0][1], 250, "e o dinheiro é o mesmo: venda, frete, ordenha e ração")
+	perto(fez[1][2], fez[0][2], 1.0, "o tempo da fazenda também")
+	ok("Você ficou 5 min fora" in m.hud._aviso.text and "vendeu 100 potes" in m.hud._aviso.text, "ao voltar, a tela conta o que aconteceu: " + m.hud._aviso.text)
+	perto(Partida.cronometro(), Partida.tempo, 1.5, "e o cronômetro da corrida segue junto")
+	perto(Partida.ausente, 300.0, 1.0, "o servidor vai saber que esse tempo foi sem o jogador")
+
+	# uma hora fora, sem alimentador: a ração dura 20 minutos
+	await _fabrica()
+	await passos(2)
+	var antes := Partida.tempo
+	_fechar_por(3600.0)
+	m.ausente.fatia_ms = 0      # um passo por quadro, para dar tempo de olhar
+	m.hud.continuar()
+	await passos(0.1)
+	ok(m.ausente.ativo and m.hud._em_dia.visible and get_tree().paused, "muito tempo fora: as contas são feitas aos poucos, com o aviso na tela")
+	ok(m.salvar(), "fechar o jogo no meio das contas salva o que já foi feito")
+	m.ausente.fatia_ms = 10
+	await _em_dia()
+	ok(not m.ausente.ativo and not m.hud._em_dia.visible and not get_tree().paused, "e depois o jogo volta")
+	perto(Partida.tempo - antes, 3600.0, 3.0, "a fazenda andou a hora inteira")
+	ok(m.pecas.all(func(p: Peca) -> bool: return p.tipo != "cercado" or p.racao <= 0.0), "a ração acabou no meio, como acabaria com o jogo aberto")
+	ok(Partida.potes_vendidos >= 100 and Partida.potes_vendidos <= 300, "então ela vendeu só o que deu até ali (%d potes)" % Partida.potes_vendidos)
+	ok("1 h 00 min" in m.hud._aviso.text and "a ração acabou" in m.hud._aviso.text, "e o resumo avisa: " + m.hud._aviso.text)
+	var vendidos := Partida.potes_vendidos
+	await passos(30)
+	ok(Partida.potes_vendidos == vendidos and Partida.potes_por_minuto() == 0, "de volta, a fábrica segue parada até alguém pôr ração")
+
+	# duas horas fora, com alimentador: a fábrica só para quando uma máquina quebra
+	await _fabrica()
+	for x in [-3, 3]:
+		m.colocar("alimentador", Vector2i(x, 13), 0)
+	ok(m.pecas.all(func(p: Peca) -> bool: return p.tipo != "cercado" or m.tem_alimentador(p)), "as 4 plataformas têm alimentador")
+	await passos(2)
+	_fechar_por(7200.0)
+	m.hud.continuar()
+	await _em_dia()
+	ok(Partida.potes_vendidos == 400 and m.quebradas().size() == 1, "ela vende até uma máquina quebrar, aos $ 50 mil (%d potes, %d quebrada)" % [Partida.potes_vendidos, m.quebradas().size()])
+	ok("1 máquina quebrou" in m.hud._aviso.text and "ração" not in m.hud._aviso.text, "e o resumo conta: " + m.hud._aviso.text)
+	m.quebradas()[0].quebrada = false
+	await passos(40)
+	ok(Partida.potes_por_minuto() > 0, "consertada, volta a produzir")
+
+	# o caminhão sai no meio: os potes esperam na ponta da esteira, e nenhum se perde
+	await _fabrica()
+	m.caminhao.recarregar(96)
+	await passos(2)
+	var havia := Partida.potes_vendidos + _potes_aqui()
+	_fechar_por(52.0)
+	m.hud.continuar()
+	await _em_dia()
+	var agora := Partida.potes_vendidos + _potes_aqui()
+	ok(Partida.potes_vendidos == 100 and m.caminhao.fora, "o caminhão encheu e saiu enquanto o jogo estava fechado")
+	ok(agora - havia >= 6 and m.produtos.any(func(p: Produto) -> bool: return p.position.y > 0.65 and p.position.z < -5.0), "os potes feitos depois esperam na ponta da esteira (%d novos)" % (agora - havia))
+	await passos(45)
+	ok(m.caminhao.potes >= 3 and not m.caminhao.fora and m.no_chao == 0, "e sobem quando ele volta (%d no caminhão, %d no chão)" % [m.caminhao.potes, m.no_chao])
+
+	# curvas: 1 pote em cada 20 passagens escorrega, também com o jogo fechado
+	for firme in [false, true]:
+		await _fabrica()
+		for z in range(-5, -8, -1):
+			m.retirar(m.chao[Vector2i(0, z)])
+		for c: Array in [[0, -5, 1], [1, -5, 1], [2, -5, 0], [2, -6, 0], [2, -7, 0]]:
+			m.colocar("esteira", Vector2i(c[0], c[1]), c[2])
+		for x in [-3, 3]:
+			m.colocar("alimentador", Vector2i(x, 13), 0)
+		ok(m.docas.size() == 1, "a esteira com duas curvas entrega no caminhão")
+		if firme:
+			_aprender(["coleta", "firme"])
+		await passos(2)
+		_fechar_por(600.0)
+		m.hud.continuar()
+		await _em_dia()
+		var no_chao: int = m.produtos.filter(func(p: Produto) -> bool: return p.position.y < 0.65).size()
+		if firme:
+			ok(no_chao == 0 and Partida.potes_vendidos + m.caminhao.potes >= 95, "com a skill Esteira firme, nenhum cai")
+		else:
+			ok(no_chao >= 8 and no_chao <= 11 and m.produtos.all(func(p: Produto) -> bool: return p.position.y > 0.65 or p.caindo), "em 100 potes e 2 curvas, 10 escorregam para o chão (%d)" % no_chao)
+			ok(Partida.potes_vendidos + m.caminhao.potes >= 85, "e os outros chegam ao caminhão (%d)" % (Partida.potes_vendidos + m.caminhao.potes))
+
+	# sem esteira, os potes se empilham na saída até não caber mais
+	await novo_mundo()
+	m.prender_vaca(m.vacas[0], m.pecas[0])
+	await passos(2)
+	_fechar_por(900.0)
+	m.hud.continuar()
+	await _em_dia()
+	ok(m.produtos.size() >= 25 and m.caminhao.potes == 0 and Partida.potes_vendidos == 0, "fábrica do começo, sem esteira: os potes ficam empilhados na saída (%d)" % m.produtos.size())
+	ok("A fazenda fez %d potes. Eles estão na saída da embaladora" % m.produtos.size() in m.hud._aviso.text, "e o resumo diz onde eles estão: " + m.hud._aviso.text)
+	m.soltar_vaca(m.vacas[0])
+	m.vacas[0].position = m.ENTRADA
+	await passos(40)
+	_fechar_por(300.0)
+	m.hud.continuar()
+	await _em_dia()
+	ok("A fazenda ficou parada: não há vaca dando leite" in m.hud._aviso.text, "fábrica parada: o resumo diz por quê (%s)" % m.hud._aviso.text)
+
+	# voltar de uma visita é como abrir o jogo: a fábrica andou o tempo da visita
+	await _fabrica()
+	await passos(2)
+	havia = Partida.potes_vendidos + _potes_aqui()
+	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	m.free()
+	_pulo += 180.0
+	Rede.voltou = true
+	_abrir_jogo()
+	await _em_dia()
+	ok(Partida.jogando and Partida.potes_vendidos + _potes_aqui() - havia >= 25, "na volta de 3 minutos de visita, a fábrica fez os potes desses 3 minutos (%d)" % (Partida.potes_vendidos + _potes_aqui() - havia))
+	ok("Você ficou 3 min fora" in m.hud._aviso.text, "e o aviso da volta conta isso: " + m.hud._aviso.text)
+
+	# o computador dormiu com o jogo aberto, ou o jogo travou por um instante
+	antes = Partida.tempo
+	_pulo += 40.0
+	await _em_dia()
+	perto(Partida.tempo - antes, 40.2, 0.5, "o relógio pulou com o jogo aberto: a fazenda alcança")
+	_pulo -= 3000.0
+	await passos(1)
+	antes = Partida.tempo
+	_pulo += 30.0
+	await _em_dia()
+	perto(Partida.tempo - antes, 30.2, 0.5, "relógio do computador acertado para trás não trava a fazenda")
+
+	# partida salva antes desta versão: não tem a hora em que parou
+	var velha := Salvo.fotografar(m)
+	velha.partida.erase("em")
+	velha.partida.erase("ausente")
+	Salvo.guardar(velha, true)
+	antes = Partida.tempo
+	m.free()
+	_pulo += 500.0
+	_abrir_jogo()
+	m.hud.continuar()
+	await _em_dia()
+	perto(Partida.tempo - antes, 0.2, 0.3, "partida de antes desta versão, com o relógio dos testes: segue de onde parou")
+
+	# na corrida do ranking, só com o servidor que sabe conferir. Até lá, o tempo fica guardado
+	Rede.servidor = "http://127.0.0.1:9"
+	Rede._espera_versao = 1e9
+	Rede.sabe_ausente = false
+	antes = Partida.tempo
+	_fechar_por(400.0)
+	m.hud.continuar()
+	await _em_dia()
+	perto(Partida.tempo - antes, 0.2, 0.3, "servidor antigo: a fazenda espera, para a partida não sair do ranking")
+	await passos(9)
+	ok("O tempo que você ficou fora está guardado" in m.hud._aviso.text + " ".join(m.hud._avisos), "e a tela explica que o tempo está guardado")
+	antes += 9.0
+	Rede.sabe_ausente = true
+	await _em_dia()
+	perto(Partida.tempo - antes, 400.5, 1.5, "quando o servidor passa a aceitar, ela anda tudo o que ficou guardado")
+	Rede.sabe_ausente = false
+	Partida.fora = "internet"
+	antes = Partida.tempo
+	_pulo += 100.0
+	await _em_dia()
+	perto(Partida.tempo - antes, 100.2, 0.5, "fora do ranking, não há o que esperar")
+	Rede.servidor = ""
+	Rede.relogio = Time.get_unix_time_from_system
 
 
 # ------------------------------------------------------------------ a porta da fazenda
@@ -4124,7 +4364,7 @@ func _codigo_com_servidor() -> void:
 	var tf: TelaFazendas = m.hud._fazendas
 	m.hud.abrir_fazendas(true)
 	await tf.atualizar()
-	ok("o cronômetro da corrida continua" in tf._estado.text, "a lista avisa que o cronômetro não para (%s)" % tf._estado.text)
+	ok("continua trabalhando" in tf._estado.text and "o cronômetro da corrida também" in tf._estado.text, "a lista avisa que a fábrica e o cronômetro não param (%s)" % tf._estado.text)
 	m.hud.abrir_fazendas(false)
 	ok(await Rede.visitar(ana.sha256_text().left(24)) == "" and _recarregou, "a Rita vai até a Ana")
 	m.free()
@@ -4133,4 +4373,4 @@ func _codigo_com_servidor() -> void:
 	await get_tree().process_frame
 	ok(m.visitando and m.hud._crono.is_visible_in_tree() and m.hud._crono.text.begins_with("1:00:"), "na visita, o cronômetro da minha partida continua à vista (%s)" % m.hud._crono.text)
 	m.hud.abrir_menu()
-	ok("cronômetro da corrida continua" in m.hud._t_texto.text, "e o menu lembra disso")
+	ok("continua trabalhando" in m.hud._t_texto.text and "o cronômetro da corrida também" in m.hud._t_texto.text, "e o menu lembra disso")

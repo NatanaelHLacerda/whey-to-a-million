@@ -328,35 +328,46 @@ def planta_certa(p):
 
 # ------------------------------------------------------------------ andamento da partida
 
-def conferir(par, versao, crono, tempo, fat, ms):
+def conferir(par, versao, crono, tempo, fat, ms, ausente=0):
     """Compara o que o jogo diz com o que o servidor já sabia. Devolve a partida atualizada; `motivo`, se
     houver, tira a partida do ranking de vez.
     crono: o cronômetro do ranking, que não para na pausa nem com o jogo fechado. O início dele fica marcado aqui, no
     primeiro sinal, e dali em diante vale o relógio do servidor.
-    tempo: segundos com a fazenda andando. Serve para conferir o faturamento e o tempo jogado sem internet."""
+    tempo: quanto a fazenda já andou. Serve para conferir o faturamento e o tempo jogado sem internet.
+    ausente: quanto desse tempo, desde o começo da partida, a fazenda andou sem o jogador (jogo fechado, visita). O que
+    cresceu desde o último sinal não conta como jogo sem internet, mas só rende o que a fábrica daquele sinal conseguiria:
+    ausente, ninguém constrói. Vem somado desde o começo para um sinal cuja resposta se perdeu não contar duas vezes."""
     p = dict(par) if par else {"versao": versao, "tempo": 0, "fat": 0, "visto": ms, "fora_ms": 0, "potes": 0, "motivo": "", "pts": 0, "sk_n": 0}
     andou = tempo - int(p["tempo"])
     real = ms - int(p["visto"])
     motivo = p["motivo"]
     fora = int(p["fora_ms"])
     inicio = int(p.get("inicio", ms - max(crono, tempo)))
+    soma = max(ausente, int(p.get("ausente", 0)))
+    ausente = soma - int(p.get("ausente", 0)) if par else 0
     if par:
         if versao != p["versao"]:
             motivo = motivo or "versao"
-        elif andou < -VOLTA_MS:
+        elif andou < -VOLTA_MS or ausente > max(0, andou) + VOLTA_MS:
+            # o arquivo antigo do jogo novo alcança o relógio, e o tempo dele não volta: quem entrega é a ausência, maior que o tempo desde o último sinal
             motivo = motivo or "voltou"
-        elif andou > real + ADIANTE_MS:
+        elif andou > real + ADIANTE_MS and tempo > ms - inicio + ADIANTE_MS:      # a fazenda que ficou para trás pode alcançar o relógio da corrida, mas não passar dele
             motivo = motivo or "relogio"
-    if andou > TRECHO_MS:
-        fora += andou
+    ausente = min(ausente, max(0, andou))
+    perto = andou - ausente
+    if perto > TRECHO_MS:
+        fora += perto
     if fora > SEM_INTERNET_MS:
         motivo = motivo or "internet"
-    potes = int(p["potes"]) + ppm_maximo(CAPITAL + max(fat, int(p["fat"])), pontos_com(max(fat, int(p["fat"])))) * max(0, andou) // 60       # em milésimos de pote
+    antes = int(p["fat"])
+    # o que deu para vender e investir entre o último sinal e a saída do jogador: no máximo, os 10 minutos que valem sem internet
+    saida = min(max(fat, antes), antes + POTE * ppm_maximo(CAPITAL + antes, pontos_com(antes)) * SEM_INTERNET_MS // 60_000)
+    potes = int(p["potes"]) + (ppm_maximo(CAPITAL + max(fat, antes), pontos_com(max(fat, antes))) * max(0, perto) + ppm_maximo(CAPITAL + saida, pontos_com(saida)) * ausente) // 60       # em milésimos de pote
     if fat > POTE * (potes / 1000 + 40):
         motivo = motivo or "faturamento"
     # sem internet no fim, o tempo que o jogo diz só vale até onde dá para conferir: o último sinal mais o que foi jogado depois
     crono = min(ms - inicio, max(crono, int(p["visto"]) - inicio + max(0, andou) - ADIANTE_MS if par else tempo))
-    p.update(inicio=inicio, crono=crono, tempo=max(tempo, int(p["tempo"])), fat=max(fat, int(p["fat"])), visto=ms, fora_ms=fora, potes=potes, motivo=motivo)
+    p.update(inicio=inicio, crono=crono, tempo=max(tempo, int(p["tempo"])), fat=max(fat, int(p["fat"])), visto=ms, fora_ms=fora, potes=potes, motivo=motivo, ausente=soma)
     return p
 
 
@@ -380,7 +391,7 @@ def andamento(d, terminar=None):
         if antes and antes.get("fim"):
             return jog, partida, antes, False
         ms = int(agora() * 1000)
-        p = conferir(antes, versao, crono, tempo, fat, ms)
+        p = conferir(antes, versao, crono, tempo, fat, ms, inteiro(d, "ausente", 0, 10 ** 12) if "ausente" in d else 0)
         soma_a, soma_b = medir(p, d, antes)
         listar = bool(soma_a or soma_b) and not p.get("listada")      # dá para aceitar as métricas no meio da partida
         if listar:
@@ -1087,7 +1098,7 @@ def quantos_mapas():
 
 def site(_q=None):
     i = pegar("SITE", certo=False) or {}
-    return {"site": i.get("url", ""), "versao": i.get("versao", "")}
+    return {"site": i.get("url", ""), "versao": i.get("versao", ""), "ausente": True}      # ausente: este servidor confere a fazenda que andou com o jogo fechado
 
 
 _exigida = {"t": -1e9, "v": ""}

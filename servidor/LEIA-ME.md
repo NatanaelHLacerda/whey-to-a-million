@@ -54,7 +54,8 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 ## Visitas
 
 - **Como funciona:** com gente na mesma fazenda, cada jogo manda por onde o jogador andou e recebe o caminho dos outros, uma vez por segundo. Sozinho, uma vez a cada 6 segundos.
-- **A produção:** junto da planta vai `vivo`, com o leite, os potes, os caminhões e a hora do dia (`../scripts/vivo.gd`). O jogo manda de 2 em 2 minutos, de 8 em 8 segundos com visita, e ao sair. Com o dono fora, a fazenda fica como ele a deixou, e cada visita vê a sua continuação.
+- **A produção:** junto da planta vai `vivo`, com o leite, os potes, os caminhões e a hora do dia (`../scripts/vivo.gd`). O jogo manda de 2 em 2 minutos, de 8 em 8 segundos com visita, e ao sair. Com o dono fora, a fazenda não para: a visita recebe a produção com a hora em que ela foi mandada (`v`), e o jogo dela anda a fazenda até agora (`../scripts/ausente.gd`).
+- **O tempo:** é um só para todos. A fazenda de cada um segue o relógio também com o jogo fechado: ao abrir, o jogo faz as contas do tempo que passou e manda no sinal quanto da partida foi sem o jogador (`ausente`, somado desde o começo). O servidor não conta esse trecho como jogo sem internet, mas só aceita nele o que a fábrica do último sinal conseguiria fazer. `GET /site` responde `"ausente": true` para o jogo saber que este servidor confere isso; com um servidor de antes da 0.27, a partida que ainda corre no ranking guarda o tempo e só o anda depois.
 - **Quanto custa:** perto de 1 centavo de dólar por jogador a cada hora com companhia, pelos preços da AWS em São Paulo de dezembro de 2026.
 - **Limite:** 40 notícias por segundo, ou seja, umas 40 pessoas em visita ao mesmo tempo. Passando disso, alguns movimentos falham. Para aumentar, mude `POST /sala` em `modelo_base.yaml`.
 - **Nome ofensivo:** a página de métricas mostra as fazendas abertas e troca o nome por um neutro.

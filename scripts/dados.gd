@@ -91,8 +91,12 @@ const VOZ_ALCANCE := 10.0          # metros. O servidor entrega até 2 metros a 
 
 # Terreno e relógio: 1 minuto real = 1 hora no jogo
 const LADO := 100
-const HORA_INICIAL := 6.0
 const SEGUNDOS_POR_HORA := 60.0
+const DIA_S := 24.0 * SEGUNDOS_POR_HORA      # o dia da fazenda: 24 minutos de verdade, na mesma hora para todos os jogadores
+const EM_DIA_S := 2.0              # a fazenda segue o relógio. Mais atrasada que isto (jogo fechado, visita, computador dormindo), ela é posta em dia
+const EM_DIA_CURTO_S := 600.0      # até aqui, de uma vez só. Mais que isto, aos poucos, com um aviso na tela
+const EM_DIA_VISITA_S := 3600.0    # na fazenda vizinha, com o dono fora: o que importa é como ela está agora
+const EM_DIA_AVISO_S := 45.0       # ausência menor que esta não merece resumo
 
 # Escolhas do protótipo: o GDD não define estes valores
 const RECEPTOR_L := 600.0        # leite que cabe parado em um receptor

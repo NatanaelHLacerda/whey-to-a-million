@@ -35,6 +35,11 @@ func passo(dt: float) -> void:
 	var gesto := "Armature|Walk" if segurado else "Armature|Idle"
 	if _anima.current_animation != gesto:
 		_anima.play(gesto, 0.3)
+	produzir(dt)
+
+
+## Só a conta do leite, sem o desenho: serve também para a fazenda que anda sem ninguém olhando.
+func produzir(dt: float) -> void:
 	if cercado and cercado.racao > 0.0:
 		sem_racao = 0.0
 	elif cercado and cercado.falta == "":

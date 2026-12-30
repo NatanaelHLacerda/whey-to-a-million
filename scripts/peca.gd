@@ -153,6 +153,20 @@ func vagas_para(raca: String) -> int:
 # ------------------------------------------------------------------ produção
 
 func passo(dt: float) -> void:
+	trabalhar(dt)
+	if tipo == "receptor":
+		for v in _niveis:
+			v.scale.y = maxf(0.02, estoque / Dados.RECEPTOR_L)
+	elif tipo == "cercado":
+		_racao_malha.scale.y = maxf(0.03, racao / Dados.COCHO_S)
+	if _volante and _ativo > 0.0:
+		_volante.rotate_x(dt * 2.5)
+	if _lampada:
+		_mudar_luz(Luz.PARADA if parada() else Luz.SOLTA if falta != "" else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
+
+
+## Só as contas, sem o desenho: serve também para a fazenda que anda sem ninguém olhando. A embaladora de lá é outra: veja Ausente.
+func trabalhar(dt: float, embala := true) -> void:
 	var fez := false
 	if not parada() and falta == "":
 		match tipo:
@@ -166,20 +180,14 @@ func passo(dt: float) -> void:
 					fez = true
 			"posto": fez = _passo_posto(dt)
 			"maquina": fez = _passo_maquina(dt)
-			"embaladora": fez = _passo_embaladora(dt)
+			"embaladora":
+				if embala:
+					fez = _passo_embaladora(dt)
 	_ativo = 1.0 if fez else maxf(0.0, _ativo - dt)
 	_vazao = lerpf(_vazao, _litros / dt, minf(1.0, dt * 2.0))
 	_litros = 0.0
 	if tipo == "receptor":
 		_ativo = 1.0 if estoque > 0.0 else 0.0
-		for v in _niveis:
-			v.scale.y = maxf(0.02, estoque / Dados.RECEPTOR_L)
-	elif tipo == "cercado":
-		_racao_malha.scale.y = maxf(0.03, racao / Dados.COCHO_S)
-	if _volante and _ativo > 0.0:
-		_volante.rotate_x(dt * 2.5)
-	if _lampada:
-		_mudar_luz(Luz.PARADA if parada() else Luz.SOLTA if falta != "" else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
 
 
 func _litros_por_s() -> float:

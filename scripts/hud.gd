@@ -89,6 +89,9 @@ var _falas: Control
 var _ouvi: Label               # última fala ouvida
 var _ouvi_t := 0.0
 var _antes := []               # tela para onde o "Voltar" leva
+var _em_dia: ColorRect         # por cima de tudo, enquanto a fazenda anda o tempo em que o jogador esteve fora
+var _em_dia_t: Label
+var _em_dia_b: ProgressBar
 
 
 func _ready() -> void:
@@ -114,6 +117,7 @@ func _ready() -> void:
 	add_child(_entre)
 	_atualize = TelaAtualizar.new(self)
 	add_child(_atualize)
+	_montar_em_dia()
 	_aberto = TelaAberto.new(self)
 	add_child(_aberto)
 	Rede.mudou.connect(_pintar_vitoria)
@@ -134,7 +138,7 @@ func _ready() -> void:
 	if Partida.tempo > 0.0:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
-		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey e fature $ 1.000.000 no menor tempo que puder.\n\nO cronômetro começa agora e não para mais, nem com o jogo fechado.", "Começar")
+		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey e fature $ 1.000.000 no menor tempo que puder.\n\nO cronômetro começa agora e não para mais. A fazenda também não: ela continua trabalhando com o jogo fechado.", "Começar")
 	if Rede.nuvem.trouxe:
 		Rede.nuvem.trouxe = false
 		nota_inicial("Esta é a partida da sua conta, que você jogou em outro computador.")
@@ -148,6 +152,39 @@ func _ready() -> void:
 	Rede.voltou = false
 	if Rede.ligada() and not Rede.respondeu and not _aberto.visible and not _entre.visible and Rede.achada.is_empty() and not Rede._falta_conta():
 		_jogador.abrir()
+
+
+func _montar_em_dia() -> void:
+	_em_dia = ColorRect.new()
+	_em_dia.color = Color(NAVY, 0.92)
+	_em_dia.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_em_dia.visible = false
+	add_child(_em_dia)
+	var c := CenterContainer.new()
+	_em_dia.add_child(c)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var v := VBoxContainer.new()
+	v.custom_minimum_size.x = 620
+	v.add_theme_constant_override("separation", 18)
+	c.add_child(v)
+	_rotulo(v, "A FAZENDA NÃO PAROU", 36, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER).add_theme_font_override("font", Estilo.forte())
+	_em_dia_t = _rotulo(v, "", 19, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_em_dia_b = ProgressBar.new()
+	_em_dia_b.max_value = 1.0
+	_em_dia_b.show_percentage = false
+	_em_dia_b.custom_minimum_size.y = 14
+	v.add_child(_em_dia_b)
+
+
+## A fazenda trabalhou enquanto o jogador esteve fora, e as contas desse tempo estão sendo feitas. parte: de 0 a 1; negativa = acabou.
+func em_dia(parte: float) -> void:
+	_em_dia.visible = parte >= 0.0
+	if parte >= 0.0:
+		_em_dia_b.value = parte
+		_em_dia_t.text = "Ela trabalhou enquanto você esteve fora.\nFazendo as contas desse tempo: %d%%" % int(parte * 100.0)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif Partida.jogando and not _tela.visible and not _janela_aberta() and not longe:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## Outra janela gravou a partida depois que esta abriu: a dela é a mais nova.
@@ -1022,7 +1059,7 @@ func _voltar() -> void:
 func abrir_menu(extra := "") -> void:
 	_premio = 0
 	if mundo.visitando:
-		mostrar_tela("VISITA", "Você está na fazenda de %s.\nA sua fábrica está salva e parada%s." % [Rede.visita.nome, ", mas o cronômetro da corrida continua" if Rede.meu_inicio > 0.0 else ""], "Continuar a visita", true)
+		mostrar_tela("VISITA", "Você está na fazenda de %s.\nA sua fábrica continua trabalhando enquanto você está aqui%s." % [Rede.visita.nome, ", e o cronômetro da corrida também" if Rede.meu_inicio > 0.0 else ""], "Continuar a visita", true)
 		_t_nova.text = "Voltar para a minha fazenda"
 		_t_visitar.text = "Visitar outra fazenda"
 		_t_dados.visible = false
@@ -1134,6 +1171,10 @@ func _abrir(painel: Control, abrir: bool) -> void:
 
 
 func _input(e: InputEvent) -> void:
+	if _em_dia.visible:      # as contas levam alguns segundos: nada mais responde até lá
+		if e is InputEventKey:
+			get_viewport().set_input_as_handled()
+		return
 	if _aberto.visible:
 		if e is InputEventKey:
 			get_viewport().set_input_as_handled()
@@ -1258,12 +1299,14 @@ func chegar() -> void:
 
 
 ## Cada aviso fica 3 segundos. Com outro esperando, passa a vez depois de 1,8.
-func avisar(t: String) -> void:
+func avisar(t: String, seg := AVISO_S) -> void:
+	if Partida.pondo_em_dia:      # o que aconteceu com o jogador fora vem num resumo só, no fim
+		return
 	var venda := t.begins_with("Venda:")      # são muitas: só a última interessa, e ela não segura as outras
-	if _aviso_t <= 0.0 or t == _aviso.text or venda and _aviso.text.begins_with("Venda:"):
+	if _aviso_t <= 0.0 or t == _aviso.text or seg > AVISO_S or venda and _aviso.text.begins_with("Venda:"):
 		_aviso.text = t
-		if _avisos.is_empty():
-			_aviso_t = AVISO_S
+		if _avisos.is_empty() or seg > AVISO_S:
+			_aviso_t = seg
 	elif t not in _avisos:
 		if venda:
 			_avisos.assign(_avisos.filter(func(x: String) -> bool: return not x.begins_with("Venda:")))

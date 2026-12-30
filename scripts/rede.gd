@@ -58,6 +58,8 @@ var meu_inicio := 0.0                    # quando a minha partida começou, enqu
 var voltou := false                      # acabou de voltar de uma visita
 var resultado := ""                      # o que aconteceu com o último tempo enviado
 var relogio := Time.get_unix_time_from_system      # os testes trocam
+var desvio := 0.0                        # a hora do servidor menos a deste computador: é com ela que o sol nasce igual para todos
+var sabe_ausente := false                # o servidor já aceita, no ranking, a fazenda que andou com o jogo fechado
 var limite := 10.0                       # segundos à espera de uma resposta
 var recarregar := func() -> void: get_tree().reload_current_scene()      # os testes trocam
 var mundo: Node3D
@@ -126,12 +128,26 @@ func lancador() -> String:
 	return ""
 
 
+## A hora de todos os jogadores: a deste computador, acertada pela do servidor.
+func agora() -> float:
+	return relogio.call() + desvio
+
+
+## A fazenda pode andar o tempo em que ninguém jogou? Na corrida do ranking, só depois que o servidor souber conferir isso:
+## o de antes tiraria a partida do ranking. Até lá o tempo fica guardado, e a fazenda o anda quando puder.
+func pode_ausente() -> bool:
+	return not ligada() or sabe_ausente or Partida.fora != "" or Partida.mudou_versao or Partida.tempo_final > 0.0
+
+
 func _ver_versao() -> void:
 	_espera_versao = Dados.VERSAO_S
 	var r := await _pedir("/site")
 	if r.codigo != 200:
 		_espera_versao = Dados.SINAL_S
 		return
+	if r.dados.get("ausente", false) and not sabe_ausente:
+		sabe_ausente = true
+		gravar()
 	var s := str(r.dados.get("site", ""))
 	if s.begins_with("https://"):
 		site = s.trim_suffix("/")
@@ -466,7 +482,7 @@ func carregar() -> void:
 	var lido := _lido(arquivo)
 	if gaveta != "" and lido[1] == 0:      # conta nova aqui: do computador, só o que é do aparelho
 		var do_computador := _lido(_comum[0])[0] as ConfigFile
-		for k: String in ["aparelho", "volume_voz", "minima", "site"]:
+		for k: String in ["aparelho", "volume_voz", "minima", "site", "sabe_ausente"]:
 			if do_computador.has_section_key("jogador", k):
 				(lido[0] as ConfigFile).set_value("jogador", k, do_computador.get_value("jogador", k))
 	perdeu = lido[1] == 0 and (FileAccess.file_exists(arquivo) or FileAccess.file_exists(arquivo + ".copia"))
@@ -495,6 +511,7 @@ func carregar() -> void:
 	compra = c.get_value("jogador", "compra", "")
 	minima = c.get_value("jogador", "minima", "")
 	site = c.get_value("jogador", "site", "")
+	sabe_ausente = sabe_ausente or c.get_value("jogador", "sabe_ausente", false)      # é do servidor, e não de quem joga: trocar de conta não apaga
 	if chave.length() != 64:
 		chave = Crypto.new().generate_random_bytes(32).hex_encode()
 	conta = c.get_value("jogador", "conta", "")
@@ -508,7 +525,7 @@ func carregar() -> void:
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "conta", "acesso_de", "outro", "recusou"]:
+	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "sabe_ausente", "conta", "acesso_de", "outro", "recusou"]:
 		c.set_value("jogador", k, get(k))
 	c.set_value("jogador", "inteiro", true)      # o último: se falta, o arquivo foi cortado
 	_trocar_arquivo(c.encode_to_text())
@@ -680,11 +697,13 @@ func _process(_dt: float) -> void:
 		_espera_mapa -= d
 		if _espera_mapa <= 0.0:
 			_tirar_mapa()
-	if not Partida.jogando or d > 5.0:       # na tela de início, ou o computador dormiu
+	if not Partida.jogando or d > 5.0 or Partida.pondo_em_dia:       # na tela de início, o computador dormiu, ou a fazenda ainda está alcançando o relógio
 		return
 	_quadros += 1
 	_quadros_s += d
 	_espera -= d
+	if Partida.atraso() > Dados.EM_DIA_S and pode_ausente():      # a fazenda vai alcançar o relógio agora: o sinal espera, para ir com a conta certa
+		return
 	if _espera <= 0.0 and not _ocupado and Partida.tempo_final <= 0.0 and _envia():
 		_sinal()
 	if mapa and soube_mapa and visita.is_empty() and not _mapa_indo and not _sem_mapas:
@@ -722,6 +741,8 @@ func _tirar_mapa() -> void:
 
 func _corpo() -> Dictionary:
 	var c := {"chave": chave, "partida": Partida.numero, "versao": Partida.versao, "tempo": roundi(Partida.cronometro() * 1000.0), "jogo": roundi(Partida.tempo * 1000.0), "fat": roundi(Partida.faturamento), "salto": true}      # salto: só o servidor de antes da 0.15 lê
+	if Partida.ausente > 0.0:      # o quanto disso a fazenda andou sem o jogador, desde o começo da partida
+		c.ausente = roundi(Partida.ausente * 1000.0)
 	# partida de outra versão: o 1º sinal só apresenta a partida, para não contar pontos antigos como se fossem de agora
 	if metrica and not (_salto and Partida.mudou_versao):
 		c.metrica = {"gargalo": mundo.gargalo(), "produtos": mundo.produtos.size(), "skills": Partida.skills.duplicate()}
@@ -860,6 +881,7 @@ func ver_fazenda(quem: String, senha := "") -> Dictionary:
 			d[k] = d[k].map(func(n: float) -> int: return int(n))
 		for k: String in ["fat", "missao", "v"]:
 			d[k] = int(d[k])
+		d.vivo_em = d.v / 1000.0      # quando o dono mandou esta produção, pelo relógio do servidor
 	return d
 
 
@@ -908,7 +930,7 @@ func lembrar_visita() -> void:
 	if visita.is_empty() or not is_instance_valid(mundo) or not mundo.visitando:
 		return
 	vistas.erase(visita.jogador)
-	vistas[visita.jogador] = {"v": mundo.sala._v, "de": mundo.sala._retrato(), "vivo": Vivo.fotografar(mundo)}
+	vistas[visita.jogador] = {"v": mundo.sala._v, "de": mundo.sala._retrato(), "vivo": Vivo.fotografar(mundo), "quando": agora()}
 	if vistas.size() > VISTAS_MAX:
 		vistas.erase(vistas.keys()[0])
 
@@ -918,7 +940,7 @@ func com_o_que_vi(d: Dictionary) -> Dictionary:
 	var antes: Dictionary = vistas.get(d.jogador, {})
 	if antes.is_empty() or (d.has("vivo") and int(antes.v) != int(d.v)):
 		return d
-	return d.merged({"vivo": antes.vivo, "vivo_de": antes.de}, true)
+	return d.merged({"vivo": antes.vivo, "vivo_de": antes.de, "vivo_em": antes.quando}, true)
 
 
 ## O jogo vai fechar: as visitas continuam vendo a produção como ela está agora.
@@ -993,6 +1015,7 @@ func _pedir(rota: String, corpo = null) -> Dictionary:
 	if relogio.get_object() != Time:
 		cab.append("X-Agora: %.3f" % relogio.call())
 	var r := nada
+	var saiu: float = relogio.call()
 	if h.request(servidor + rota, cab, HTTPClient.METHOD_GET if corpo == null else HTTPClient.METHOD_POST, "" if corpo == null else JSON.stringify(corpo)) == OK:
 		var v: Array = await h.request_completed
 		if v[0] == HTTPRequest.RESULT_SUCCESS:
@@ -1000,9 +1023,27 @@ func _pedir(rota: String, corpo = null) -> Dictionary:
 			var j := JSON.new()
 			if j.parse((v[3] as PackedByteArray).get_string_from_utf8()) == OK and j.data is Dictionary:
 				r = {"codigo": v[1], "dados": j.data}
+				_acertar_relogio(v[2], saiu)
 	h.queue_free()
 	conferir(r, rota)
 	return r
+
+
+## Toda resposta traz a hora do servidor, com precisão de 1 segundo. Diferença pequena é só o caminho da resposta.
+func _acertar_relogio(cab: PackedStringArray, saiu: float) -> void:
+	if relogio.get_object() != Time:      # nos testes, o relógio é outro
+		return
+	for l: String in cab:
+		if l.to_lower().begins_with("date:"):
+			var p := l.substr(5).strip_edges().split(" ", false)      # Wed, 30 Dec 2026 12:34:56 GMT
+			var mes := ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].find(p[2].to_lower()) + 1 if p.size() >= 5 else 0
+			var hms := p[4].split(":") if mes > 0 else PackedStringArray()
+			if hms.size() == 3:
+				var la := Time.get_unix_time_from_datetime_dict({"year": p[3].to_int(), "month": mes, "day": p[1].to_int(), "hour": hms[0].to_int(), "minute": hms[1].to_int(), "second": hms[2].to_int()})
+				var novo: float = la + 0.5 - (saiu + relogio.call()) / 2.0
+				if absf(novo - desvio) > 1.5:
+					desvio = novo
+			return
 
 
 ## Vão em todo pedido: sem a versão, o servidor recusa.

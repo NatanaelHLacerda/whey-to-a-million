@@ -12,9 +12,12 @@ signal mudou          # compra, skill ou venda: hora de salvar
 
 var saldo: float
 var faturamento: float
-var tempo: float                   # segundos com a fazenda andando: dia e noite, vacas e potes por minuto
+var tempo: float                   # segundos que a fazenda já andou, com o jogo aberto ou fechado: vacas e potes por minuto
 var inicio: float                  # a hora do mundo em que a partida começou. O cronômetro sai daqui e nunca para
 var tempo_final: float             # o cronômetro ao bater a meta, ou 0
+var em: float                      # até que hora do relógio a fazenda já andou. Fechado o jogo, fica para trás; ao voltar, a fazenda é posta em dia
+var ausente: float                 # segundos, desde o começo da partida, que a fazenda andou sem o jogador. Vai no sinal, para o ranking
+var pondo_em_dia := false          # a fazenda está andando agora o tempo em que ninguém olhou
 var jogando: bool
 var visitando := false             # fazenda de outro jogador: as máquinas andam, mas nada conta
 var compradas: Dictionary          # quantas unidades de cada tipo já foram compradas
@@ -45,6 +48,9 @@ func reiniciar() -> void:
 	tempo = 0.0
 	inicio = 0.0
 	tempo_final = 0.0
+	em = 0.0
+	ausente = 0.0
+	pondo_em_dia = false
 	jogando = false
 	compradas = {"posto": 1, "esteira": 0, "tubo": 0, "rapida": 0}      # o posto do começo conta no aumento de 5%. Dos metros, só os pagos
 	metros_gratis = Dados.METROS_GRATIS
@@ -69,13 +75,28 @@ func cronometro() -> float:
 		return maxf(0.0, Rede.relogio.call() - Rede.meu_inicio) if Rede.meu_inicio > 0.0 else 0.0
 	if tempo_final > 0.0:
 		return tempo_final
-	return maxf(tempo, Rede.relogio.call() - inicio) if inicio > 0.0 else tempo
+	return maxf(tempo, agora() - inicio) if inicio > 0.0 else tempo
+
+
+## A hora em que a fazenda está. É a do relógio, menos enquanto ela é posta em dia: aí é a do instante que está sendo refeito.
+func agora() -> float:
+	return em if pondo_em_dia and em > 0.0 else Rede.relogio.call()
+
+
+## Quantos segundos a fazenda está atrás do relógio.
+func atraso() -> float:
+	return Rede.relogio.call() - em if em > 0.0 else 0.0
 
 
 func passo(dt: float) -> void:
 	if inicio <= 0.0:
-		inicio = Rede.relogio.call() - tempo
+		inicio = agora() - tempo
+	if em <= 0.0:
+		em = Rede.relogio.call()
 	tempo += dt
+	em += dt
+	if pondo_em_dia:
+		ausente += dt
 	_gasto_t += dt
 	if _gasto_t >= GASTO_S:
 		_gasto_t = 0.0
@@ -86,13 +107,15 @@ func passo(dt: float) -> void:
 		_produzidos.pop_front()
 
 
-## O jogo começa às 6h do dia 1.
+## Há quantos dias da fazenda esta partida existe. O dia vira à meia-noite, que é a mesma para todos.
 func dia() -> int:
-	return 1 + int((Dados.HORA_INICIAL + tempo / Dados.SEGUNDOS_POR_HORA) / 24.0)
+	var t: float = Rede.agora()
+	return 1 + floori(t / Dados.DIA_S) - floori((t - tempo) / Dados.DIA_S)
 
 
+## O sol é o mesmo para todos os jogadores: sai do relógio do servidor, e não da partida de cada um.
 func hora() -> float:
-	return fmod(Dados.HORA_INICIAL + tempo / Dados.SEGUNDOS_POR_HORA, 24.0)
+	return fmod(Rede.agora() / Dados.SEGUNDOS_POR_HORA, 24.0)
 
 
 func preco(tipo: String, depois := 0) -> float:

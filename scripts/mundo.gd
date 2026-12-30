@@ -33,6 +33,9 @@ var _apagada := false       # partida descartada: não salva mais
 var visitando := false       # estou na fazenda de outro jogador
 var sala: Sala
 var voz: Voz
+var ausente: Ausente         # a fazenda que anda sem ninguém olhando
+var _avisou_espera := false  # já disse que o servidor antigo segura o tempo de quem ficou fora
+var _abriu_em := -1.0        # o tempo da fazenda quando o jogador começou a jogar desta vez
 
 
 func _ready() -> void:
@@ -41,6 +44,8 @@ func _ready() -> void:
 	Partida.visitando = visitando
 	_apagada = visitando       # a fazenda do outro nunca passa por cima da minha partida
 	Partida.quebrou.connect(_quebrar)
+	ausente = Ausente.new(self)
+	add_child(ausente)
 	ceu = Ceu.new()
 	add_child(ceu)
 	_montar_terreno()
@@ -148,6 +153,10 @@ func aplicar_fazenda(d: Dictionary) -> void:
 		var de: Dictionary = d.get("vivo_de", d)
 		var ordem := _pecas_da_planta(de.planta)
 		Vivo.aplicar(self, d.vivo, ordem, _vacas_da_lista(de.vacas, ordem))
+		# o dono saiu há algum tempo: a fazenda dele não parou, e aparece como está agora
+		var idade: float = Rede.agora() - float(d.get("vivo_em", Rede.agora()))
+		if idade > Dados.EM_DIA_S and not ausente.ativo:
+			ausente.andar(minf(idade, Dados.EM_DIA_VISITA_S))
 	if jogador and not novas.is_empty():
 		_soltar_visita()
 
@@ -225,8 +234,22 @@ func _montar_inicio() -> void:
 
 
 func _physics_process(dt: float) -> void:
-	if not Partida.jogando:
+	if not Partida.jogando or ausente.ativo:
 		return
+	if not visitando and Partida.em > 0.0:
+		# o tempo é um só: o que passou com o jogo fechado, numa visita ou com o computador dormindo, a fazenda anda agora
+		var deve := Partida.atraso()
+		if deve < -5.0:      # o relógio do computador voltou
+			Partida.em = Rede.relogio.call()
+		elif deve > Dados.EM_DIA_S and Rede.pode_ausente():
+			ausente.por_em_dia()
+			if ausente.ativo:
+				return
+		elif deve > Dados.EM_DIA_AVISO_S and not _avisou_espera and Partida.tempo - _abriu_em > 8.0:      # deu tempo de o servidor responder
+			_avisou_espera = true
+			Partida.aviso.emit("O servidor do jogo ainda não aceita no ranking a produção feita com o jogo fechado. O tempo que você ficou fora está guardado, e a fazenda o anda assim que ele for atualizado")
+	if _abriu_em < 0.0:
+		_abriu_em = Partida.tempo
 	Partida.passo(dt)
 	for v in vacas:
 		v.passo(dt)
@@ -236,7 +259,7 @@ func _physics_process(dt: float) -> void:
 			for v in p.vacas_ligadas():
 				v.postos += 1
 	for p in _com_passo:
-		if visitando:      # na visita, ninguém cuida do cocho: ele só está vazio se o dono o deixou vazio
+		if visitando and not p.has_meta("racao_do_dono"):      # dono com o jogo antigo, que não diz quanta ração há: o cocho só está vazio se ele o deixou vazio
 			p.racao = 0.0 if p.has_meta("cocho_vazio") else Dados.COCHO_S
 		p.passo(dt)
 	_centralizar_na_esteira()
@@ -272,6 +295,8 @@ func _ver_missao(dt: float) -> void:
 
 ## Salva no fim do passo, quando a compra ou a venda já terminou por inteiro.
 func _pedir_salvar() -> void:
+	if ausente.ativo:      # pondo a fazenda em dia: uma gravação só, no fim
+		return
 	if not _vai_salvar:
 		_vai_salvar = true
 		salvar.call_deferred(false)
@@ -282,6 +307,8 @@ func salvar(agora := true) -> bool:
 	if _apagada or Partida.tempo <= 0.0:
 		return false
 	_sem_salvar = 0.0
+	if ausente.ativo:      # fechou no meio: o que estava só na conta vira pote e carga antes de ir para o arquivo
+		ausente.arrumar()
 	Salvo.esperar()
 	if Salvo.tomada:
 		hud.outra_janela()
@@ -1349,6 +1376,12 @@ func soltar_produto(p: Peca) -> bool:
 			_avisou_limite = Partida.tempo
 			Partida.aviso.emit("%d objetos no chão: recolha para as embaladoras voltarem" % Dados.LIMITE_SOLTOS if no_chao >= Dados.LIMITE_SOLTOS else "%d potes nas esteiras: as embaladoras esperam. Encurte as esteiras ou ponha outro caminhão" % Dados.LIMITE_TOTAL)
 		return false
+	if Partida.pondo_em_dia:      # sem ninguém olhando, o pote vai direto para onde a esteira o levaria
+		return ausente.soltar(p)
+	return por_na_saida(p)
+
+
+func por_na_saida(p: Peca) -> bool:
 	var s := p.saida()
 	var cel := Vector2i(floori(s.x), floori(s.z))
 	var q: Peca = chao.get(cel)

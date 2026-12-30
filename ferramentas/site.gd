@@ -79,7 +79,7 @@ func _fabrica() -> void:
 
 
 func _foto(nome: String, hora: float, de: Vector3, para: Vector3, angulo: float, tam: Vector2i) -> void:
-	Partida.tempo = (hora - 6.0) * Dados.SEGUNDOS_POR_HORA
+	Rede.relogio = func() -> float: return hora * Dados.SEGUNDOS_POR_HORA      # a hora da foto: o sol sai do relógio
 	_cam.fov = angulo
 	_cam.look_at_from_position(de, para)
 	for i in 6:

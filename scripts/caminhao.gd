@@ -124,6 +124,21 @@ func recarregar(n: int) -> void:
 		_empilhar()
 
 
+## Depois de contas feitas sem desenhar (a fazenda que andou sem ninguém olhando): a carga e o lugar voltam a mostrar o que ele tem.
+func refazer() -> void:
+	var n := potes
+	for c in _carga.get_children():
+		c.queue_free()
+	potes = 0
+	recarregar(n)
+	collision_layer = 0 if fora else 1
+	if not fora:
+		if vaga:
+			estacionar(vaga)
+		else:
+			position = VAGA
+
+
 ## Na visita: a carga e a viagem que o dono tem agora. Diferença pequena é só o caminho da notícia, e fica como está.
 func acertar(n: int, viajando: bool, t: float) -> void:
 	if viajando == fora and (absf(relogio - t) < 3.0 if fora else potes == n):
