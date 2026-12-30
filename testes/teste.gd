@@ -2685,6 +2685,32 @@ func _vizinha_com_servidor() -> void:
 	_abrir_jogo()
 	ok(potes > 0 and _potes_aqui() == potes, "e quem volta acha o que tinha visto (%d potes)" % potes)
 
+	# fazenda guardada por um jogo de antes da 0.25, sem a produção, e o dono nunca mais voltou
+	Rede.vistas.clear()
+	Rede.visita = velho.duplicate(true)
+	Rede.visita.vivo_em = Rede.agora() - 300.0
+	m.free()
+	_abrir_jogo()
+	ok(_potes_aqui() >= 6 and absf(Partida.tempo - 300.0) < 8.0, "sem a produção guardada e com o dono fora há 5 minutos: a fazenda fez os potes desses 5 minutos (%d), em vez de recomeçar do zero" % _potes_aqui())
+	ok("saiu há 5 min" in m.chegada and "seguiu trabalhando sozinha" in m.chegada and m.chegada in m.hud._aviso.text + " ".join(m.hud._avisos), "e quem chega é avisado: " + m.chegada)
+	var contas := []
+	for vez in 2:
+		Rede.vistas.clear()
+		Rede.visita = velho.duplicate(true)
+		Rede.visita.vivo_em = Rede.agora() - 61000.0 - vez * 40.0
+		m.free()
+		_abrir_jogo()
+		contas.append(_potes_aqui())
+	ok(contas[0] >= 30 and contas[0] == contas[1] and _da("cercado").racao <= 0.0 and m.vacas.all(func(v: Vaca) -> bool: return not v.produzindo()), "dono fora há 17 horas: a ração acabou, e toda visita acha a mesma fazenda parada, com os mesmos %d potes" % contas[0])
+	ok("saiu há 16 h 5" in m.chegada and "até parar: as vacas estão sem ração" in m.chegada, "e o aviso diz por que ela parou: " + m.chegada)
+	Rede.visita = d.duplicate(true)
+	m.free()
+	_abrir_jogo()
+	ok(m.chegada == "", "com o dono por perto, não há aviso de ausência")
+	Rede.visita = {}
+	ok(not Rede._envia(), "saindo da visita, a fazenda do vizinho que ainda está na memória não vai para o servidor como se fosse minha")
+	Rede.visita = d.duplicate(true)
+
 
 # ------------------------------------------------------------------ a fazenda que não para
 

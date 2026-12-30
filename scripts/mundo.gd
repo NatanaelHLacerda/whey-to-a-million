@@ -34,6 +34,7 @@ var visitando := false       # estou na fazenda de outro jogador
 var sala: Sala
 var voz: Voz
 var ausente: Ausente         # a fazenda que anda sem ninguém olhando
+var chegada := ""            # na visita com o dono fora: o que a fazenda dele fez desde que ele saiu
 var _avisou_espera := false  # já disse que o servidor antigo segura o tempo de quem ficou fora
 var _abriu_em := -1.0        # o tempo da fazenda quando o jogador começou a jogar desta vez
 
@@ -149,14 +150,24 @@ func aplicar_fazenda(d: Dictionary) -> void:
 	casar_ramos()
 	_por_vacas(d.vacas, na_ordem)
 	recalcular()
+	var chegando := jogador == null      # a primeira vez, ao entrar; depois, só o que o dono mudou
+	var idade: float = Rede.agora() - float(d.get("vivo_em", Rede.agora()))
 	if d.has("vivo"):      # a produção pode ser de outra planta: a de quando eu saí daqui
 		var de: Dictionary = d.get("vivo_de", d)
 		var ordem := _pecas_da_planta(de.planta)
 		Vivo.aplicar(self, d.vivo, ordem, _vacas_da_lista(de.vacas, ordem))
 		# o dono saiu há algum tempo: a fazenda dele não parou, e aparece como está agora
-		var idade: float = Rede.agora() - float(d.get("vivo_em", Rede.agora()))
 		if idade > Dados.EM_DIA_S and not ausente.ativo:
 			ausente.andar(minf(idade, Dados.EM_DIA_VISITA_S))
+	elif chegando and idade > Dados.EM_DIA_S:
+		# fazenda guardada por um jogo de antes da 0.25, que não mandava a produção: em vez de recomeçar do zero a cada
+		# visita, ela anda desde que o dono a abriu, com o cocho cheio daquela hora
+		for p in pecas:
+			if p.tipo == "cercado":
+				p.set_meta("racao_do_dono", true)
+		ausente.andar(minf(idade, Dados.EM_DIA_VISITA_S))
+	if chegando and idade >= Dados.EM_DIA_AVISO_S:
+		chegada = ausente.resumo_visita(str(d.get("nome", "O dono")), idade)
 	if jogador and not novas.is_empty():
 		_soltar_visita()
 

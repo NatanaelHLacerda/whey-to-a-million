@@ -127,6 +127,8 @@ func _ready() -> void:
 	if mundo.visitando:
 		continuar()
 		avisar("Você chegou à fazenda de %s. ESC para voltar" % Rede.visita.nome)
+		if mundo.chegada != "":
+			avisar(mundo.chegada)
 		return
 	Partida.aviso.connect(avisar)
 	Partida.vendeu.connect(func(n: int) -> void: avisar("Venda: %d %s por %s, já sem o frete" % [n, "pote" if n == 1 else "potes", Dados.dinheiro(n * Dados.PRECO_POTE - Dados.FRETE)]))

@@ -663,7 +663,8 @@ func abriu(m: Node3D, salva: bool) -> void:
 
 ## Com nome, vale para o ranking. Sem nome, ou em partida de outra versão, só envia algo quem aceitou as métricas.
 func _envia() -> bool:
-	return ligada() and respondeu and visita.is_empty() and (metrica or (nome != "" and Partida.fora == "" and not Partida.mudou_versao))
+	# ao sair de uma visita, a partida na memória ainda é a do vizinho até a minha fazenda abrir: ela não é minha para mandar
+	return ligada() and respondeu and visita.is_empty() and not Partida.visitando and (metrica or (nome != "" and Partida.fora == "" and not Partida.mudou_versao))
 
 
 ## Para o menu.
@@ -706,7 +707,7 @@ func _process(_dt: float) -> void:
 		return
 	if _espera <= 0.0 and not _ocupado and Partida.tempo_final <= 0.0 and _envia():
 		_sinal()
-	if mapa and soube_mapa and visita.is_empty() and not _mapa_indo and not _sem_mapas:
+	if mapa and soube_mapa and visita.is_empty() and not Partida.visitando and not _mapa_indo and not _sem_mapas:
 		_espera_mapa -= d
 		if _espera_mapa <= 0.0:
 			_mandar_mapa()

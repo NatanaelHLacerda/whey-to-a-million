@@ -391,6 +391,19 @@ func _terminar() -> void:
 		mundo.hud.avisar(resumo(), 9.0)
 
 
+const PARADA := {"ração": "as vacas estão sem ração", "encaixe": "falta ligar as máquinas", "vacas": "não há vaca dando leite", "chão cheio": "há potes demais no chão", "esteiras cheias": "as esteiras estão cheias"}
+
+## Para quem chega de visita com o dono fora: há quanto tempo ele saiu e como a fazenda dele está agora.
+func resumo_visita(nome: String, seg: float) -> String:
+	var t := "%s saiu há %s. " % [nome, _quanto(seg)]
+	var motivo: String = PARADA.get(mundo.gargalo(), "há máquina quebrada" if not mundo.quebradas().is_empty() else "")
+	if motivo != "":
+		return t + "A fazenda trabalhou sozinha até parar: " + motivo
+	if _feitos > 0 and seg <= Dados.EM_DIA_VISITA_S:
+		return t + "A fazenda seguiu trabalhando sozinha e fez %s" % ("1 pote" if _feitos == 1 else Dados.milhar(_feitos) + " potes")
+	return t + "A fazenda segue trabalhando sozinha"
+
+
 ## O que aconteceu enquanto o jogador não estava.
 func resumo() -> String:
 	var t := "Você ficou %s fora. " % _quanto(total)
@@ -400,7 +413,8 @@ func resumo() -> String:
 	elif _feitos > 0:
 		t += "A fazenda fez %s, que %s o caminhão encher" % ["1 pote" if _feitos == 1 else Dados.milhar(_feitos) + " potes", "espera" if _feitos == 1 else "esperam"] if not mundo.docas.is_empty() else "A fazenda fez %s. %s na saída da embaladora" % ["1 pote" if _feitos == 1 else Dados.milhar(_feitos) + " potes", "Ele está" if _feitos == 1 else "Eles estão"]
 	else:
-		t += "A fazenda ficou parada" + {"ração": ": as vacas estão sem ração", "encaixe": ": falta ligar as máquinas", "vacas": ": não há vaca dando leite", "chão cheio": ": há potes demais no chão", "esteiras cheias": ": as esteiras estão cheias"}.get(mundo.gargalo(), ": há máquina quebrada" if not mundo.quebradas().is_empty() else "")
+		var motivo: String = PARADA.get(mundo.gargalo(), "há máquina quebrada" if not mundo.quebradas().is_empty() else "")
+		t += "A fazenda ficou parada" + (": " + motivo if motivo != "" else "")
 	var q: int = mundo.quebradas().size() - _antes.quebradas
 	if q > 0:
 		t += "   •   %s" % ("1 máquina quebrou" if q == 1 else "%d máquinas quebraram" % q)
