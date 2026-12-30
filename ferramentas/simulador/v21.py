@@ -1,29 +1,29 @@
-"""Simulador de balanceamento da versão 0.7 do jogo (GDD v0.21).
+"""Simulador de balanceamento, com as regras da versão 0.7 do jogo (GDD v0.21) e sem a quebra das máquinas, que saiu na 0.29.
 
 Mudou da v19: sem balde e sem encaixotadora, posto já montado, saldo inicial de $ 4.000, tubo em cada plataforma
-de ordenha e a skill Manutenção cortando as quebras pela metade.
+de ordenha.
 """
 import random,sys,json,math
 from concurrent.futures import ProcessPoolExecutor
 D={}
-C=dict(start=6000,LV=5,VACA=[1000,2500,5500,6000,7500],MOD=3000,ALI=2000,EQ=[4000,8000,6000,6000],CAP=[10,10,15,20],MET=100,RAP=250,TR=15000,r=1.02,quebra=5e4,
+C=dict(start=6000,LV=5,VACA=[1000,2500,5500,6000,7500],MOD=3000,ALI=2000,EQ=[4000,8000,6000,6000],CAP=[10,10,15,20],MET=100,RAP=250,TR=15000,r=1.02,
  MARCOS=[5e3,2e4,5e4,1e5,1.75e5,2.75e5,4e5,5.5e5],
- SK=dict(F=[('leite',1.2),('gado',.75),('curral',.6),('leite',1.2)],M=[('cap',1.25),('equip',.7),('log',.5),('cap',1.25)],O=[('sal',.2),('queda',.5),('trava',2),('rend',.8)]))
+ SK=dict(F=[('leite',1.2),('gado',.75),('curral',.6),('leite',1.2)],M=[('cap',1.25),('equip',.7),('log',.5),('cap',1.25)],O=[('sal',.2),('queda',.5),('rend',.8)]))
 C.update(D)
-# suposicoes por perfil: segundos por peca, s por metro de esteira, conserto de quebra, metros por equipamento
+# suposicoes por perfil: segundos por peca, s por metro de esteira, metros por equipamento
 MAN=dict(perfeito=(10,4,12),medio=(14,6,8),lento=(18,8,6),aprendendo=(25,12,4))
-PF=dict(perfeito=dict(vaca=8,eq=10,mod=5,pm=.3,cons=10,dec=0,desp=2,loss=.02,par=0,noise=0,met=4),
- medio=dict(vaca=12,eq=20,mod=10,pm=.6,cons=45,dec=15,desp=10,loss=.08,par=.05,noise=1.,met=6),
- lento=dict(vaca=20,eq=40,mod=20,pm=1,cons=90,dec=45,desp=25,loss=.15,par=.12,noise=1.5,met=8),
- aprendendo=dict(vaca=30,eq=90,mod=40,pm=2,cons=180,dec=120,desp=45,loss=.30,par=.25,noise=2.,met=12))
+PF=dict(perfeito=dict(vaca=8,eq=10,mod=5,pm=.3,dec=0,desp=2,loss=.02,par=0,noise=0,met=4),
+ medio=dict(vaca=12,eq=20,mod=10,pm=.6,dec=15,desp=10,loss=.08,par=.05,noise=1.,met=6),
+ lento=dict(vaca=20,eq=40,mod=20,pm=1,dec=45,desp=25,loss=.15,par=.12,noise=1.5,met=8),
+ aprendendo=dict(vaca=30,eq=90,mod=40,pm=2,dec=120,desp=45,loss=.30,par=.25,noise=2.,met=12))
 BM=[1,1.5,2,2.5,3];COME=[1,.5,1,1,1.5];G=1e6;P=130
 f=lambda t:'%d:%02d'%(t//3600,t%3600//60)
 PLAT=dict(perfeito=3,medio=4,lento=5,aprendendo=6)      # metros de tubo por plataforma de ordenha
 def run(p='perfeito',seed=0,noise=None,order=None,snap=None):
     q=dict(PF[p]);noise=q['noise'] if noise is None else noise;R=random.Random(seed);r=C['r']
-    order=list(order) if order is not None else R.sample(list('FFFFMMMMOOOO'),12)
-    LV=C['LV'];V=list(C['VACA']);MOD=C['MOD'];EQ=list(C['EQ']);CAP=[c/60 for c in C['CAP']];MET=C['MET'];TR=C['TR'];sal=5.;LP=150.;prox=C['quebra'];passo=C['quebra']
-    cows=[1,0,0,0,0];mod=1;ali=0;eq=list(C.get('EQ0',[0,1,1,0,1]));e0=[max(x,0) for x in eq];ba,ca,so=MAN[p];OC=[];pos=enc=0;tr=1;cash=float(C['start']);rev=0.;pot=0.;tk=[0.];t=0;pts=0;lv=dict(F=0,M=0,O=0);fer=0;last=0;nb=0;mn=cash;WK=[];WK2=[];ESP=[];brk=0;nq=1;first=0;neg=0;H=[];waits=[]
+    order=list(order) if order is not None else R.sample(list('FFFFMMMMOOO'),11)
+    LV=C['LV'];V=list(C['VACA']);MOD=C['MOD'];EQ=list(C['EQ']);CAP=[c/60 for c in C['CAP']];MET=C['MET'];TR=C['TR'];sal=5.;LP=150.
+    cows=[1,0,0,0,0];mod=1;ali=0;eq=list(C.get('EQ0',[0,1,1,0,1]));e0=[max(x,0) for x in eq];ba,ca,so=MAN[p];OC=[];pos=enc=0;tr=1;cash=float(C['start']);rev=0.;pot=0.;tk=[0.];t=0;pts=0;lv=dict(F=0,M=0,O=0);fer=0;last=0;nb=0;mn=cash;WK=[];WK2=[];ESP=[];nq=1;first=0;neg=0;H=[];waits=[]
     pr=lambda p0,k,d:0 if d<=0 else p0*r**k*(d if r==1 else (r**d-1)/(r-1))
     ml=lambda c:sum(n*BM[b] for b,n in enumerate(c))*LV/LP
     ra=lambda c:2*sum(n*BM[b]*COME[b] for b,n in enumerate(c))/sum(n*BM[b] for b,n in enumerate(c))
@@ -79,7 +79,6 @@ def run(p='perfeito',seed=0,noise=None,order=None,snap=None):
     while rev<G and t<60000:
         if snap and t==snap: return dict(t=t,rev=rev,cash=cash,cows=cows,mod=mod,ali=ali,eq=eq,tr=tr,ppm=thr(cows,eq,tr)*60,LV=LV,LP=LP,cap=[CAP[j]*60 for j in range(5)],pts=pts,order=order[:pts],seed=seed)
         t+=1;y=thr(cows,eq,tr)*(1-q['par'])
-        if brk>0: brk-=1;y*=1-1/max(1,min(x for x in eq[:3] if x))
         pot+=y*(1-q['loss']);cash-=y*((sal if eq[0] else 0)+ra(cows))*LP/50;OC.append(1. if not eq[0] else (min(1,y*ca) if not eq[3] else 0));pos=pos or (t if eq[0] else 0);enc=enc or (t if eq[3] else 0);mn=min(mn,cash);neg+=cash<0
         for i in range(tr):
             if tk[i]<=t:
@@ -90,7 +89,6 @@ def run(p='perfeito',seed=0,noise=None,order=None,snap=None):
                 elif pot>=20 and t>=tk[i]+(30+q['desp'] if rev<50000 and not C.get('SAI0') else C.get('SAI',1e9)): k=int(pot)
                 elif rev+pot*P>=G: k=int(pot)
                 if k: pot-=k;tk[i]=t+30;rev+=k*P;cash+=k*P-(C.get('FM',100) if not eq[3] else 100);first=first or t;H.append((t,rev))
-        if rev>=prox: prox+=passo;brk=q['cons'];WK2.append((t,q['cons']))
         if t%1200==0: WK2.append((t,max(0,sum(cows)-6*ali)*q['vaca']*.6))
         while pts<8 and pts<len(order) and rev>=C['MARCOS'][pts]:
             o=order[pts];pts+=1;n,v=C['SK'][o][lv[o]];lv[o]+=1
@@ -102,7 +100,6 @@ def run(p='perfeito',seed=0,noise=None,order=None,snap=None):
             elif n=='log':MET*=v;TR*=v
             elif n=='sal':sal*=v
             elif n=='queda':q['loss']*=v
-            elif n=='trava':passo=C['quebra']*v
             elif n=='rend':LP*=v
             pl=choose();fila=None
         if not fer and rev>=20000 and cash>=3700: cash-=3500;fer=1;pl=choose();fila=None
@@ -127,11 +124,11 @@ def run(p='perfeito',seed=0,noise=None,order=None,snap=None):
 def J(a): return run(**a)
 def final(p,e,n):
     r0=random.Random(1);pf=p=='perfeito';N=n*2 if pf else n
-    R=sorted(e.map(J,[dict(p=p,seed=i,order=r0.sample(list('FFFFMMMMOOOO'),12)) for i in range(N)],chunksize=6),key=lambda x:x['t']);z=R[0 if pf else N//2]
+    R=sorted(e.map(J,[dict(p=p,seed=i,order=r0.sample(list('FFFFMMMMOOO'),11)) for i in range(N)],chunksize=6),key=lambda x:x['t']);z=R[0 if pf else N//2]
     S=sorted(x['t'] for x in e.map(J,[dict(p=p,seed=i,order='') for i in range(1 if pf else n)],chunksize=6));m=lambda k:sorted(x[k] for x in R)[N//2]
     print('%-10s com %s [%s-%s] sem %s 1a venda %.1f posto %.0f encaix %.0f min $100k %s ocup %s metade_em %.0f%% espera1 %.0f min max vacas %d eq %d | %s cer %d ali %d eq %s cam %d ppm %.0f min %.0f neg %ds %s'%(p,f(z['t']),f(R[N//10]['t']),f(R[N*9//10]['t']),f(S[len(S)//2]),z['first']/60,m('pos')/60,m('enc')/60,f(m('m100')),[round(100*sorted(x['oc'][k] for x in R)[N//2]) for k in range(3)],100*m('ult'),m('big')/60,max(sum(x['cows']) for x in R),max(sum(x['eq']) for x in R),z['cows'],z['mod'],z['ali'],z['eq'],z['tr'],z['ppm'],z['mn'],z['neg'],z['order']),flush=True)
 def med(p,n):
-    r0=random.Random(1);R=[run(p,i,order=r0.sample(list('FFFFMMMMOOOO'),12)) for i in range(n)]
+    r0=random.Random(1);R=[run(p,i,order=r0.sample(list('FFFFMMMMOOO'),11)) for i in range(n)]
     m=lambda g:sorted(g(x) for x in R)[n//2]
     return dict(t=m(lambda x:x['t']),b=min(x['t'] for x in R),oc=[round(100*m(lambda x:x['oc'][k])) for k in range(3)],nb=[m(lambda x:x['nbt'][k]) for k in range(3)],gap=m(lambda x:x['gm'])/60,rt=[m(lambda x:x['rt'][k])/1e3 for k in (0,1)],ult=round(100*m(lambda x:x['ult'])),posto=m(lambda x:x['pos'])/60)
 if __name__=='__main__' and len(sys.argv)>5:pass
@@ -142,4 +139,4 @@ elif __name__=='__main__':
         p=sys.argv[3];pf=p=='perfeito'
         def q(o,n=21):
             r=sorted(run(p,i,order=o,noise=(0 if i==0 else .25) if pf else None)['t'] for i in range(n));return f(r[0 if pf else n//2])
-        print('  ramos',{k:q(o) for k,o in {'Faz>Fab':'FFFFMMMM','Faz>Op':'FFFFOOOO','Fab>Faz':'MMMMFFFF','Fab>Op':'MMMMOOOO','Op>Faz':'OOOOFFFF','Op>Fab':'OOOOMMMM','misto':'FMOFMOFM'}.items()})
+        print('  ramos',{k:q(o) for k,o in {'Faz>Fab':'FFFFMMMM','Faz>Op':'FFFFOOOM','Fab>Faz':'MMMMFFFF','Fab>Op':'MMMMOOOF','Op>Faz':'OOOFFFFM','Op>Fab':'OOOMMMMF','misto':'FMOFMOFM'}.items()})

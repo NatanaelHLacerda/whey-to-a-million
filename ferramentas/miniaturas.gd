@@ -67,7 +67,7 @@ func _ready() -> void:
 func _ferramentas(vp: SubViewport, cam: Camera3D) -> void:
 	vp.size = Vector2i(320, 320)
 	DirAccess.make_dir_recursive_absolute("res://imagens/mao")
-	for i in [1, 2, 3]:
+	for i in [1, 2]:
 		var n := Node3D.new()
 		vp.add_child(n)
 		var alvo := Vector3(0, 0.0, 0)
@@ -79,9 +79,6 @@ func _ferramentas(vp: SubViewport, cam: Camera3D) -> void:
 				alvo = Vector3(0, -0.06, 0.0)
 				de = Vector3(-1.0, 0.3, -0.45)
 			2:
-				Fazenda3D.por(n, "mao/chave_inglesa", Vector3.ZERO, false)
-				n.rotation_degrees.z = -50
-			3:
 				Jogador.por_martelo(n)
 				n.rotation_degrees.z = -50
 		cam.look_at_from_position(alvo + de.normalized() * longe, alvo)

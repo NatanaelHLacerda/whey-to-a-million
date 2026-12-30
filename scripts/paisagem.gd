@@ -22,6 +22,12 @@ var moderna: bool:
 	get: return patente >= 1
 
 const OURO := Color("f0b429")
+const CERCA := 50.3
+## O chão que o modelo da casa de cada patente ocupa, em volta do ponto zero dele: x, z, largura e fundo.
+const CASAS := [Rect2(-8.2, -4.1, 18.0, 10.8), Rect2(-8.5, -4.6, 20.3, 12.3), Rect2(-14.9, -5.5, 29.9, 16.0), Rect2(-18.0, -5.5, 33.0, 15.9)]
+const CASA_DENTRO := 0.3      # a parte do fundo da casa que fica do lado de dentro da cerca
+
+var _parede_casa: StaticBody3D
 
 
 func _ready() -> void:
@@ -140,6 +146,8 @@ func _cerca() -> void:
 			var meio := b * Vector3(-48.75 + i * 2.5, 0, -50.3)
 			if meio.x > 50.0 and absf(meio.z + 9.0) < (6.5 if v == 4 else 5.0):
 				continue      # o vão do portão
+			if lado == 0 and absf(meio.x) < casa_em(patente).size.x / 2.0 - 0.6:
+				continue      # aqui a parede é a da casa
 			(com_luz if i % 4 == 0 else conserto if v == 1 and i % 7 == 3 else vaos).append(Transform3D(b, meio))
 	_vaos("lugar/cerca_%d" % v, vaos)
 	_vaos("lugar/cerca_%d_luz" % v, com_luz)
@@ -204,20 +212,48 @@ func _grupo(pos: Vector3, giro: float) -> Node3D:
 	return n
 
 
+## Onde fica a casa da patente n, vista de cima: no meio do lado norte da cerca, de frente para a fazenda.
+static func casa_em(n: int) -> Rect2:
+	var t: Vector2 = CASAS[n].size
+	return Rect2(-t.x / 2.0, -CERCA + t.y * (CASA_DENTRO - 1.0), t.x, t.y)
+
+
 ## A casa da patente: sítio, casa reformada, casarão e casarão com escritório.
 func _por_casa() -> void:
 	if _casa:
 		_demolir(_casa)
-	_casa = _grupo(Vector3(-46, 0, -88), 18)
+	var onde := casa_em(patente)
+	var canto: Vector2 = onde.position - CASAS[patente].position
+	_casa = _grupo(Vector3(canto.x, 0, canto.y), 0)
+	if _parede_casa:
+		_parede_casa.free()
+	_parede_casa = StaticBody3D.new()      # fora da _casa, que sai do chão no passeio da patente
+	_parede_casa.collision_layer = 16      # a mesma camada da cerca
+	Malhas.colisao(_parede_casa, Vector3(onde.size.x, 44, onde.size.y), Vector3(onde.get_center().x, 20, onde.get_center().y))
+	add_child(_parede_casa)
 	_janelas.append(Fazenda3D.por(_casa, "lugar/casa_%d" % (patente + 1)).get_node("janelas"))
+	_por_placa(onde, canto)
 	_fumaca(_casa, [Vector3(6.9, 5.8, -2), Vector3(7.7, 5.8, -2), Vector3(6.6, 9.8, -1.8), Vector3(6.6, 9.8, -1.8)][patente])
+
+
+## A placa da loja, em pé na frente da casa. As letras não escurecem à noite.
+func _por_placa(onde: Rect2, canto: Vector2) -> void:
+	var p := Node3D.new()
+	p.position = Vector3(3.4 - canto.x, 0, onde.end.y - canto.y + 0.15)
+	_casa.add_child(p)
+	for x: float in [-1.15, 1.15]:
+		Malhas.caixa(p, Vector3(0.14, 2.7, 0.14), Vector3(x, 1.35, 0), Color("6b4a2b"))
+	Malhas.caixa(p, Vector3(2.7, 0.95, 0.1), Vector3(0, 2.15, 0.06), Color("8a5a34"))
+	Malhas.caixa(p, Vector3(2.5, 0.75, 0.04), Vector3(0, 2.15, 0.12), Color("4a2f1c"))
+	var l := Malhas.texto(p, "LOJA", Vector3(0, 2.15, 0.16), 128, Color("ffe9a8"))
+	l.shaded = false
 
 
 ## O celeiro da patente, com os silos.
 func _por_celeiro() -> void:
 	if _celeiro:
 		_demolir(_celeiro)
-	_celeiro = _grupo(Vector3(-8, 0, -92), 0)
+	_celeiro = _grupo(Vector3(-46, 0, -88), 18)
 	var vidro := Fazenda3D.por(_celeiro, "lugar/celeiro_%d" % (patente + 1)).get_node_or_null("janelas")
 	if vidro:
 		_janelas.append(vidro)
@@ -288,7 +324,7 @@ func _ponto(rmin: float, rmax: float) -> Vector3:
 			continue
 		if p.x > 40 and absf(p.z + 9) < 9 or absf(p.x - 15) < 8 and p.z > 0 and p.z < 100 or absf(p.z - 92) < 8 and p.x > -55:
 			continue
-		if Rect2(-66, -112, 110, 40).has_point(Vector2(p.x, p.z)) or Rect2(44, -100, 90, 56).has_point(Vector2(p.x, p.z)) or Rect2(-130, -46, 74, 92).has_point(Vector2(p.x, p.z)):
+		if Rect2(-66, -112, 110, 40).has_point(Vector2(p.x, p.z)) or Rect2(44, -100, 90, 56).has_point(Vector2(p.x, p.z)) or Rect2(-130, -46, 74, 92).has_point(Vector2(p.x, p.z)) or Rect2(-32, -72, 64, 22).has_point(Vector2(p.x, p.z)):
 			continue
 		return p
 	return Vector3(0, -50, 0)
@@ -335,7 +371,7 @@ func _plantas() -> void:
 	for i in 900:
 		var l := _r.randi_range(0, 3)
 		var p := Vector3(_r.randf_range(-62, 62), 0, -_r.randf_range(51.2, 62)).rotated(Vector3.UP, l * PI / 2.0)
-		if p.x > 0 and absf(p.z + 9) < 5 or p.z > 0 and absf(p.x - 15) < 5:
+		if l == 0 and absf(p.x) < casa_em(3).size.x / 2.0 + 1.0 or p.x > 0 and absf(p.z + 9) < 5 or p.z > 0 and absf(p.x - 15) < 5:
 			continue
 		var nome: String = "Flowers" if i % 7 == 0 else ("Bush_2" if i % 23 == 0 else ("BushBerries_1" if i % 41 == 0 else ("Rock_2" if i % 31 == 0 else ("Rock_Moss_4" if i % 53 == 0 else ["Grass", "Grass_2"][i % 2]))))
 		beira[nome].append(_em(p, _r.randf_range(0.8, 1.3), _r.randf() * TAU))

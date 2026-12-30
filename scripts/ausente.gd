@@ -95,7 +95,7 @@ func _comecar(seg: float) -> void:
 	_n = 0
 	_feitos = 0
 	_marca = NAN
-	_antes = {"fat": Partida.faturamento, "potes": Partida.potes_vendidos, "quebradas": mundo.quebradas().size(), "secos": _secos()}
+	_antes = {"fat": Partida.faturamento, "potes": Partida.potes_vendidos, "secos": _secos()}
 	_rotas.clear()
 	_filas.clear()
 	_cabem.clear()
@@ -191,14 +191,14 @@ func _um_passo() -> void:
 		v.produzir(dt)
 		v.postos = 0
 	for p: Peca in mundo._com_passo:
-		if p.tipo == "posto" and p.falta == "" and not p.parada():
+		if p.tipo == "posto" and p.falta == "":
 			for v in p.vacas_ligadas():
 				v.postos += 1
 	for p: Peca in mundo._com_passo:
 		if mundo.visitando and not p.has_meta("racao_do_dono"):
 			p.racao = 0.0 if p.has_meta("cocho_vazio") else Dados.COCHO_S
 		p.trabalhar(dt, false)
-		if p.tipo == "embaladora" and not p.parada() and p.falta == "":
+		if p.tipo == "embaladora" and p.falta == "":
 			_embalar(p, dt)
 	_n += 1
 	if _n % CONFERE_A_CADA == 0:
@@ -396,7 +396,7 @@ const PARADA := {"ração": "as vacas estão sem ração", "encaixe": "falta lig
 ## Para quem chega de visita com o dono fora: há quanto tempo ele saiu e como a fazenda dele está agora.
 func resumo_visita(nome: String, seg: float) -> String:
 	var t := "%s saiu há %s. " % [nome, _quanto(seg)]
-	var motivo: String = PARADA.get(mundo.gargalo(), "há máquina quebrada" if not mundo.quebradas().is_empty() else "")
+	var motivo: String = PARADA.get(mundo.gargalo(), "")
 	if motivo != "":
 		return t + "A fazenda trabalhou sozinha até parar: " + motivo
 	if _feitos > 0 and seg <= Dados.EM_DIA_VISITA_S:
@@ -413,11 +413,8 @@ func resumo() -> String:
 	elif _feitos > 0:
 		t += "A fazenda fez %s, que %s o caminhão encher" % ["1 pote" if _feitos == 1 else Dados.milhar(_feitos) + " potes", "espera" if _feitos == 1 else "esperam"] if not mundo.docas.is_empty() else "A fazenda fez %s. %s na saída da embaladora" % ["1 pote" if _feitos == 1 else Dados.milhar(_feitos) + " potes", "Ele está" if _feitos == 1 else "Eles estão"]
 	else:
-		var motivo: String = PARADA.get(mundo.gargalo(), "há máquina quebrada" if not mundo.quebradas().is_empty() else "")
+		var motivo: String = PARADA.get(mundo.gargalo(), "")
 		t += "A fazenda ficou parada" + (": " + motivo if motivo != "" else "")
-	var q: int = mundo.quebradas().size() - _antes.quebradas
-	if q > 0:
-		t += "   •   %s" % ("1 máquina quebrou" if q == 1 else "%d máquinas quebraram" % q)
 	if _secos() > _antes.secos:
 		t += "   •   a ração acabou"
 	return t

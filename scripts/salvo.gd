@@ -6,8 +6,8 @@ const FORMATO := 2
 # Assinatura: um arquivo alterado por fora não abre. Só atrapalha: quem desmontar o jogo acha a chave.
 const SELO := "4b4fc1669edb040790f885f576f4c51faed7243d4274da3447b5d927356742ec"
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
-const PARTIDA := ["saldo", "faturamento", "tempo", "inicio", "tempo_final", "em", "ausente", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao", "consertos"]
-const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "quebrada", "conserto", "lote", "_ativo", "ramos"]
+const PARTIDA := ["saldo", "faturamento", "tempo", "inicio", "tempo_final", "em", "ausente", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao"]
+const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "lote", "_ativo", "ramos"]
 const PECA_SIMPLES := ["tipo", "celula", "giro", "ramos"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
 const PRODUTO := ["giro_esteira", "queda", "pulo", "caindo"]
@@ -16,7 +16,7 @@ const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position"
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
 	"partida": ["jogando", "visitando", "pondo_em_dia", "_gastos", "_gasto_t"],
-	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "_marca", "nivel", "_modelo", "_niveis", "_volante", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
+	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "nivel", "_modelo", "_niveis", "_volante", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
 	"vaca": ["cercado", "segurado", "postos", "_anima", "_ritmo"],
 	"produto": ["segurado", "espera"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
@@ -211,8 +211,9 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 	return d
 
 
-## Põe a partida salva em um mundo recém-criado e vazio.
-static func restaurar(mundo: Node3D, d: Dictionary) -> void:
+## Põe a partida salva em um mundo recém-criado e vazio. Devolve o que mudou nela e o jogador precisa saber.
+static func restaurar(mundo: Node3D, d: Dictionary) -> Array[String]:
+	var mudou: Array[String] = []
 	var sobraram := _tirar_caixas(d)
 	var versao_atual := Partida.versao
 	_por(Partida, PARTIDA, d.partida)
@@ -222,6 +223,9 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 		var agora: float = Rede.relogio.call()
 		var gravado := float(FileAccess.get_modified_time(arquivo)) if Rede.relogio.get_object() == Time else 0.0
 		Partida.em = minf(gravado, agora) if gravado > 0.0 else agora
+	if Partida.tem("manutencao"):      # saiu na 0.29, com a quebra das máquinas. O ponto volta
+		Partida.skills.erase("manutencao")
+		mudou.append("As máquinas não quebram mais. O ponto da skill Manutenção voltou: aperte K para usar")
 	Partida.mudou_versao = Partida.mudou_versao or Partida.versao != versao_atual
 	for q: Dictionary in d.produtos:
 		var o: Produto = mundo.criar_produto(q.onde.origin)
@@ -258,13 +262,18 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> void:
 	for i in sobraram:      # em pé, perto da cerca
 		mundo.criar_produto(mundo.ENTRADA + Vector3(-6.0 + (i % 24) * 0.5, 0.02 + (i / 96) * 0.43, 2.5 + (i / 24 % 4) * 0.5))
 	_por(mundo.jogador, JOGADOR, d.jogador)
-	mundo.jogador.trocar(mundo.jogador.ferramenta if mundo.jogador.ferramenta <= 2 else 1)      # ninguém abre a partida com o martelo na mão
+	mundo.paisagem.promover(Partida.patente())
+	var saiu: Array = mundo.liberar_casa()
+	if saiu[0] > 0:
+		mudou.append("A casa agora fica na cerca. %s no lugar dela, e o preço inteiro voltou: %s" % ["1 peça estava" if saiu[0] == 1 else "%d peças estavam" % saiu[0], Dados.dinheiro(saiu[1])])
+	mundo.jogador.trocar(1)      # ninguém abre a partida com o martelo na mão
 	mundo.jogador.camera.rotation.x = d.olhar
 	for i in d.vacas.size():     # a vaca que estava na mão em cima de um cercado entra nele, como ao soltar
 		if d.vacas[i].na_mao:
 			var c: Peca = mundo.cercado_em(mundo.vacas[i].global_position, mundo.vacas[i].raca)
 			if c:
 				mundo.prender_vaca(mundo.vacas[i], c)
+	return mudou
 
 
 ## Partida de antes da 0.18, que não anotava os metros pagos: são os que passam dos grátis já usados e dos 2 tubos do começo.

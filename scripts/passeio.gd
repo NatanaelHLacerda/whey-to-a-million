@@ -9,8 +9,8 @@ const DURA := 7.0
 const ROTAS := [
 	[],
 	[Vector3(24, 9, 6), Vector3(39, 3.4, -4), Vector3(50, 2.2, -9)],
-	[Vector3(-8, 14, -34), Vector3(-34, 6.5, -58), Vector3(-46, 5, -88)],
-	[Vector3(60, 24, -30), Vector3(17, 9, -52), Vector3(-6, 5.5, -92)],
+	[Vector3(-26, 16, 4), Vector3(-9, 6.5, -20), Vector3(0, 4.5, -52)],
+	[Vector3(-8, 16, -30), Vector3(-34, 8.5, -56), Vector3(-46, 5, -88)],
 ]
 
 var _t := 0.0

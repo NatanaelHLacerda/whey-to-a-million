@@ -59,6 +59,7 @@ var voltou := false                      # acabou de voltar de uma visita
 var resultado := ""                      # o que aconteceu com o último tempo enviado
 var relogio := Time.get_unix_time_from_system      # os testes trocam
 var desvio := 0.0                        # a hora do servidor menos a deste computador: é com ela que o sol nasce igual para todos
+var sem_manutencao := false              # o servidor já conhece as skills sem a Manutenção, que saiu na 0.29
 var sabe_ausente := false                # o servidor já aceita, no ranking, a fazenda que andou com o jogo fechado
 var limite := 10.0                       # segundos à espera de uma resposta
 var recarregar := func() -> void: get_tree().reload_current_scene()      # os testes trocam
@@ -148,6 +149,7 @@ func _ver_versao() -> void:
 	if r.dados.get("ausente", false) and not sabe_ausente:
 		sabe_ausente = true
 		gravar()
+	sem_manutencao = r.dados.get("sem_manutencao", false)
 	var s := str(r.dados.get("site", ""))
 	if s.begins_with("https://"):
 		site = s.trim_suffix("/")
@@ -746,7 +748,7 @@ func _corpo() -> Dictionary:
 		c.ausente = roundi(Partida.ausente * 1000.0)
 	# partida de outra versão: o 1º sinal só apresenta a partida, para não contar pontos antigos como se fossem de agora
 	if metrica and not (_salto and Partida.mudou_versao):
-		c.metrica = {"gargalo": mundo.gargalo(), "produtos": mundo.produtos.size(), "skills": Partida.skills.duplicate()}
+		c.metrica = {"gargalo": mundo.gargalo(), "produtos": mundo.produtos.size(), "skills": Partida.skills_na_rede(sem_manutencao)}
 		if _quadros_s > 1.0:
 			c.metrica.fps = snappedf(_quadros / _quadros_s, 0.1)
 	return c
@@ -785,7 +787,7 @@ func _venceu() -> void:
 	if not _envia() or Partida.mudou_versao:
 		return
 	var c := _corpo()
-	c.merge({"skills": Partida.skills.duplicate(), "planta": mundo.planta()})
+	c.merge({"skills": Partida.skills_na_rede(sem_manutencao), "planta": mundo.planta()})
 	if conta != "":
 		c.conta = conta
 	# guardado primeiro, e assinado: se a internet cair agora, segue depois

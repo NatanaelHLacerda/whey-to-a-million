@@ -2,7 +2,6 @@ extends Node
 ## Estado da partida: dinheiro, meta, tempo e compras. Não conhece nada do 3D.
 
 signal vendeu(potes: int)
-signal quebrou(numero: int)
 signal venceu
 signal promovido(patente: int)
 signal missao_feita(i: int)
@@ -26,7 +25,6 @@ var potes_vendidos: int
 var skills: Array[String] = []     # skills aprendidas, na ordem da escolha
 var pontos_ganhos: int
 var missao: int                    # quantas missões já foram cumpridas: é também o número da atual
-var consertos: int                 # máquinas consertadas
 var curvas: int                    # passagens por curva desde a última queda
 var versao: String                 # versão do jogo em que a partida começou
 var mudou_versao: bool             # o jogo foi atualizado no meio: não vale para o ranking
@@ -58,7 +56,6 @@ func reiniciar() -> void:
 	skills.clear()
 	pontos_ganhos = 0
 	missao = 0
-	consertos = 0
 	curvas = 0
 	versao = Dados.REGRAS
 	mudou_versao = false
@@ -230,8 +227,6 @@ func vender(potes: int) -> void:
 	while pontos_ganhos < Dados.PONTOS_EM.size() and faturamento >= Dados.PONTOS_EM[pontos_ganhos]:
 		pontos_ganhos += 1
 		ganhou_ponto.emit()
-	for i in range(quebras_ate(antes) + 1, quebras_ate(faturamento) + 1):
-		quebrou.emit(i)
 	if antes < Dados.META and faturamento >= Dados.META:
 		tempo_final = cronometro()
 		venceu.emit()
@@ -239,19 +234,6 @@ func vender(potes: int) -> void:
 		if antes < Dados.PATENTES[i].meta and faturamento >= Dados.PATENTES[i].meta:
 			promovido.emit(i)
 	mudou.emit()
-
-
-## Quantas máquinas já quebraram quando o faturamento chega a este valor. O intervalo dobra a cada patente.
-func quebras_ate(fat: float) -> int:
-	var cada := Dados.QUEBRA_A_CADA * (Dados.SK_QUEBRA if tem("manutencao") else 1.0)
-	var n := 0
-	for i in Dados.PATENTES.size():
-		var de: float = Dados.PATENTES[i].meta
-		if fat < de:
-			break
-		var ate: float = Dados.PATENTES[i + 1].meta if i + 1 < Dados.PATENTES.size() else INF
-		n += int((minf(fat, ate) - de) / (cada * (1 << i)))
-	return n
 
 
 ## 0 = Bronze. Sai direto do faturamento, então não precisa ser salva.
@@ -270,6 +252,20 @@ func pontos_livres() -> int:
 
 func tem(id: String) -> bool:
 	return id in skills
+
+
+## As skills como o servidor as conhece. O de antes da 0.29 ainda exige a Manutenção, que saiu do jogo, antes da última de OPERAÇÃO,
+## e não aceita mais de 8: aí falta uma, a última aprendida em outro ramo.
+func skills_na_rede(novo: bool) -> Array:
+	var l := skills.duplicate()
+	var i := l.find("concentrado")
+	if novo or i < 0:
+		return l
+	l.insert(i, "manutencao")
+	if l.size() > Dados.PONTOS_EM.size():
+		var outras := l.filter(func(s: String) -> bool: return not s in ["coleta", "firme", "manutencao", "concentrado"])
+		l.erase(outras[-1])
+	return l
 
 
 ## Só libera a próxima skill do ramo, de cima para baixo.

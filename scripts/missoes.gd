@@ -5,14 +5,14 @@ class_name Missoes
 const LISTA := [
 	{"nome": "Primeiro pote", "como": "A vaca já dá leite. Siga o tubo até a embaladora e segure um pote com o botão esquerdo.", "premio": "Canteiros de flores"},
 	{"nome": "Primeira venda", "como": "Leve potes até o caminhão e aperte E nele. O frete é de $ 100 por viagem: junte vários.", "premio": "Espantalho"},
-	{"nome": "Esteira até o caminhão", "como": "Leve uma esteira da saída da embaladora até o caminhão. Os primeiros metros são grátis: aperte B, aba Transporte.", "premio": "Bandeira da fazenda"},
+	{"nome": "Esteira até o caminhão", "como": "Leve uma esteira da saída da embaladora até o caminhão. Os primeiros metros são grátis: na loja, aba Transporte.", "premio": "Bandeira da fazenda"},
 	{"nome": "Primeira skill", "como": "Fature $ 5.000, aperte K e escolha uma skill.", "premio": "Poço de pedra"},
-	{"nome": "Segunda vaca", "como": "Compre outra vaca: aperte B, aba Vacas. Ela já vem na plataforma. Ligue a SAÍDA a um posto.", "premio": "Fardos de feno"},
+	{"nome": "Segunda vaca", "como": "Compre outra vaca: chegue perto da casa e aperte B, aba Vacas. Ela já vem na plataforma. Ligue a SAÍDA a um posto.", "premio": "Fardos de feno"},
 	{"nome": "Raça nova", "como": "Ponha para ordenhar uma vaca de outra raça. Compare o leite de cada uma na loja.", "premio": "Horta"},
 	{"nome": "Caminhão cheio", "como": "Venda 100 potes ao todo. Com 100 potes na carga, o caminhão sai sozinho.", "premio": "Trator"},
 	{"nome": "Sem gargalo", "como": "Produza 10 potes por minuto. O GARGALO, no alto da tela, diz o que está segurando a fábrica.", "premio": "Pomar"},
 	{"nome": "Cocho sempre cheio", "como": "Ponha um alimentador a até 5 metros das plataformas com vaca.", "premio": "Galinheiro"},
-	{"nome": "Mão na graxa", "como": "A cada $ 50.000, uma máquina quebra. Aperte 2 e segure a chave de reparo nela.", "premio": "Caixa-d'água"},
+	{"nome": "Máquina em dobro", "como": "Tenha 2 máquinas de whey ligadas. Cada uma faz só 10 potes por minuto.", "premio": "Caixa-d'água"},
 	{"nome": "Rebanho de 10", "como": "Tenha 10 vacas em plataformas de ordenha.", "premio": "Estufa de mudas"},
 	{"nome": "Linha forte", "como": "Produza 30 potes por minuto.", "premio": "Barco no lago"},
 	{"nome": "Especialista", "como": "Escolha 4 skills.", "premio": "Carroça de leite"},
@@ -34,7 +34,7 @@ static func progresso(m: Node3D, i: int) -> Array:
 		6: return [Partida.potes_vendidos, 100]
 		7: return [Partida.potes_por_minuto(), 10]
 		8: return [m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "alimentador" and not p.destinos.is_empty()).size(), 1]
-		9: return [Partida.consertos, 1]
+		9: return [m.quantas("maquina"), 2]
 		10: return [_ordenhando(m), 10]
 		11: return [Partida.potes_por_minuto(), 30]
 		12: return [Partida.skills.size(), 4]

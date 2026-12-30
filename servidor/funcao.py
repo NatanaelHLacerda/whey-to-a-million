@@ -58,11 +58,12 @@ META = 1_000_000
 POTE = 130
 CAPITAL = 4000
 PONTOS_EM = [5e3, 2e4, 5e4, 1e5, 1.75e5, 2.75e5, 4e5, 5.5e5]
-RAMOS = [["pasto", "negociador", "obra", "rebanho"], ["reguladas", "lote", "transporte", "maxima"], ["coleta", "firme", "manutencao", "concentrado"]]
+RAMOS = [["pasto", "negociador", "obra", "rebanho"], ["reguladas", "lote", "transporte", "maxima"], ["coleta", "firme", "concentrado"]]
 SKILLS = [s for r in RAMOS for s in r]
 GARGALOS = ["vacas", "encaixe", "ração", "chão cheio", "leite", "coleta", "máquinas", "embaladoras", "caminhões", "esteiras cheias"]
 # Igual a PLANTA em dados.gd. A encaixotadora saiu do jogo, mas o lugar dela na lista fica.
 PECAS = ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga", "cruzamento"]
+TAMANHO = {"cercado": (3, 3), "alimentador": (1, 2), "posto": (1, 2), "receptor": (2, 2), "maquina": (2, 3), "embaladora": (2, 2), "encaixotadora": (2, 2), "vaga": (3, 8)}      # as outras são 1 × 1
 
 VOLTA_MS = 30_000            # voltar mais que isto é arquivo antigo copiado de volta
 SEM_INTERNET_MS = 600_000    # soma dos trechos sem sinal que ainda vale
@@ -322,14 +323,38 @@ VERSAO = r"\d{1,3}\.\d{1,3}\.\d{1,3}"
 PARTIDA = r"[0-9a-f]{32}"
 
 
+def sem_velhas(d):
+    """A skill Manutenção saiu do jogo na 0.29, mas os jogos de antes ainda a mandam."""
+    for onde in (d, d.get("metrica")):
+        if isinstance(onde, dict) and isinstance(onde.get("skills"), list):
+            onde["skills"] = [s for s in onde["skills"] if s != "manutencao"]
+    return d
+
+
 def skills_certas(lista):
     if not isinstance(lista, list) or len(lista) > len(PONTOS_EM) or len(set(map(str, lista))) != len(lista):
         return False
     return all(s in SKILLS for s in lista) and all([s for s in lista if s in r] == r[:sum(s in r for s in lista)] for r in RAMOS)
 
 
-def planta_certa(p):
-    """Lista corrida: tipo, x, z, giro, tipo, x, z, giro... No cruzamento, o giro vai até 7: as ligações e o lado de cima."""
+def na_casa(p):
+    """Há peça no lugar guardado para a casa? Ela foi para a cerca na 0.29. Igual a CASA em mundo.gd e a tam em dados.gd."""
+    for i in range(0, len(p), 4):
+        larga, funda = TAMANHO.get(PECAS[p[i]], (1, 1))[::1 if p[i + 3] % 2 == 0 or PECAS[p[i]] == "cruzamento" else -1]
+        if p[i + 1] < 17 and p[i + 1] + larga > -17 and p[i + 2] < -45:
+            return True
+    return False
+
+
+def planta_certa(p, d={}):
+    """Lista corrida: tipo, x, z, giro, tipo, x, z, giro... No cruzamento, o giro vai até 7: as ligações e o lado de cima.
+    d: o pedido, com a versão do jogo ou a das regras. As de antes da 0.29 ainda podem ter peças onde hoje fica a casa."""
+    v = d.get("versao")
+    nova = isinstance(v, str) and re.fullmatch(VERSAO, v) and em_ordem(v) >= em_ordem("0.29.0")
+    return planta_escrita(p) and not (nova and na_casa(p))
+
+
+def planta_escrita(p):
     return isinstance(p, list) and 0 < len(p) <= 80_000 and len(p) % 4 == 0 and all(type(n) is int for n in p) \
         and all(0 <= p[i] < len(PECAS) and -50 <= p[i + 1] < 50 and -50 <= p[i + 2] < 50 and 0 <= p[i + 3] < (8 if PECAS[p[i]] == "cruzamento" else 4) for i in range(0, len(p), 4))
 
@@ -451,7 +476,7 @@ def sinal(d):
 
 def fim(d):
     sk, planta = d.get("skills"), d.get("planta")
-    if not skills_certas(sk) or not planta_certa(planta):
+    if not skills_certas(sk) or not planta_certa(planta, d):
         raise Erro(400, "registro inválido")
 
     def terminar(p, soma):
@@ -565,7 +590,7 @@ def fazenda(d):
     if not eu:
         raise Erro(409, "Escolha um nome primeiro")
     planta, sk = d.get("planta"), d.get("skills")
-    if not planta_certa(planta) or not skills_certas(sk):
+    if not planta_certa(planta, d) or not skills_certas(sk):
         raise Erro(400, "campo inválido: planta ou skills")
     porta, trava = inteiro({"porta": 0, **d}, "porta", 0, 2), (velha or {}).get("trava", "")
     if porta == 2 and "senha" in d:      # só vem quando muda
@@ -1100,7 +1125,7 @@ def mapa(d):
         return {"tirado": True}
     versao, planta, sk = texto(d, "versao", VERSAO), d.get("planta"), d.get("skills")
     fat, ppm, missao = inteiro(d, "fat", 0, 10 ** 12), inteiro(d, "ppm", 0, 100_000), inteiro(d, "missao", 0, MISSOES)
-    if not planta_certa(planta) or not skills_certas(sk) or d.get("gargalo") not in GARGALOS:
+    if not planta_certa(planta, d) or not skills_certas(sk) or d.get("gargalo") not in GARGALOS:
         raise Erro(400, "campo inválido: planta, skills ou gargalo")
     vacas, hora = vacas_certas(d, planta), int(agora())
     if velho and hora - int(velho["hora"]) < MAPA_CADA:
@@ -1151,7 +1176,7 @@ def quantos_mapas():
 
 def site(_q=None):
     i = pegar("SITE", certo=False) or {}
-    return {"site": i.get("url", ""), "versao": i.get("versao", ""), "ausente": True}      # ausente: este servidor confere a fazenda que andou com o jogo fechado
+    return {"site": i.get("url", ""), "versao": i.get("versao", ""), "ausente": True, "sem_manutencao": True}      # ausente: este servidor confere a fazenda que andou com o jogo fechado
 
 
 _exigida = {"t": -1e9, "v": ""}
@@ -1297,7 +1322,7 @@ def atender(metodo, caminho, q, corpo, ip):
         raise Erro(400, "pedido inválido")
     if caminho.startswith("/painel/"):
         entrar(d, ip, "codigo" if caminho == "/painel/senha" else "senha")
-    return acao(d)
+    return acao(sem_velhas(d))
 
 
 def handler(evento, _contexto=None):

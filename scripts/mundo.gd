@@ -5,6 +5,7 @@ const ENTRADA := Vector3(15, 0.2, 44)      # para onde voltam os objetos perdido
 const EMPURRA := 0.25                       # m/s por passo, só na emenda das curvas
 const ALTURA_PULO := 3.2                    # o produto que cai cercado de peças passa por cima delas
 const VIA := Rect2i(-4, -11, 54, 4)        # rua do caminhão: não dá para construir
+const CASA := Rect2i(-17, -50, 34, 5)      # o lugar da casa na maior patente, guardado desde o começo
 
 var pecas: Array[Peca] = []
 var vacas: Array[Vaca] = []
@@ -44,7 +45,6 @@ func _ready() -> void:
 	visitando = not Rede.visita.is_empty()
 	Partida.visitando = visitando
 	_apagada = visitando       # a fazenda do outro nunca passa por cima da minha partida
-	Partida.quebrou.connect(_quebrar)
 	ausente = Ausente.new(self)
 	add_child(ausente)
 	ceu = Ceu.new()
@@ -52,13 +52,16 @@ func _ready() -> void:
 	_montar_terreno()
 	paisagem = Paisagem.new()
 	add_child(paisagem)
-	Partida.promovido.connect(paisagem.promover)
+	Partida.promovido.connect(func(n: int) -> void:
+		paisagem.promover(n)
+		_sair_da_casa())
 	caminhao = Caminhao.new()
 	caminhao.mundo = self
 	add_child(caminhao)
 	caminhoes.append(caminhao)
 	var salvo := {} if visitando else Salvo.ler()
 	var prontas := 0
+	var mudou: Array[String] = []
 	if visitando:
 		aplicar_fazenda(Rede.visita)
 	elif salvo.is_empty():
@@ -71,7 +74,7 @@ func _ready() -> void:
 	if visitando:
 		_soltar_visita()
 	if not salvo.is_empty():
-		Salvo.restaurar(self, salvo)
+		mudou = Salvo.restaurar(self, salvo)
 		paisagem.promover(Partida.patente())
 		while not salvo.partida.has("missao") and Partida.missao < Missoes.LISTA.size() and Missoes.cumprida(self, Partida.missao):      # partida de antes das missões
 			Partida.missao += 1
@@ -91,6 +94,8 @@ func _ready() -> void:
 	if not visitando and salvo.is_empty() and Salvo.existe():
 		Salvo.separar_defeituoso()
 		hud.nota_inicial("O arquivo da partida salva está com defeito e não abriu. Ele foi guardado à parte.")
+	for t in mudou:
+		hud.avisar(t)
 	if prontas > 0:
 		hud.avisar("%d %s já cumprida%s. Aperte M para ver" % [prontas, "missão" if prontas == 1 else "missões", "" if prontas == 1 else "s"])
 	ceu.atualizar(Partida.hora())
@@ -111,9 +116,60 @@ func _montar_terreno() -> void:
 	add_child(parede)
 
 
+# ------------------------------------------------------------------ casa e loja
+
+## Quantos metros faltam do jogador até a parede da casa.
+func ate_a_loja() -> float:
+	var r := Paisagem.casa_em(paisagem.patente)
+	var p := Vector2(jogador.global_position.x, jogador.global_position.z)
+	return p.distance_to(p.clamp(r.position, r.end))
+
+
+## A loja fica na casa. De longe, diz para onde ir.
+func na_loja(avisa := false) -> bool:
+	var m := ate_a_loja()
+	if m <= Dados.LOJA_M:
+		return true
+	if avisa:
+		var d: Vector3 = jogador.to_local(Vector3(0, 0, -Dados.LADO / 2.0))
+		var lado := "atrás de você" if d.z > absf(d.x) else "à direita" if d.x > absf(d.z) * 0.5 else "à esquerda" if d.x < -absf(d.z) * 0.5 else "à frente"
+		Partida.aviso.emit("A loja fica na casa da fazenda, a %d m, %s" % [ceili(m), lado])
+	return false
+
+
+## A casa cresceu: quem estava no lugar dela vai para a frente da porta.
+func _sair_da_casa() -> void:
+	var r := Paisagem.casa_em(paisagem.patente).grow(0.4)
+	for o: Node3D in [jogador] + produtos + vacas:
+		if o and r.has_point(Vector2(o.position.x, o.position.z)) and not (o is Vaca and o.cercado):
+			o.position.z = r.end.y + 0.5
+
+
+## Partida de quando a casa ficava longe: o que estava no lugar dela sai, e o preço inteiro volta. Devolve [quantas peças, quanto dinheiro].
+func liberar_casa() -> Array:
+	var n := 0
+	var volta := 0.0
+	for p: Peca in pecas.filter(func(q: Peca) -> bool: return CASA.intersects(q.area())):
+		for v: Vaca in p.vacas.duplicate():
+			soltar_vaca(v)
+			v.position = Vector3(v.position.x, 0.1, CASA.end.y + 1.5)
+		var valor := Partida.devolver(p.tipo, 1.0)
+		if valor <= 0.0 and not p.tipo in Dados.COM_METROS_GRATIS:      # veio de graça no começo: volta o bastante para comprar outra
+			valor = Partida.preco(p.tipo)
+			Partida.saldo += valor
+		volta += valor
+		n += 1
+		_tirar_do_mapa(p)
+		p.queue_free()
+	if n > 0:
+		recalcular()
+	_sair_da_casa()
+	return [n, volta]
+
+
 ## Monta a fazenda visitada, ou troca nela só o que o dono mudou.
 func aplicar_fazenda(d: Dictionary) -> void:
-	Partida.skills.assign(d.skills)
+	Partida.skills.assign(d.skills.filter(func(s: String) -> bool: return s != "manutencao"))      # skill que saiu na 0.29
 	Partida.faturamento = d.fat
 	Partida.missao = d.missao
 	paisagem.promover(Partida.patente())
@@ -266,7 +322,7 @@ func _physics_process(dt: float) -> void:
 		v.passo(dt)
 		v.postos = 0
 	for p in _com_passo:
-		if p.tipo == "posto" and p.falta == "" and not p.parada():
+		if p.tipo == "posto" and p.falta == "":
 			for v in p.vacas_ligadas():
 				v.postos += 1
 	for p in _com_passo:
@@ -667,6 +723,8 @@ func ocupado(tipo: String, c: Vector2i, trocar := false) -> String:
 		return "passa da cerca"
 	if tipo != "tubo" and VIA.has_point(c):
 		return "aqui é a rua do caminhão"
+	if CASA.has_point(c):
+		return "aqui é o lugar da casa"
 	var p: Peca = chao.get(c)
 	var cano: Peca = canos.get(c)
 	if tipo == "tubo":
@@ -1470,21 +1528,7 @@ func _livre(pos: Vector3, raio: float) -> bool:
 	return true
 
 
-# ------------------------------------------------------------------ falhas e leitura
-
-func _quebrar(numero: int) -> void:
-	var l := pecas.filter(func(p: Peca) -> bool: return p.tipo in Dados.QUEBRAM and not p.quebrada)
-	var ligadas := l.filter(func(p: Peca) -> bool: return p.falta == "")      # uma peça solta não serve de isca
-	if ligadas:
-		l = ligadas
-	if l.is_empty():
-		return
-	# sai do número da partida: ninguém prevê qual será, e fechar sem salvar não muda o resultado
-	var p: Peca = l[hash([Partida.numero, numero]) % l.size()]
-	p.quebrada = true
-	p.conserto = 0.0
-	Partida.aviso.emit(p.nome() + " quebrou! Use a chave de reparo [2]")
-
+# ------------------------------------------------------------------ avisos e leitura
 
 ## Um aviso só por vez para todas as plataformas, para não encher a tela.
 func _avisar_racao(dt: float) -> void:
@@ -1509,12 +1553,8 @@ func _avisar_racao(dt: float) -> void:
 		_racao_espera = 10.0      # junta as outras que acabarem logo depois
 
 
-func quebradas() -> Array[Peca]:
-	return pecas.filter(func(p: Peca) -> bool: return p.quebrada)
-
-
 func quantas(tipo: String) -> int:
-	return pecas.reduce(func(n: int, p: Peca) -> int: return n + int(p.tipo == tipo and not p.parada() and p.falta == ""), 0)
+	return pecas.reduce(func(n: int, p: Peca) -> int: return n + int(p.tipo == tipo and p.falta == ""), 0)
 
 
 ## Etapa que mais limita a produção agora.

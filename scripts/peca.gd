@@ -3,10 +3,10 @@ extends StaticBody3D
 ## Uma peça da fábrica: cercado, posto, receptor, máquina, embaladora, esteira, tubo, alimentador ou vaga de caminhão.
 ## A frente da peça aponta para -Z quando giro = 0; é por ela que os produtos saem.
 
-enum Luz { ESPERA, TRABALHA, PARADA, SOLTA }
+enum Luz { ESPERA, TRABALHA, SOLTA }
 
-const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("d0392e"), Color("8b959a")]
-const SIMBOLO := ["II", "OK", "!", "SEM ENCAIXE"]       # símbolo junto da cor, para daltônicos
+const COR_LUZ := [Color("e0a52e"), Color("2e9e63"), Color("8b959a")]
+const SIMBOLO := ["II", "OK", "SEM ENCAIXE"]       # símbolo junto da cor, para daltônicos
 # Ligados pelo cano, mas as máquinas dele já atendem outros dois:
 const SEM_MAQUINA := "mais uma máquina ao cano de leite: cada uma puxa de até 2 receptores"
 const SEM_WHEY := "mais uma máquina ao cano de whey: cada uma alimenta até 2 embaladoras"
@@ -29,14 +29,11 @@ var fontes: Array[Peca] = []   # de onde esta peça puxa
 var destinos: Array[Peca] = [] # receptores do posto, cercados do alimentador ou embaladoras da máquina
 var falta := ""                # o que falta encaixar. Com algo aqui, a máquina não opera
 var caminhao: Caminhao = null  # só vaga
-var quebrada := false
-var conserto := 0.0
 var luz := Luz.ESPERA
 
 var _ativo := 0.0
 var _lampada: MeshInstance3D
 var _simbolo: Label3D
-var _marca: Label3D     # aparece através das outras peças enquanto esta estiver quebrada
 var _trava: Node3D      # só esteira que termina num caminhão: a barra vermelha enquanto ele não volta
 var _cano: Node3D       # só tubo: o desenho, refeito quando a vizinhança muda
 var _forma := []
@@ -93,8 +90,6 @@ func nome() -> String:
 
 
 func descricao() -> String:
-	if quebrada:
-		return nome() + ": quebrada. Use a chave de reparo [2]"
 	if falta != "":
 		return "%s sem operar: %s" % [nome(), falta]
 	match tipo:
@@ -171,13 +166,13 @@ func passo(dt: float) -> void:
 	if _volante and _ativo > 0.0:
 		_volante.rotate_x(dt * 2.5)
 	if _lampada:
-		_mudar_luz(Luz.PARADA if parada() else Luz.SOLTA if falta != "" else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
+		_mudar_luz(Luz.SOLTA if falta != "" else (Luz.TRABALHA if _ativo > 0.0 else Luz.ESPERA))
 
 
 ## Só as contas, sem o desenho: serve também para a fazenda que anda sem ninguém olhando. A embaladora de lá é outra: veja Ausente.
 func trabalhar(dt: float, embala := true) -> void:
 	var fez := false
-	if not parada() and falta == "":
+	if falta == "":
 		match tipo:
 			"cercado":
 				if not vacas.is_empty():
@@ -273,27 +268,13 @@ func _passo_embaladora(dt: float) -> bool:
 	return true
 
 
-## O whey da máquina vai em partes iguais para as embaladoras dela. A que está quebrada ou cheia não tira a parte da outra.
+## O whey da máquina vai em partes iguais para as embaladoras dela. A que está cheia não tira a parte da outra.
 func _repartir_whey() -> void:
-	var abertas := destinos.filter(func(e: Peca) -> bool: return e.falta == "" and not e.parada() and e.estoque < 3.0)
+	var abertas := destinos.filter(func(e: Peca) -> bool: return e.falta == "" and e.estoque < 3.0)
 	for e in abertas:
 		e.estoque += estoque / abertas.size()
 	if abertas:
 		estoque = 0.0
-
-
-func parada() -> bool:
-	return quebrada
-
-
-## A chave de reparo conserta a quebra.
-func usar_chave(dt: float) -> void:
-	conserto += dt
-	if conserto >= Dados.CONSERTO_S:
-		conserto = 0.0
-		Partida.consertos += 1
-		quebrada = false
-		Partida.aviso.emit("Conserto pronto: " + nome())
 
 
 ## A barra na ponta da esteira que termina num caminhão. Quem segura os potes é o mundo.
@@ -317,18 +298,6 @@ func _mudar_luz(nova: Luz) -> void:
 		return
 	luz = nova
 	_lampada.material_override = Malhas.material(COR_LUZ[luz], 1.2)
-	if luz == Luz.PARADA and not _marca:
-		_marca = Malhas.texto(self, "CONSERTAR", Vector3(0, ALTURA[tipo] + 1.3, 0), 30, Color.WHITE)
-		_marca.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_marca.fixed_size = true
-		_marca.pixel_size = 0.0011
-		_marca.no_depth_test = true
-		_marca.render_priority = 10
-		_marca.outline_render_priority = 9
-		_marca.outline_size = 14
-		_marca.outline_modulate = Color("c0281c")
-	if _marca:
-		_marca.visible = luz == Luz.PARADA
 	_simbolo.text = texto
 
 

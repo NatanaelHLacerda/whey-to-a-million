@@ -5,7 +5,7 @@ class_name Dados
 const META := 1_000_000.0        # a meta do ranking, que é também a da Prata
 ## Versão em que os preços ou as regras mudaram pela última vez. O ranking e as partidas seguem este número, e não o
 ## da versão do jogo: assim, uma atualização que só conserta algo não zera a lista nem tira ninguém no meio da corrida.
-const REGRAS := "0.15.0"
+const REGRAS := "0.29.0"
 ## Patentes (ficha 06). Tempo de um jogador médio, simulado: Prata 2h35, Ouro 3h35, Diamante 5h27.
 const PATENTES := [
 	{"nome": "Bronze", "meta": 0.0, "cor": Color("b8743a"), "premio": "Sítio com cerca de arame"},
@@ -35,7 +35,6 @@ const LIMITE_SOLTOS := 200       # objetos no chão: acima disto, as embaladoras
 const LIMITE_TOTAL := 400        # chão + esteiras: segurança para o jogo não ficar lento
 const VAO_POTE := 0.49           # metros entre potes na esteira: dá 120 potes/min a 1 m/s e 240 a 2 m/s
 const PILHA := 20
-const QUEBRA_A_CADA := 50_000.0  # até a meta. Depois, dobra a cada patente: senão a fábrica grande quebraria sem parar
 const REVENDA := 0.5             # do preço da última unidade comprada
 const REVENDA_MARTELO := 0.4     # demolir é mais rápido que desmontar, e volta menos: 60% abaixo do preço
 
@@ -55,7 +54,6 @@ const SK_EQUIPAMENTOS := 0.7
 const SK_TRANSPORTE := 0.5
 const SK_SALARIO := 1.0          # ordenha por 50 L com a Coleta automática
 const SK_LITROS := 120.0         # litros por pote com o Whey concentrado
-const SK_QUEBRA := 2.0           # Manutenção: uma quebra a cada $ 100 mil, e não a cada $ 50 mil
 
 # Falha ligada à skill Esteira firme
 const QUEDA_A_CADA := 20         # 1 em cada 20 produtos cai ao passar por uma curva
@@ -100,7 +98,6 @@ const EM_DIA_AVISO_S := 45.0       # ausência menor que esta não merece resumo
 
 # Escolhas do protótipo: o GDD não define estes valores
 const RECEPTOR_L := 600.0        # leite que cabe parado em um receptor
-const CONSERTO_S := 3.0          # tempo segurando a chave inglesa
 const DEMOLIR_S := 1.0           # tempo segurando o martelo
 const DEMOLIR_METRO_S := 0.3     # em cada metro de esteira ou tubo
 
@@ -145,7 +142,6 @@ const SKILLS := {
 	"OPERAÇÃO": [
 		{"id": "coleta", "nome": "Coleta automática", "nota": "Ordenha: de $ 5 para $ 1 a cada 50 L"},
 		{"id": "firme", "nome": "Esteira firme", "nota": "Nada cai nas curvas"},
-		{"id": "manutencao", "nome": "Manutenção", "nota": "Quebras pela metade"},
 		{"id": "concentrado", "nome": "Whey concentrado", "nota": "Pote usa 120 L, e não 150 L"},
 	],
 }
@@ -158,6 +154,7 @@ const ENCAIXES := {
 	"maquina": {"entra": "leite", "sai": "whey"},
 	"embaladora": {"entra": "whey"},
 }
+const LOJA_M := 5.0      # a loja abre a esta distância da parede da casa
 ## Loja: as abas e para que serve cada item.
 const ABAS := {
 	"VACAS": ["gir", "girolando", "jersey", "pardo", "holandesa"],
@@ -200,7 +197,6 @@ const CANOS := ["tubo", "cruzamento"]      # ficam no mapa dos canos, e não no 
 const PRECO_FIXO := ["esteira", "rapida", "tubo", "cruzamento"]      # os outros encarecem 5% a cada compra
 const ESTEIRAS := {"esteira": 1.0, "rapida": 2.0}      # metros por segundo
 const COM_METROS_GRATIS := ["esteira", "tubo"]
-const QUEBRAM := ["posto", "maquina", "embaladora"]
 ## A ordem que o ranking usa para guardar as plantas. Não mude: a encaixotadora saiu do jogo, mas o lugar dela fica.
 const PLANTA := ["cercado", "alimentador", "posto", "receptor", "maquina", "embaladora", "encaixotadora", "esteira", "rapida", "tubo", "vaga", "cruzamento"]
 

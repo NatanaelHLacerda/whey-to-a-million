@@ -22,7 +22,7 @@ details{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32
 <div id="tudo" hidden><section><label for="versao">Versão do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>
 <script>
 const $=i=>document.getElementById(i);let D,senha=''
-const NOMES={pasto:'Pasto melhor',negociador:'Bom negociador',obra:'Obra barata',rebanho:'Rebanho forte',reguladas:'Máquinas reguladas',lote:'Compra em lote',transporte:'Transporte barato',maxima:'Produção máxima',coleta:'Coleta automática',firme:'Esteira firme',manutencao:'Manutenção',concentrado:'Whey concentrado'}
+const NOMES={pasto:'Pasto melhor',negociador:'Bom negociador',obra:'Obra barata',rebanho:'Rebanho forte',reguladas:'Máquinas reguladas',lote:'Compra em lote',transporte:'Transporte barato',maxima:'Produção máxima',coleta:'Coleta automática',firme:'Esteira firme',manutencao:'Manutenção (saiu)',concentrado:'Whey concentrado'}
 const n=v=>v.toLocaleString('pt-BR'),relogio=s=>Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(Math.floor(s)%60).padStart(2,'0'),pc=(a,b)=>b?Math.round(100*a/b)+'%':'0%'
 function el(tag,txt,pai,classe){const e=document.createElement(tag);if(txt!=null)e.textContent=txt;if(classe)e.className=classe;if(pai)pai.append(e);return e}
 async function pedir(rota,extra){const r=await fetch(rota,{method:'POST',body:JSON.stringify({senha,...extra})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.erro||'O servidor não respondeu');return j}

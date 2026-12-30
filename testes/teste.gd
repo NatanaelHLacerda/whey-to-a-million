@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: quadrados, mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
+## Grupos: casa, semquebra, quadrados, mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
 ## Os grupos ranking, visitas, vizinha, codigo, conta, contas, nuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -269,14 +269,14 @@ func _dois_postos() -> void:
 	perto(ps[0]._vazao, 17.5, 0.2, "2 postos nas mesmas vacas: o primeiro tira metade")
 	perto(ps[1]._vazao, 17.5, 0.2, "e o segundo, a outra metade")
 	perto(total / 10.0, 35, 1.5, "juntos tiram todo o leite")
-	ps[0].quebrada = true
+	ps[0].falta = "teste"
 	total = 0.0
 	for i in 60 * 10:
 		await get_tree().physics_frame
 		total += r.estoque
 		r.estoque = 0.0
-	perto(ps[1]._vazao, 25, 0.2, "se um quebra, o outro vai até o limite dele")
-	ps[0].quebrada = false
+	perto(ps[1]._vazao, 25, 0.2, "se um para, o outro vai até o limite dele")
+	ps[0].falta = ""
 
 
 ## O espaço que cada item ocupa: na loja, antes de comprar, e no chão, com a peça na mão.
@@ -294,7 +294,7 @@ func _quadrados() -> void:
 			errados.append([id, m.hud._botoes[id].ocupa.text])
 	ok(errados.is_empty() and m.hud._botoes.size() == 16, "os %d itens da loja dizem quanto ocupam %s" % [m.hud._botoes.size(), errados])
 	Partida.saldo = 0.0      # sem dinheiro, o preço ganha uma linha: é quando o cartão fica mais cheio
-	m.hud.abrir_loja(true)
+	_na_loja()
 	var vazou := []
 	for a: String in Dados.ABAS:
 		m.hud._trocar_aba(a)
@@ -460,6 +460,154 @@ func _mira() -> void:
 	ok(j.mirar() == maq, "não dá para pegar um pote através de uma máquina")
 
 
+## A casa fica na cerca, com 30% para dentro, e a loja só abre perto dela.
+func _casa_na_cerca() -> void:
+	print("Casa na cerca e loja")
+	await novo_mundo(true)
+	var j: Jogador = m.jogador
+	var tecla := func(k: Key) -> void:
+		_tecla(k)
+		await passos(0.05)
+	for n in 4:
+		m.paisagem.promover(n)
+		m._sair_da_casa()
+		await passos(0.05)
+		# a medida sai do modelo, e não da tabela
+		var chao := Rect2()
+		for g: MeshInstance3D in m.paisagem._casa.get_child(0).find_children("*", "MeshInstance3D", true, false) + ([m.paisagem._casa.get_child(0)] if m.paisagem._casa.get_child(0) is MeshInstance3D else []):
+			var c: AABB = g.global_transform * g.get_aabb()
+			var r := Rect2(c.position.x, c.position.z, c.size.x, c.size.z)
+			chao = r if chao.size == Vector2.ZERO else chao.merge(r)
+		var r := Paisagem.casa_em(n)
+		var dentro: float = (chao.end.y + Paisagem.CERCA) / chao.size.y
+		ok(absf(dentro - 0.3) < 0.02 and absf(chao.get_center().x) < 0.2 and chao.position.distance_to(r.position) < 0.15 and chao.end.distance_to(r.end) < 0.15, "%s: %.0f%% da casa por dentro da cerca, no meio do lado (%.1f × %.1f m)" % [Dados.PATENTES[n].nome, dentro * 100.0, chao.size.x, chao.size.y])
+		ok(Rect2(m.CASA).grow(0.01).encloses(r.intersection(Rect2(-50, -50, 100, 100))), "e cabe no lugar guardado")
+		var errou := []
+		for lado: Array in [["frente", Vector3(0, 0, r.end.y), Vector3(0, 0, 1)], ["canto", Vector3(r.end.x, 0, r.end.y), Vector3(1, 0, 1).normalized()], ["direita", Vector3(r.end.x, 0, -48), Vector3(1, 0, 0)], ["esquerda", Vector3(r.position.x, 0, -48), Vector3(-1, 0, 0)]]:
+			for d: float in [0.6, 4.9, 5.1, 30.0]:
+				j.global_position = lado[1] + lado[2] * d
+				j.velocity = Vector3.ZERO
+				await tecla.call(KEY_B)
+				m.hud._process(0.0)
+				if m.hud._loja.visible != (d < 5.0):
+					errou.append([lado[0], d])
+				m.hud.abrir_loja(false)
+				m.hud._process(0.0)
+				if m.hud._perto_loja.visible != (d < 5.0):
+					errou.append([lado[0], d, "aviso"])
+		ok(errou.is_empty(), "a loja abre a 4,9 m da parede e não abre a 5,1 m, pela frente e pelos lados %s" % [errou])
+		# ninguém atravessa
+		var passou := []
+		for x: float in [-20.0, -r.size.x / 2.0 - 0.2, -5.0, 0.0, 5.0, r.size.x / 2.0 + 0.2, 20.0]:
+			j.global_position = Vector3(x, 0.1, -40)
+			for i in 200:
+				j.velocity = Vector3(0, 0, -5)
+				j.move_and_slide()
+			if j.global_position.z < -50.0 or r.has_point(Vector2(j.global_position.x, j.global_position.z)):
+				passou.append(j.global_position)
+		ok(passou.is_empty(), "ninguém atravessa a casa nem sai da fazenda %s" % [passou])
+	# de longe
+	j.global_position = Vector3(0, 0.1, 10)
+	j.rotation.y = 0.0
+	m.hud._avisos.clear()
+	m.hud._aviso_t = 0.0
+	await tecla.call(KEY_B)
+	m.hud._process(0.01)
+	ok(not m.hud._loja.visible and "A loja fica na casa da fazenda, a " in m.hud._aviso.text and "à frente" in m.hud._aviso.text, "de longe, o B diz para onde ir: " + m.hud._aviso.text)
+	j.ultima_compra = "maquina"
+	j.repetir_compra()
+	ok(j.construindo == "", "o Q segue a mesma regra")
+	j.global_position = Vector3(0, 0.1, -42)
+	j.repetir_compra()
+	ok(j.construindo == "maquina", "e funciona perto da casa")
+	j.global_position = Vector3(0, 0.1, 10)
+	await passos(0.05)
+	ok(j.construindo == "maquina", "o que já está na mão vai para qualquer lugar")
+	j.cancelar()
+	j.global_position = Vector3(0, 0.1, -42)
+	m.hud.abrir_loja(true)
+	j.global_position = Vector3(0, 0.1, -30)
+	m.hud._process(0.0)
+	ok(not m.hud._loja.visible, "quem se afasta com a loja aberta a fecha")
+	# o lugar guardado
+	ok(m.por_que_nao_cabe("maquina", Vector2i(0, -48), 0) == "aqui é o lugar da casa" and not m.pode_colocar("tubo", Vector2i(16, -46), 0) and m.pode_colocar("maquina", Vector2i(0, -45), 0) and m.pode_colocar("maquina", Vector2i(17, -50), 0), "no lugar da casa não se constrói, e em volta sim")
+	# a casa cresce com o jogador na porta
+	await novo_mundo(true)
+	j = m.jogador
+	j.global_position = Vector3(12, 0.1, -48)
+	var pote: Produto = m.criar_produto(Vector3(-13, 0.3, -47))
+	m.paisagem.promover(2)
+	m._sair_da_casa()
+	ok(not Paisagem.casa_em(2).has_point(Vector2(j.position.x, j.position.z)) and not Paisagem.casa_em(2).has_point(Vector2(pote.position.x, pote.position.z)), "quando a casa cresce, quem está no lugar dela vai para a frente")
+	# partida antiga, com peças onde agora fica a casa
+	await novo_mundo()
+	Partida.saldo = 1e5
+	var antes := Partida.saldo
+	var cerc: Peca = m.colocar("cercado", Vector2i(0, -40), 0)
+	Partida.comprar("cercado")
+	Partida.comprar("gir")
+	m.prender_vaca(m.chegar_vaca("gir"), cerc)
+	Partida.comprar("maquina")
+	m.colocar("maquina", Vector2i(-6, -40), 0)
+	Partida.comprar("esteira", 25)
+	for x in 25:
+		m.por_peca("esteira", Vector2i(-12 + x, -36), 1)
+	m.recalcular()
+	var gastou := antes - Partida.saldo - Partida.preco("gir", -1)
+	var d := Salvo.fotografar(m)
+	for q: Dictionary in d.pecas:
+		if q.celula.y <= -36:
+			q.celula.y -= 9
+			if q.tipo == "esteira":
+				q.celula.y -= 1
+	var saldo := Partida.saldo
+	Salvo.guardar(d, true)
+	_reabrir(false)
+	m.hud.continuar()
+	ok(m.pecas.all(func(p: Peca) -> bool: return not m.CASA.intersects(p.area())) and m.vacas.size() == 2, "partida antiga: as peças no lugar da casa saem, e a vaca fica")
+	perto(Partida.saldo - saldo, gastou, 1.0, "e o preço inteiro delas volta")
+	ok(Partida.metros_gratis == Dados.METROS_GRATIS, "com os metros grátis também")
+	ok("A casa agora fica na cerca" in m.hud._aviso.text or m.hud._avisos.any(func(a: String) -> bool: return "A casa agora fica na cerca. 27 peças" in a), "e a tela avisa (%s)" % m.hud._aviso.text)
+	saldo = Partida.saldo
+	m.salvar()
+	_reabrir()
+	ok(is_equal_approx(Partida.saldo, saldo), "uma vez só")
+
+
+## Partida de antes da 0.29: a máquina quebrada volta a trabalhar, e o ponto da Manutenção volta uma vez só.
+func _sem_quebra() -> void:
+	print("Fim da quebra")
+	await _fabrica()
+	Partida.faturamento = 1.2e5
+	Partida.pontos_ganhos = 4
+	Partida.skills.assign(["coleta", "firme", "concentrado"])
+	await passos(5)
+	var d := Salvo.fotografar(m)
+	d.partida.skills = ["coleta", "firme", "manutencao", "concentrado"]
+	d.partida.consertos = 3
+	d.partida.versao = "0.15.0"
+	d.jogador.ferramenta = 2
+	for q: Dictionary in d.pecas:
+		q.quebrada = q.tipo == "maquina"
+		q.conserto = 1.0
+	Salvo.guardar(d, true)
+	_reabrir(false)
+	ok(Partida.skills == (["coleta", "firme", "concentrado"] as Array[String]) and Partida.pontos_livres() == 1, "a Manutenção sai e o ponto volta (%d)" % Partida.pontos_livres())
+	ok("Manutenção" in m.hud._aviso.text or m.hud._avisos.any(func(a: String) -> bool: return "Manutenção" in a), "e a tela avisa")
+	ok(Partida.mudou_versao and m.jogador.ferramenta == 1, "fica fora do ranking novo, com a pistola na mão")
+	m.hud.continuar()
+	await passos(70)
+	ok(Partida.potes_por_minuto() > 0, "a máquina que estava quebrada trabalha")
+	m.salvar()
+	_reabrir()
+	ok(Partida.pontos_livres() == 1, "abrir de novo não dá outro ponto")
+	# o que vai para o servidor
+	ok(Partida.skills_na_rede(true) == ["coleta", "firme", "concentrado"] and Partida.skills_na_rede(false) == ["coleta", "firme", "manutencao", "concentrado"], "o servidor de antes recebe a lista como ele a conhece")
+	Partida.skills.assign(["pasto", "coleta", "reguladas", "firme", "lote", "concentrado", "negociador", "transporte"])
+	ok(Partida.skills_na_rede(false).size() == 8 and not "transporte" in Partida.skills_na_rede(false) and Partida.skills.size() == 8, "e nunca mais de 8")
+	ok(Dados.SKILLS["OPERAÇÃO"].size() == 3 and Barra.FERRAMENTAS.size() == 2, "sobram 3 skills em OPERAÇÃO e 2 ferramentas")
+
+
 ## Cada vaca diz quanto está dando. O posto tira o leite na hora: o guardado fica em zero, e era só ele que a tela mostrava.
 func _leite() -> void:
 	print("Quanto cada vaca dá")
@@ -549,8 +697,11 @@ func _lotes() -> void:
 		var ms: Array[Peca] = []
 		for i in caso[0]:
 			ms.append(m.por_peca("maquina", Vector2i(20 + 2 * i, 16), 0))
-			m.por_peca("embaladora", Vector2i(20 + 2 * i, 14), 0).quebrada = true      # encaixada, mas sem puxar o whey: quem conta é o teste
+			m.por_peca("embaladora", Vector2i(20 + 2 * i, 14), 0)
 		m.recalcular()
+		for p: Peca in m.pecas:      # encaixada, mas parada: não puxa o whey, quem conta é o teste
+			if p.tipo == "embaladora":
+				p.falta = "teste"
 		var feito := 0.0
 		var perdido := 0.0
 		for i in 60 * 150:
@@ -1117,13 +1268,8 @@ func _falhas_e_meta() -> void:
 	print("Falhas e meta")
 	await novo_mundo()
 	Partida.vender(385)      # passa de $ 50.000
-	var q: Array = m.pecas.filter(func(p: Peca) -> bool: return p.quebrada)
-	ok(q.size() == 1, "uma máquina quebra a cada $ 50.000")
-	m.jogador.ferramenta = 2
-	m.jogador.alvo = q[0]
-	for i in 185:
-		m.jogador.usar(1.0 / 60.0)
-	ok(not q[0].quebrada, "a chave de reparo conserta")
+	await passos(0.2)
+	ok(m.pecas.all(func(p: Peca) -> bool: return p.tipo in Dados.CANOS or p.falta == ""), "passar de $ 50.000 não para nenhuma máquina")
 	Partida.tempo = 7500.0
 	Rede.relogio = _relogio
 	Partida.inicio = _relogio() - 9000.0
@@ -1214,7 +1360,7 @@ func _compra() -> void:
 	j.cancelar()
 	ok(v.visible and g.celula == Vector2i(-30, 30), "cancelar devolve as duas")
 	# loja
-	m.hud.abrir_loja(true)
+	_na_loja()
 	m.hud._trocar_aba("ORDENHA")
 	m.hud._pintar_loja()
 	ok(not m.hud._botoes["cercado"].b.visible, "a loja não vende a plataforma sozinha")
@@ -1265,7 +1411,7 @@ func _skills() -> void:
 	Partida.reiniciar()
 	ok(Partida.skills.is_empty() and Partida.pontos_ganhos == 0 and Partida.preco("gir") == 800.0, "nova partida zera tudo")
 	await novo_mundo()
-	m.pecas[4].quebrada = true      # com o posto quebrado, dá para medir o leite na vaca
+	m.pecas[4].falta = "teste"      # com o posto parado, dá para medir o leite na vaca
 	# efeito de cada uma
 	_aprender(["pasto"])
 	perto(Partida.leite(), 1.2, 0.0001, "Pasto melhor: +20% de leite")
@@ -1294,17 +1440,9 @@ func _skills() -> void:
 	perto(Partida.ppm("embaladora"), 23.4375, 0.001, "Produção máxima: mais 25% sobre os 25%")
 	_aprender(["coleta"])
 	perto(Partida.salario(), 1, 0, "Coleta automática: salário de $ 1")
-	_aprender(["firme", "manutencao"])
-	var quebras: Array[int] = []
-	var ouvir := func(n: int) -> void: quebras.append(n)
-	Partida.quebrou.connect(ouvir)
-	Partida.faturamento = 0.0
-	for i in 20:
-		Partida.vender(100)      # $ 260 mil ao todo
-	ok(quebras == ([1, 2] as Array[int]), "Manutenção: uma quebra a cada $ 100 mil, e não a cada $ 50 mil")
-	Partida.quebrou.disconnect(ouvir)
+	_aprender(["firme"])
 	for q in m.pecas:
-		q.quebrada = q.tipo == "posto"
+		q.falta = "teste" if q.tipo == "posto" else ""
 	_aprender(["concentrado"])
 	perto(Partida.litros_pote(), 120, 0, "Whey concentrado: 120 L por pote")
 	# na fábrica de verdade: 120 L fazem 1 pote
@@ -1328,7 +1466,7 @@ func _skills() -> void:
 	await passos(1)
 	ok(Partida.tempo > t + 0.9, "o relógio não para com a tela aberta")
 	ok(not m.hud._chama.visible, "depois de abrir as skills, o aviso grande some")
-	m.hud.abrir_loja(true)
+	_na_loja()
 	m.hud._trocar_aba("TRANSPORTE")
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -1549,7 +1687,7 @@ func _salvamento() -> void:
 				esquecidas.append(g + "." + p.name)
 	ok(esquecidas.is_empty(), "nenhuma variável do jogo ficou fora do salvamento " + str(esquecidas))
 
-	# um pouco de tudo: máquina quebrada, potes esperando o caminhão, pote caído, skills, ração no meio
+	# um pouco de tudo: potes esperando o caminhão, pote caído, skills, ração no meio
 	await _fabrica()
 	_aprender(["pasto", "coleta"])
 	m.construir("cercado", Vector2i(20, 30), 1)
@@ -1558,16 +1696,14 @@ func _salvamento() -> void:
 	ok(m.caminhao.potes > 0, "preparo: a esteira carregou o caminhão")
 	m.caminhao.despachar()
 	await passos(15)
-	m._quebrar(1)
 	Partida.curvas = 13
 	m.criar_produto(Vector3(25, 0.3, 25)).caindo = true
 	m.vacas[1].sem_racao = 12.5
-	m.jogador.trocar(2)
 	m.jogador.position = Vector3(7, 0.1, -20)
 	m.jogador.rotation.y = 2.0
 	m.jogador.camera.rotation.x = -0.4
 	await passos(1)
-	ok(m.pecas.any(func(p: Peca) -> bool: return p.quebrada) and m.caminhao.fora and m.produtos.size() > 2, "preparo: quebrada, caminhão fora e potes na esteira (%d)" % m.produtos.size())
+	ok(m.caminhao.fora and m.produtos.size() > 2, "preparo: caminhão fora e potes na esteira (%d)" % m.produtos.size())
 	m.hud.abrir_menu()
 	var foto := Salvo.fotografar(m)
 	_reabrir()
@@ -2053,10 +2189,10 @@ func _duplas() -> void:
 	ok(potes[0] >= 2 and absi(potes[0] - potes[1]) <= 1 and potes[2] == 0, "as duas embaladoras trabalham por igual " + str(potes))
 	rs[0].estoque = 600.0
 	rs[1].estoque = 600.0
-	es[0].quebrada = true
+	es[0].falta = "teste"
 	potes = await _embalados(es, 42.0)      # 7 potes no ritmo cheio da máquina
-	ok(potes[0] == 0 and potes[1] >= 6, "se uma quebra, a outra embala tudo " + str(potes))
-	es[0].quebrada = false
+	ok(potes[0] == 0 and potes[1] >= 6, "se uma para, a outra embala tudo " + str(potes))
+	es[0].falta = ""
 	# a segunda máquina atende quem sobrou
 	m.colocar("tubo", Vector2i(25, 19), 0)
 	m.colocar("tubo", Vector2i(26, 19), 0)
@@ -2191,6 +2327,13 @@ func _sinal_agora() -> void:
 		await get_tree().process_frame
 	while Rede._ocupado:
 		await get_tree().process_frame
+
+
+const PORTA := Vector3(0, 0.1, -43)      # na frente da casa, onde a loja abre
+
+func _na_loja() -> void:
+	m.jogador.global_position = PORTA
+	m.hud.abrir_loja(true)
 
 
 func _tecla(k: Key) -> void:
@@ -2533,15 +2676,15 @@ func _missoes() -> void:
 	m.colocar("alimentador", Vector2i(-41, 28), 0)
 	m._missao_espera = 0.0
 	await _cumpriu(8, "alimentador cuidando de uma vaca")
-	var maq: Peca = m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "maquina")[0]
-	maq.quebrada = true
-	maq.usar_chave(Dados.CONSERTO_S + 0.1)
+	var solta: Peca = m.colocar("maquina", Vector2i(20, 40), 0)
+	await passos(1)
+	ok(Partida.missao == 9 and Missoes.progresso(m, 9) == [m.quantas("maquina"), 2], "máquina solta não vale")
+	solta.falta = ""      # como se estivesse ligada
 	m._missao_espera = 0.0
-	await _cumpriu(9, "máquina consertada")
+	await _cumpriu(9, "2 máquinas de whey ligadas")
 	# fecha e abre no meio
-	var pontos_antes := Partida.consertos
 	_reabrir()
-	ok(Partida.missao == 10 and Partida.consertos == pontos_antes and m.paisagem.enfeites.size() == 10, "ao reabrir, a missão e os enfeites continuam")
+	ok(Partida.missao == 10 and m.paisagem.enfeites.size() == 10, "ao reabrir, a missão e os enfeites continuam")
 	m.hud.continuar()
 	for p: Peca in m.pecas.filter(func(p: Peca) -> bool: return p.tipo == "cercado" and p.vacas.is_empty()):
 		m.prender_vaca(m.chegar_vaca("gir"), p)
@@ -2580,12 +2723,11 @@ func _missoes() -> void:
 	# partida salva antes de existirem missões
 	var d := Salvo.fotografar(m)
 	d.partida.erase("missao")
-	d.partida.erase("consertos")
 	Salvo.guardar(d, true)
 	_reabrir(false)
-	ok(Partida.missao == 9 and m.paisagem.enfeites.size() == 9 and "9 missões" in m.hud._aviso.text, "partida antiga: as que já estavam feitas contam, até a do conserto")
+	ok(Partida.missao == 9 and m.paisagem.enfeites.size() == 9 and "9 missões" in m.hud._aviso.text, "partida antiga: as que já estavam feitas contam")
 	await novo_mundo()
-	ok(Partida.missao == 0 and Partida.consertos == 0 and m.paisagem.enfeites.is_empty(), "partida nova recomeça as missões")
+	ok(Partida.missao == 0 and m.paisagem.enfeites.is_empty(), "partida nova recomeça as missões")
 
 
 # ------------------------------------------------------------------ visitas
@@ -2821,7 +2963,11 @@ func _vizinha_com_servidor() -> void:
 	m.criar_produto(Vector3(12.5, 0.3, 20.5))
 	for i in 7:
 		m.caminhao._empilhar()
-	_da("embaladora").quebrada = true
+	var emb := _da("embaladora")      # solta e com whey: a contagem não muda enquanto as visitas olham
+	var lugar := emb.celula
+	m.retirar(emb)
+	emb.free()
+	m.colocar("embaladora", Vector2i(30, 30), 0).estoque = 1.5
 	await passos(70)
 	var potes := _potes_aqui()
 	var leite: float = _da("receptor").estoque
@@ -2839,25 +2985,26 @@ func _vizinha_com_servidor() -> void:
 	ok(m.produtos.any(func(p: Produto) -> bool: return Vector2(p.position.x - 12.5, p.position.z - 20.5).length() < 0.6), "cada um no seu lugar")
 	perto(_da("receptor").estoque, leite, 12.0, "o leite do receptor")
 	perto(_da("embaladora").estoque, whey, 0.2, "o whey da embaladora")
-	ok(_da("embaladora").quebrada, "a máquina quebrada continua quebrada")
+	ok(_da("embaladora").falta != "", "a máquina solta continua solta")
 	perto(Partida.tempo, hora, 3.0, "e a hora do dia é a da fazenda dele")
 
 	# ela sai e volta: a produção não some
-	_da("embaladora").quebrada = false
 	await passos(60)
 	potes = _potes_aqui()
 	leite = _da("receptor").estoque
 	ok(await _ir(carol_id) == "" and await _ir(beto_id) == "", "ela passa na Carol e volta ao Beto")
 	perto(_potes_aqui(), potes, 0, "a produção continua lá")
 	perto(_da("receptor").estoque, leite, 12.0, "com o mesmo leite")
-	ok(not _da("embaladora").quebrada, "de onde ela parou de ver")
 
 	# o Beto em casa: a partida dele é a que ele deixou, e a visita acompanha o que ele faz
 	Rede.chave = beto
 	Rede.nome = "Beto"
 	_casa()
-	ok(not m.visitando and _da("embaladora").quebrada and _potes_aqui() >= 8, "em casa, o Beto acha a produção dele como deixou")
-	_da("embaladora").quebrada = false
+	ok(not m.visitando and _potes_aqui() >= 8, "em casa, o Beto acha a produção dele como deixou")
+	emb = _da("embaladora")      # ele liga a embaladora de volta
+	m.retirar(emb)
+	emb.free()
+	m.colocar("embaladora", lugar, 0)
 	ok(await _ate(func() -> bool: return m.sala.dentro, 14.0), "e volta para o ar")
 	await _outro(ana, beto_id, 3.0)
 	ok(await _ate(func() -> bool: return m.sala.gente.has(ana_id), 9.0), "a Ana chega")
@@ -3044,20 +3191,18 @@ func _ausente() -> void:
 	await passos(30)
 	ok(Partida.potes_vendidos == vendidos and Partida.potes_por_minuto() == 0, "de volta, a fábrica segue parada até alguém pôr ração")
 
-	# duas horas fora, com alimentador: a fábrica só para quando uma máquina quebra
+	# um dia inteiro fora, com alimentador: passa de $ 1 milhão e nada para no caminho
 	await _fabrica()
 	for x in [-3, 3]:
 		m.colocar("alimentador", Vector2i(x, 13), 0)
 	ok(m.pecas.all(func(p: Peca) -> bool: return p.tipo != "cercado" or m.tem_alimentador(p)), "as 4 plataformas têm alimentador")
 	await passos(2)
-	_fechar_por(7200.0)
+	_fechar_por(86400.0)
 	m.hud.continuar()
 	await _em_dia()
-	ok(Partida.potes_vendidos == 400 and m.quebradas().size() == 1, "ela vende até uma máquina quebrar, aos $ 50 mil (%d potes, %d quebrada)" % [Partida.potes_vendidos, m.quebradas().size()])
-	ok("1 máquina quebrou" in m.hud._aviso.text and "ração" not in m.hud._aviso.text, "e o resumo conta: " + m.hud._aviso.text)
-	m.quebradas()[0].quebrada = false
+	ok(Partida.faturamento >= 1e6 and "quebr" not in m.hud._aviso.text and "parada" not in m.hud._aviso.text, "com o jogo fechado, ela passa de $ 1 milhão sem parar (%d potes): %s" % [Partida.potes_vendidos, m.hud._aviso.text])
 	await passos(40)
-	ok(Partida.potes_por_minuto() > 0, "consertada, volta a produzir")
+	ok(Partida.potes_por_minuto() > 0, "e segue produzindo")
 
 	# o caminhão sai no meio: os potes esperam na ponta da esteira, e nenhum se perde
 	await _fabrica()
@@ -3295,7 +3440,7 @@ func _atualizar_com_servidor(minha: String) -> void:
 	Rede.minima = ""
 	m.hud.continuar()
 	Partida.tempo = maxf(Partida.tempo, 60.0)
-	m.hud.abrir_loja(true)
+	_na_loja()
 	Salvo.apagar()
 	ok((await Rede._pedir("/fazendas")).codigo == 426, "com o jogo antigo, o servidor recusa")
 	ok(t.visible and get_tree().paused and not Partida.jogando, "o jogo para na hora, mesmo com uma janela aberta")
@@ -3418,7 +3563,7 @@ func _longe() -> void:
 	m.hud.afastar()
 	m.hud.chegar()
 	ok(Partida.jogando and not m.hud._tela.visible, "sem prêmio, voltar não mostra nada")
-	m.hud.abrir_loja(true)
+	_na_loja()
 	m.hud.afastar()
 	m.hud.chegar()
 	ok(m.hud._loja.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "com a loja aberta, ela continua aberta e o mouse, solto")
@@ -3715,34 +3860,6 @@ func _consertos() -> void:
 	await passos(1)
 	await _martelo()
 
-	print("Quebras")
-	await novo_mundo(true)
-	Partida.saldo = 1e6
-	for i in 3:
-		m.colocar("posto", Vector2i(30 + i * 3, 30), 0)      # soltos: não servem de isca
-	var quem := {}
-	for i in 40:
-		m._quebrar(i + 1)
-		for p: Peca in m.quebradas():
-			quem[p.tipo] = quem.get(p.tipo, 0) + 1
-			p.quebrada = false
-	ok(quem.size() == 3 and quem.values().reduce(func(a: int, b: int) -> int: return a + b, 0) == 40, "só quebram máquinas ligadas, e todas têm a sua vez %s" % quem)
-	Partida.reiniciar()
-	ok([4.9e4, 5e4, 1e6, 1.09e6, 1.1e6, 3e6, 3.2e6, 1e7, 1.04e7].map(Partida.quebras_ate) == [0, 1, 20, 20, 21, 40, 41, 75, 76], "até a meta, uma a cada $ 50 mil. Depois, o intervalo dobra a cada patente")
-	await novo_mundo(true)
-	m._quebrar(1)
-	await passos(0.3)
-	for i in 10:
-		await get_tree().process_frame
-	var q: Peca = m.quebradas()[0]
-	ok(m.hud._quebradas.visible and "Quebrou: " in m.hud._quebradas.text and q.nome() in m.hud._quebradas.text and q._marca.visible, "o aviso fica na tela e a máquina ganha uma placa (%s)" % m.hud._quebradas.text)
-	await passos(6)
-	ok(m.hud._quebradas.visible, "6 segundos depois, continua lá")
-	q.usar_chave(9.0)
-	await passos(0.3)
-	await get_tree().process_frame
-	ok(not m.hud._quebradas.visible and not q._marca.visible, "consertou, some")
-
 	print("Avisos e números")
 	m.hud._avisos.clear()
 	m.hud._aviso_t = 0.0
@@ -3780,7 +3897,7 @@ func _consertos() -> void:
 	print("Loja e teclas")
 	await novo_mundo(true)
 	Partida.saldo = 1000.0
-	m.hud.abrir_loja(true)
+	_na_loja()
 	m.hud._trocar_aba("VACAS")
 	m.hud._pintar_loja()
 	var gir: Dictionary = m.hud._botoes["gir"]
@@ -3791,6 +3908,7 @@ func _consertos() -> void:
 	m.hud.abrir_loja(false)
 	j = m.jogador
 	j.ultima_compra = "maquina"
+	m.jogador.global_position = PORTA
 	_tecla_no_jogador(KEY_Q)
 	ok(j.construindo == "maquina", "Q repete a compra")
 	j.cancelar()
@@ -3815,13 +3933,12 @@ func _martelo() -> void:
 	var escrito := "\n".join(m.hud._jogo.find_children("*", "Label", true, false).filter(func(l: Label) -> bool: return l.is_visible_in_tree()).map(func(l: Label) -> String: return l.text))
 	ok(["PRODUÇÃO", "GARGALO", "SKILLS", "Próxima skill", "MISSÃO 1", "Loja", "Patentes", "Fazendas"].all(func(x: String) -> bool: return not x in escrito), "os quadros e os atalhos saíram da tela")
 	j._rodar(1)
-	j._rodar(1)
 	m.hud._process(0.1)
-	ok(j.ferramenta == 3 and j._modelos[3].visible and not j._modelos[1].visible and b.lugares[2].get_theme_stylebox("panel") == b._escolhido and b.lugares[0].get_theme_stylebox("panel") == b._vazio, "a roda passa para o martelo")
+	ok(j.ferramenta == 2 and j._modelos[2].visible and not j._modelos[1].visible and b.lugares[1].get_theme_stylebox("panel") == b._escolhido and b.lugares[0].get_theme_stylebox("panel") == b._vazio, "a roda passa para o martelo")
 	j._rodar(1)
 	ok(j.ferramenta == 1, "depois do último, volta ao primeiro")
 	j._rodar(-1)
-	ok(j.ferramenta == 3, "e anda para trás")
+	ok(j.ferramenta == 2, "e anda para trás")
 	j.trocar(1)
 	j.pegar(m.criar_produto(Vector3(7, 1, 15)))
 	var antes_d := j.distancia
@@ -3836,7 +3953,7 @@ func _martelo() -> void:
 	Partida.saldo = 20000.0
 	var nova: Peca = m.construir("maquina", Vector2i(20, 20), 0)
 	var pago := Partida.saldo
-	j.trocar(3)
+	j.trocar(2)
 	j.alvo = nova
 	ok(Dados.dinheiro(2600) in j.dica() and "Segure" in j.dica(), "a dica diz quanto volta: " + j.dica())
 	_bater(nova, 0.5)

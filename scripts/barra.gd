@@ -3,7 +3,7 @@ extends VBoxContainer
 ## A barra de ferramentas, no meio de baixo da tela: 9 lugares, e o escolhido com a moldura clara.
 ## Ferramenta nova: o nome dela aqui, a foto em imagens/mao e o modelo em Jogador._montar_modelos().
 
-const FERRAMENTAS := ["Pistola de manuseio", "Chave de reparo", "Martelo de demolição"]
+const FERRAMENTAS := ["Pistola de manuseio", "Martelo de demolição"]
 const LUGARES := 9
 const LADO := 60.0
 const NOME_S := 2.0          # quanto tempo o nome fica depois da troca

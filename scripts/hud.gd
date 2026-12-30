@@ -25,10 +25,10 @@ var _aba := "VACAS"
 var _loja_saldo: Label
 var _ajuda: Control
 var _dica: Label
+var _perto_loja: Label        # perto da casa: a loja está aberta
 var _aviso: Label
 var _aberto: TelaAberto
 var _avisos: Array[String] = []      # esperam a vez: um aviso novo não apaga outro que ninguém leu
-var _quebradas: Label         # fica na tela até o conserto
 var _aviso_t := 0.0
 var _barra_f: Barra            # as ferramentas
 var _loja: Control
@@ -203,9 +203,9 @@ func _resumo() -> String:
 	return "faturamento " + Dados.dinheiro(Partida.faturamento) + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
-const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Trocar ferramenta, afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2  3", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["F5", "Ver o personagem"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["Q", "Repetir a compra"], ["G", "Vender o que está na mão"], ["TAB", "Ranking"], ["ESC", "Menu"]]
+const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Trocar ferramenta, afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["F5", "Ver o personagem"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["Q", "Repetir a compra"], ["G", "Vender o que está na mão"], ["TAB", "Ranking"], ["ESC", "Menu"]]
 const PASSOS := [
-	"Aperte B e compre vacas. Cada uma já vem na plataforma de ordenha dela.",
+	"A loja fica na casa, no fundo da fazenda: chegue perto, aperte B e compre vacas. Cada uma já vem na plataforma de ordenha dela.",
 	"Encaixe as máquinas: SAÍDA amarela na ENTRADA azul, encostadas ou por tubo. No tubo, clique no começo e em cada esquina.",
 	"Leve os potes ao caminhão, na mão ou por esteira. Com 100 ele sai sozinho.",
 	"Faturando, você ganha pontos de skill. Aperte K e escolha a melhoria.",
@@ -305,8 +305,9 @@ func _montar_jogo() -> void:
 	m.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	_dica = _faixa(0.63, 16, Color(NAVY, 0.8))
 	_aviso = _faixa(0.34, 18, Color(TEAL, 0.92))
-	_quebradas = _faixa(0.25, 18, Color("b4281c", 0.95))
-	_quebradas.visible = false
+	_perto_loja = _faixa(0.25, 18, Color(Color("5a3a22"), 0.92))
+	_perto_loja.text = "Aperte B para abrir a loja"
+	_perto_loja.visible = false
 
 
 ## Quem está na fazenda, a última fala e as falas prontas da tecla C.
@@ -1251,7 +1252,10 @@ func _input(e: InputEvent) -> void:
 	elif mundo.visitando and e.physical_keycode in [KEY_B, KEY_K, KEY_P, KEY_M]:
 		return      # só na minha fazenda
 	elif e.physical_keycode == KEY_B and not _tela.visible:
-		abrir_loja(not _loja.visible)
+		if _loja.visible:
+			abrir_loja(false)
+		elif mundo.na_loja(true):
+			abrir_loja(true)
 	elif e.physical_keycode == KEY_K and not _tela.visible:
 		abrir_skills(not _skills.visible)
 	elif e.physical_keycode == KEY_P and not _tela.visible:
@@ -1341,22 +1345,6 @@ func _passar_avisos(dt: float) -> void:
 	_aviso.visible = _aviso_t > 0.0
 
 
-## Quantas máquinas estão quebradas e onde está a mais perto. O nome dela também aparece por cima das outras peças.
-func _pintar_quebradas() -> void:
-	var l: Array[Peca] = mundo.quebradas()
-	_quebradas.visible = not l.is_empty() and not _janela_aberta()
-	if l.is_empty():
-		return
-	var j: Jogador = mundo.jogador
-	var perto: Peca = l[0]
-	for p in l:
-		if p.global_position.distance_squared_to(j.global_position) < perto.global_position.distance_squared_to(j.global_position):
-			perto = p
-	var d := j.to_local(perto.global_position)
-	var lado := "atrás de você" if d.z > absf(d.x) else "à direita" if d.x > absf(d.z) * 0.5 else "à esquerda" if d.x < -absf(d.z) * 0.5 else "à frente"
-	_quebradas.text = "%s: %s a %d m, %s" % ["Quebrou" if l.size() == 1 else "%d quebradas" % l.size(), perto.nome(), roundi(Vector2(d.x, d.z).length()), lado]
-
-
 func _process(dt: float) -> void:
 	_prefs.passar()
 	_pintar_crono()
@@ -1401,8 +1389,10 @@ func _process(dt: float) -> void:
 	_barra_f.pintar(mundo.jogador.ferramenta, dt)
 	_dica.text = mundo.jogador.dica()
 	_dica.visible = _dica.text != "" and not janela
+	_perto_loja.visible = not janela and not mundo.visitando and mundo.jogador.construindo == "" and mundo.na_loja()
+	if _loja.visible and not mundo.na_loja():
+		abrir_loja(false)
 	_passar_avisos(dt)
-	_pintar_quebradas()
 	if _loja.visible:
 		_pintar_loja()
 	if _missoes.visible:

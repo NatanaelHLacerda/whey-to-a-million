@@ -1,6 +1,6 @@
 class_name Jogador
 extends CharacterBody3D
-## Primeira pessoa, ou terceira com F5. Ferramentas: 1 pistola de manuseio, 2 chave de reparo, 3 martelo de demolição.
+## Primeira pessoa, ou terceira com F5. Ferramentas: 1 pistola de manuseio, 2 martelo de demolição.
 
 const SENSIBILIDADE := 0.0022
 const LANCAR := 9.0
@@ -9,6 +9,7 @@ const LONGE := 3.8               # da cabeça à câmera de fora
 var mundo: Node3D
 var camera := Camera3D.new()     # os olhos: a mira sai sempre daqui
 var vista := 0                   # 0 primeira pessoa, 1 de costas, 2 de frente
+const MARTELO := 2
 const ATRAVESSA := 16            # o pote puxado de trás de uma esteira só bate na cerca, até chegar à mão
 
 var corpo := Boneco.new()        # só aparece em terceira pessoa
@@ -110,18 +111,17 @@ func _ready() -> void:
 
 
 func _montar_modelos() -> void:
-	for i in [1, 2, 3]:
+	for i in [1, 2]:
 		var n := Node3D.new()
 		n.position = Vector3(0.34, -0.27, -0.62)
 		n.scale = Vector3.ONE * 0.62
 		camera.add_child(n)
 		_modelos[i] = n
 	Fazenda3D.por(_modelos[1], "mao/puxador", Vector3.ZERO, false)
-	Fazenda3D.por(_modelos[2], "mao/chave_inglesa", Vector3.ZERO, false)
-	por_martelo(_modelos[3])
+	por_martelo(_modelos[MARTELO])
 
 
-## Marreta de cabo de madeira, inclinada como a chave.
+## Marreta de cabo de madeira.
 static func por_martelo(pai: Node3D) -> void:
 	var n := Node3D.new()
 	n.rotation_degrees = Vector3(-20, 0, 18)
@@ -209,7 +209,6 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.physical_keycode:
 			KEY_1: trocar(1)
 			KEY_2: trocar(2)
-			KEY_3: trocar(3)
 			KEY_R: _girar()
 			KEY_E: interagir()
 			KEY_Q: repetir_compra()
@@ -346,7 +345,7 @@ func por_na_mao(tipo: String) -> void:
 
 
 func repetir_compra() -> void:
-	if ultima_compra != "" and construindo == "":
+	if ultima_compra != "" and construindo == "" and mundo.na_loja(true):
 		por_na_mao(ultima_compra)
 
 
@@ -604,7 +603,7 @@ func _process(_dt: float) -> void:
 		corpo.cara = Rede.cara
 		corpo._mexer(Vector2(velocity.x, velocity.z).length(), 0.0 if is_on_floor() else absf(velocity.y) + 1.3)
 		_por_camera()
-	_modelos[3].rotation.x = -absf(sin(_golpes * TAU * 1.5)) * 0.9      # a batida
+	_modelos[MARTELO].rotation.x = -absf(sin(_golpes * TAU * 1.5)) * 0.9      # a batida
 	_mostrar_molde()
 	_realcar(alvo if ferramenta == 1 and construindo == "" and not segurando and not mundo.visitando else null)
 	_raio.visible = segurando != null and is_instance_valid(segurando)
@@ -630,17 +629,15 @@ func _realcar(o: Object) -> void:
 	_realce = o
 
 
-## Botão esquerdo segurado com a chave ou com o martelo.
+## Botão esquerdo segurado com o martelo.
 func usar(dt: float) -> void:
-	if ferramenta == 2 and alvo is Peca and alvo.parada():
-		alvo.usar_chave(dt)
-	elif ferramenta == 3:
+	if ferramenta == MARTELO:
 		_martelar(dt)
 
 
 ## A peça na mira do martelo. O caminhão extra é a vaga dele; o primeiro caminhão não tem vaga e fica.
 func _a_demolir() -> Peca:
-	if ferramenta != 3:
+	if ferramenta != MARTELO:
 		return null
 	return alvo if alvo is Peca else alvo.vaga if alvo is Caminhao else null
 
@@ -766,7 +763,5 @@ func dica() -> String:
 	if alvo is Caminhao:
 		return alvo.descricao()
 	if alvo is Peca:
-		if ferramenta == 2 and alvo.parada() and alvo.conserto > 0.0:
-			return "Consertando: %d%%" % int(alvo.conserto / Dados.CONSERTO_S * 100.0)
 		return alvo.descricao() + ("   •   [E] encher o cocho" if alvo.tipo == "cercado" else "")
 	return ""

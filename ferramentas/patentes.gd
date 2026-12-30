@@ -1,7 +1,7 @@
 extends Node
 ## Fotografa o prêmio de cada patente e guarda em imagens/patentes. Rode de novo se um prêmio mudar:
 ##   godot --resolution 1280x720 res://ferramentas/patentes.tscn
-const OLHO := [[Vector3(38, 3.6, -2), Vector3(50, 1.4, -10)], [Vector3(39, 3.4, -4), Vector3(50, 2.6, -9)], [Vector3(-36, 7.5, -53), Vector3(-46, 5.6, -88)], [Vector3(11, 8, -58), Vector3(-3, 6.6, -92)]]
+const OLHO := [[Vector3(38, 3.6, -2), Vector3(50, 1.4, -10)], [Vector3(39, 3.4, -4), Vector3(50, 2.6, -9)], [Vector3(-12, 6.5, -20), Vector3(0, 4.2, -52)], [Vector3(-36, 8, -54), Vector3(-46, 6, -88)]]
 
 
 func _ready() -> void:

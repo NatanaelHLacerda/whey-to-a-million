@@ -113,7 +113,7 @@ func _retrato() -> Dictionary:
 	for i in mundo.pecas.size():
 		for v: Vaca in mundo.pecas[i].vacas:
 			vacas.append_array([i, Dados.RACAS.keys().find(v.raca)])
-	return {"planta": mundo.planta(), "vacas": vacas, "skills": Partida.skills.duplicate(), "missao": Partida.missao}
+	return {"planta": mundo.planta(), "vacas": vacas, "skills": Partida.skills_na_rede(Rede.sem_manutencao), "missao": Partida.missao}
 
 
 ## O que a visita vê: a fazenda e a produção como está agora.
@@ -137,7 +137,7 @@ func _publicar() -> void:
 
 
 func _corpo(d: Dictionary) -> Dictionary:
-	var c := d.merged({"chave": Rede.chave, "aberta": true, "fat": roundi(Partida.faturamento), "porta": Rede.porta})
+	var c := d.merged({"chave": Rede.chave, "versao": Rede.versao(), "aberta": true, "fat": roundi(Partida.faturamento), "porta": Rede.porta})
 	if Rede.porta == 2 and not Rede.senha_foi:
 		c.senha = Rede.senha_porta
 	return c

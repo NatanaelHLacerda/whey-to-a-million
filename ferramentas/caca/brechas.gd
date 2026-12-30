@@ -2,7 +2,7 @@ extends "res://testes/teste.gd"
 ## Experimentos da caça às brechas (ficha 04). Cada um repete um problema dentro do jogo e imprime "RES ...".
 ## Uso: godot --headless --fixed-fps 60 res://ferramentas/caca/brechas.tscn -- <experimento>
 ## Experimentos: curva-aberta, curva-protegida, curva-juncao, limite, esteiras, receptores,
-## quebra, preso. Os da encaixotadora (cascata, passa, monte, circulo) saíram com ela na versão 0.6.
+## salvo, preso. Os da encaixotadora (cascata, passa, monte, circulo) saíram com ela na versão 0.6.
 var avisos := []
 const DT := 1.0 / 60.0
 
@@ -79,7 +79,7 @@ func _x_receptores(_a):
 		for x in range(20, 56): if caso == "mesma rede" or x != 39: m.por_peca("tubo", Vector2i(x, 19), 0)
 		for i in 16:
 			ms.append(m.por_peca("maquina", Vector2i(24 + 2 * i, 16), 0))
-			m.por_peca("embaladora", Vector2i(24 + 2 * i, 14), 0).quebrada = true
+			m.por_peca("embaladora", Vector2i(24 + 2 * i, 14), 0).estoque = 3.0
 		for q in rs: m.por_peca("posto", q.celula + Vector2i(0, 2), 0)
 		m.recalcular()
 		var total := 0.0
@@ -89,27 +89,8 @@ func _x_receptores(_a):
 			for q in ms: total += q.estoque; q.estoque = 0.0
 		print("RES receptores, ", caso, ": ", ms.filter(func(q): return not q.fontes.is_empty()).size(), " de ", ms.size(), " máquinas ligadas; ", roundi(total * 2), " potes/min")
 
-func _x_quebra(_a):
+func _x_salvo(_a):
 	await novo_mundo()
-	var j: Jogador = m.jogador
-	for i in 3:
-		m.colocar("posto", Vector2i(20 + 2 * i, 20), 0); m.colocar("maquina", Vector2i(20 + 3 * i, 24), 0)
-		m.colocar("embaladora", Vector2i(20 + 3 * i, 28), 0)
-	var d: Peca = m.colocar("posto", Vector2i(40, 40), 0)      # chamariz: posto solto, sem uso
-	var acertos := 0; var mudancas := 0
-	for n in range(1, 11):
-		while true:
-			var l: Array = m.pecas.filter(func(p): return p.tipo in Dados.QUEBRAM and not p.quebrada)
-			var quero := (n * 7) % l.size()
-			var i := l.find(d)
-			if i == quero: break
-			var x: Peca = d if i < quero else (l[0] if l[0] != d else l[1])
-			j.mover_peca(x); j.cancelar(); mudancas += 1
-		Partida.vender(385)
-		var q: Array = m.pecas.filter(func(p): return p.quebrada)
-		acertos += int(q.size() == 1 and q[0] == d)
-		for p in q: p.quebrada = false
-	print("RES quebra: em 10 quebras seguidas, ", acertos, " caíram no posto chamariz; pegar-e-soltar necessários: ", mudancas)
 	# arquivo salvo alterado por fora
 	Partida.tempo = 100.0
 	m.salvar()

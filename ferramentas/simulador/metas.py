@@ -7,7 +7,7 @@ def g(a):
     v21.G = metas[-1] * 1e6
     r0 = random.Random(1)
     for _ in range(i + 1):
-        o = r0.sample(list("FFFFMMMMOOOO"), 12)
+        o = r0.sample(list("FFFFMMMMOOO"), 11)
     x = v21.run(p, i, order=o)
     return p, [next((a for a, b in x["H"] if b >= m * 1e6), 60000) for m in metas], sum(x["cows"]), sum(x["eq"]), x["ppm"]
 if __name__ == "__main__":

@@ -26,12 +26,12 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 | Comando | Função |
 |---|---|
 | W A S D, espaço | Andar e pular |
-| 1, 2, 3 | Pistola de manuseio, chave de reparo, martelo de demolição (segure na peça: ela some e voltam 40% do preço) |
+| 1, 2 | Pistola de manuseio, martelo de demolição (segure na peça: ela some e voltam 40% do preço) |
 | Botão esquerdo | Segurar, usar a ferramenta ou colocar a peça comprada. Para mudar uma peça de lugar: segure, leve e solte. Esteira e tubo: clique onde começa e depois em cada ponto do caminho |
 | Botão direito | Lançar o produto, ou cancelar a compra ou a mudança |
 | Roda, R | Trocar de ferramenta e, com algo na mão, aproximar ou afastar; girar a peça ou trocar o lado da esquina |
 | E | Despachar o caminhão, encher o cocho |
-| B, Q | Loja; repetir a última compra |
+| B, Q | Loja; repetir a última compra. Só a até 5 metros da casa, que fica no meio do lado norte da cerca |
 | G | Vender a peça que está mudando de lugar, ou a vaca que está na mão, por metade do preço |
 | K | Skills |
 | V | Visitar fazendas e escolher quem entra na sua |
@@ -47,7 +47,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - Ciclo completo: vaca, posto, receptor, máquina, embaladora, esteira e caminhão
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; cada máquina tem 1 ENTRADA e 1 SAÍDA e só opera ligada, encostada ou por tubo; cada máquina de whey atende até 2 receptores e até 2 embaladoras; com a peça Cruzamento, um tubo passa por cima de outro sem misturar; esteiras com física
-- Saldo negativo, frete, cocho e quebra a cada $ 50.000 (depois da meta, o intervalo dobra a cada patente). A máquina quebrada fica marcada na tela até o conserto. A tela mostra quanto a ordenha e a ração custam por minuto
+- Saldo negativo, frete e cocho. As máquinas não quebram. A tela mostra quanto a ordenha e a ração custam por minuto
 - Cronômetro até $ 1 milhão. Ele não para nem com o jogo fechado: vale o relógio do servidor, e é ele que ordena o ranking. Depois da meta, a partida continua
 - A vaca é comprada junto com a plataforma dela, pela soma dos dois preços
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
@@ -103,5 +103,3 @@ Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, das 
 Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que avisa o site que há versão nova. Se a mudança mexe no tempo até a meta (preços, produção), mude também `REGRAS` em `scripts/dados.gd`: começa um ranking novo, e as partidas antigas ficam fora dele.
 
 Simulador: `cd ferramentas/simulador && python3 perfis.py 31 precos.json`
-
-O GDD não define um número que o protótipo usa: um conserto leva 3 segundos.

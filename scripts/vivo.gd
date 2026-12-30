@@ -1,12 +1,12 @@
 class_name Vivo
-## A produção de uma fazenda em um instante: leite, whey, potes, carga dos caminhões, máquinas quebradas e a hora do dia.
+## A produção de uma fazenda em um instante: leite, whey, potes, carga dos caminhões e a hora do dia.
 ## Vai junto da planta para quem visita. Só números inteiros, na ordem das peças e das vacas da mesma planta.
 
 const POTES_MAX := 600
 const SOLTAS_MAX := 200
 const PERTO := 0.9             # metros. Até aqui, o pote que a visita vê e o que o dono tem são o mesmo
 const COLADO := 0.34           # mais perto que isto, um pote empurraria o outro
-const QUEBRADA := 1
+# O 1 era a máquina quebrada, que saiu na 0.29. Versões antigas ainda mandam: não use de novo.
 const SEM_RACAO := 2
 const COM_RACAO := 4           # desde a 0.27: os segundos de ração que restam vêm junto, do 4º bit em diante
 const CAIU := 1
@@ -22,7 +22,7 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 		var p: Peca = mundo.pecas[i]
 		if p.tem_passo():
 			# a embaladora que acaba de soltar um pote fica com o ciclo um pouco abaixo de zero, e o servidor não aceita
-			d.pecas.append_array([i, _cem(p.estoque), _cem(p.ciclo), _cem(p.lote),(QUEBRADA if p.quebrada else 0) | (SEM_RACAO if p.tipo == "cercado" and p.racao <= 0.0 else 0) | (COM_RACAO | roundi(p.racao) << 3 if p.tipo == "cercado" else 0)])
+			d.pecas.append_array([i, _cem(p.estoque), _cem(p.ciclo), _cem(p.lote), (SEM_RACAO if p.tipo == "cercado" and p.racao <= 0.0 else 0) | (COM_RACAO | roundi(p.racao) << 3 if p.tipo == "cercado" else 0)])
 		for v: Vaca in p.vacas:
 			d.leite.append(maxi(0, roundi(v.leite * 10.0)))
 		if p.caminhao:
@@ -64,7 +64,6 @@ static func aplicar(mundo: Node3D, d: Dictionary, na_ordem: Array, vacas: Array)
 		p.estoque = l[i + 1] / 100.0
 		p.ciclo = l[i + 2] / 100.0
 		p.lote = l[i + 3] / 100.0
-		p.quebrada = int(l[i + 4]) & QUEBRADA != 0
 		if int(l[i + 4]) & SEM_RACAO:
 			p.set_meta("cocho_vazio", true)
 		elif p.has_meta("cocho_vazio"):
