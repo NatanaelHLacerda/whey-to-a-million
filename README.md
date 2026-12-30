@@ -74,7 +74,8 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 
 ## O que ainda falta
 
-- Rádio do Hermes, etapas 2 e 3 da ficha 08, já aprovada: `docs/fichas/08_radio_do_hermes.html`
+- Rádio do Hermes, etapas 2 e 3 da ficha 08, já aprovada, com uma sessão por partida: `docs/fichas/08_radio_do_hermes.html`
+- Dois modos de jogo, Speed run e Modo livre, com reputação. A ficha 10 espera aprovação: `docs/fichas/10_dois_modos.html`
 - As etapas 2 a 5 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto na plataforma
