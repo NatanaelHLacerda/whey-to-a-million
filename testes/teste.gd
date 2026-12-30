@@ -5031,7 +5031,7 @@ func _fechar_e_abrir(depois := 0.0) -> void:
 func _no_menu(modo: String) -> bool:
 	m.hud.abrir_menu()
 	m.hud._t_modo.pressed.emit()
-	(m.hud._modos.get_child(0 if modo == "livre" else 1) as Button).pressed.emit()
+	(m.hud._modos.get_child(1 if modo == "livre" else 2) as Button).pressed.emit()
 	return await _reabriu()
 
 
@@ -5572,8 +5572,8 @@ func _prototipo() -> void:
 	var saldo := Partida.saldo
 	m.hud.abrir_menu()
 	m.hud._t_modo.pressed.emit()
-	var b := m.hud._modos.get_child(2) as Button
-	ok(b != null and "15 MINUTOS" in b.text and "TESTE" in b.text, "o menu dos modos tem o botão do teste, depois dos dois modos")
+	var b := m.hud._modos.get_child(0) as Button
+	ok(b != null and b.text == "JOGAR", "o menu começa pelo jogo, antes dos dois modos")
 	b.pressed.emit()
 	ok(await _ate(func() -> bool: return not cenas.is_empty(), 5.0) and cenas == ["res://prototipo/jogo.tscn"], "o botão abre o protótipo")
 	ok(Rede.no_prototipo and not Rede.ligada() and m._apagada and FileAccess.file_exists(Salvo.arquivo), "com a fazenda guardada, sem gravar por cima, e a rede parada")
@@ -5590,21 +5590,105 @@ func _prototipo() -> void:
 	ok(p.dinheiro == 5.0 and p.vendido == 5.0 and Partida.saldo == saldo and Partida.faturamento == 0.0, "o dinheiro do teste não é o da fazenda")
 	ok(not Partida.jogando, "e a fazenda não anda nem manda sinal enquanto o teste está aberto")
 	p.sair()
-	ok(cenas == ["res://prototipo/jogo.tscn", "res://principal.tscn"] and not Rede.no_prototipo and Rede.direto, "sair volta para a fazenda, sem passar pela tela de início")
+	ok(cenas == ["res://prototipo/jogo.tscn", "res://principal.tscn"] and not Rede.no_prototipo and not Rede.entrada and not Rede.direto, "sair abre o menu, e ele não volta sozinho para o jogo")
 	p.free()
 	await get_tree().process_frame
 	ok(Partida.hora_do_teste < 0.0, "e o sol volta a ser o do servidor")
 	get_tree().paused = true      # aberto pela tela de início, que para o jogo
+	get_viewport().disable_3d = true      # ou pelo menu, no meio da fazenda, que desliga a imagem
 	p = Prototipo.new()
 	p.process_mode = Node.PROCESS_MODE_PAUSABLE      # como na cena de verdade: aqui ele herdaria o modo do teste, que nunca para
 	add_child(p)
 	await passos(0.2)
 	var comecar := p.telas._janela.find_children("*", "Button", true, false).filter(func(x: Button) -> bool: return x.text == "Começar")
 	ok(not get_tree().paused and comecar.size() == 1 and comecar[0].can_process() and p.telas._meta.text != "", "aberto pela tela de início, o teste não fica parado")
+	ok(not get_viewport().disable_3d, "nem sem imagem, aberto pelo menu da fazenda")
 	comecar[0].pressed.emit()
 	ok(not p.parado, "e o Começar começa")
 	p.free()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+	# o progresso salvo
+	p = Prototipo.new()
+	add_child(p)
+	p.telas.fechar()
+	p.loja_aberta = true
+	for id: String in ["mao", "balde", "carrinho", "banco", "panela"]:
+		p.dinheiro = 1000.0
+		ok(p.comprar(id), "compra: " + id)
+	p.dinheiro = 77.5
+	p.vendido = 300.0
+	p.tempo = 321.0
+	p.cargas = {"balde": 3.0, "carrinho": 12.0}
+	p.potes = 2
+	p.potes_balcao = 1
+	p.na_panela = 10.0
+	p.jogador.position = Vector3(4, 0.1, -30)
+	p._curral.position = Vector3(10, 0, -20)
+	p.pegar("corda")
+	p.soltar_vaca()
+	p.jogador.position = Vector3(6, 0.1, -10)
+	p._levar_vaca()
+	var foto := Guardado.fotografar(p)
+	p.free()      # fechar a janela salva
+	p = Prototipo.new()
+	add_child(p)
+	var volta := Guardado.fotografar(p)
+	ok(not p.parado and p.telas._qual == "", "quem volta cai direto no jogo, sem nenhuma tela")
+	var difere := foto.keys().filter(func(k: String) -> bool: return str(foto[k]) != str(volta[k]))
+	ok(difere.is_empty(), "e tudo está como ficou %s" % str(difere))
+	ok(p.vaca_em().is_equal_approx(Vector3(10, 0, -20)) and not p.movendo, "a vaca que estava na corda volta para o lugar dela")
+	ok(p._panela != null and p._maquina == null and p.telas._faixa.visible == false, "o que foi comprado está no lugar, sem repetir a festa")
+	var esquecidas := []
+	for v: Dictionary in p.get_script().get_script_property_list():
+		if v.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and v.type in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_DICTIONARY, TYPE_ARRAY] \
+				and not str(v.name).begins_with("_") and not v.name in Guardado.CAMPOS + ["diario", "leite", "parado", "robo", "alvo", "ritmo", "movendo", "cabe_aqui", "quer_correr"]:
+			esquecidas.append(v.name)
+	ok(esquecidas.is_empty(), "nenhuma variável do começo ficou fora do salvamento %s" % str(esquecidas))
+	p.dinheiro = 5000.0
+	p.tem.panelao = true
+	p.comprar("ordenhadeira")
+	p.free()
+	p = Prototipo.new()
+	add_child(p)
+	ok(p.fim and p.telas._qual == "ingrediente" and p._maquina != null, "quem fechou antes de escolher o ingrediente volta para a escolha")
+	p.escolher("peixe")
+	p.free()
+	var arq := FileAccess.open(Guardado.arquivo(), FileAccess.WRITE)
+	arq.store_string("estragado")
+	arq.close()
+	ok(Guardado.ler().get("fim", false), "com o arquivo estragado, vale a cópia")
+	Guardado.apagar()
+	ok(Guardado.ler().is_empty() and FileAccess.file_exists(Guardado.arquivo() + ".antes"), "recomeçar guarda o de antes à parte")
+
+	# onde o jogo abre
+	await novo_mundo()
+	var modos_de_antes := [Rede.com_modos, Rede.modo, Rede.comeco_de]
+	Rede.comeco_de = ""
+	Rede.com_modos = true
+	Rede.modo = "livre"
+	Partida.tempo = 60.0
+	Partida.faturamento = 0.0
+	ok(Rede.destino() == "comeco", "quem não faturou nada começa pelo começo")
+	Partida.faturamento = 500.0
+	ok(Rede.destino() == "livre", "quem já tem uma fazenda cai nela")
+	Rede.comeco_de = Rede.jogador()
+	ok(Rede.destino() == "comeco", "quem jogou o começo por último volta para ele")
+	m.hud.continuar()
+	ok(Rede.comeco_de == "" and Rede.destino() == "livre", "e quem abriu a fazenda depois volta para ela")
+	Rede.com_modos = modos_de_antes[0]
+	Rede.modo = modos_de_antes[1]
+	Rede.comeco_de = modos_de_antes[2]
+	cenas.clear()
+	Partida.faturamento = 0.0
+	Partida.jogando = false
+	Rede.entrada = true
+	m.hud.mostrar_tela(Hud.INICIO, "", "Continuar")
+	m.hud._entrada.visible = true
+	ok(await _ate(func() -> bool: return not cenas.is_empty(), 8.0) and cenas == ["res://prototipo/jogo.tscn"] and not Rede.entrada, "ao abrir, o jogo cai no começo sem ninguém clicar")
+	Rede.no_prototipo = false
+	Rede.comeco_de = ""
+	m.free()
 	Rede.abrir_cena = de_antes
 	Rede.direto = false

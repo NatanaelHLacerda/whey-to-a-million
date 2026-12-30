@@ -77,7 +77,9 @@ var _viu_site := false                   # o servidor já disse, desta vez, o qu
 var limite := 10.0                       # segundos à espera de uma resposta
 var recarregar := func() -> void: get_tree().reload_current_scene()      # os testes trocam
 var abrir_cena := func(c: String) -> void: get_tree().change_scene_to_file(c)      # os testes trocam
-var no_prototipo := false                # o protótipo dos 15 minutos está aberto: ele não usa a internet, e a rede fica parada
+var no_prototipo := false                # o começo do jogo (pasta prototipo) está aberto: ele não usa a internet, e a rede fica parada
+var entrada := true                      # o jogo acabou de abrir: a pessoa cai direto onde parou, sem passar pelo menu
+var comeco_de := ""                      # o jogador que jogou por último o começo do jogo, e não uma fazenda
 var mundo: Node3D
 var nuvem := Nuvem.new()                 # a partida guardada na conta
 
@@ -421,6 +423,7 @@ func deixar_conta() -> void:
 	visita = {}
 	meu_inicio = 0.0
 	voltou = false
+	entrada = true
 	carregar()
 	recarregar.call()
 
@@ -550,7 +553,25 @@ func _abrir_modo(m: String) -> void:
 	recarregar.call()
 
 
-## Guarda a fazenda aberta e abre o protótipo dos 15 minutos (pasta prototipo). Ela continua trabalhando, como com o jogo fechado.
+## Onde a pessoa cai ao abrir o jogo: "comeco", o modo da fazenda que ela já tem, ou "aqui", a fazenda única de antes dos modos.
+## A fazenda que ainda não faturou nada não conta: quem está nela começa pelo começo, e ela continua no menu.
+func destino() -> String:
+	if comeco_de != "" and comeco_de == jogador():
+		return "comeco"
+	if not com_modos:
+		return "aqui" if Partida.faturamento > 0.0 else "comeco"
+	for m: String in [modo, "livre", "corrida"]:
+		if m != "" and float(fazenda_em(m).get("fat", 0.0)) > 0.0:
+			return m
+	return "comeco"
+
+
+## Já dá para saber o destino? Espera o servidor dizer a versão e o que há na conta.
+func sabe_destino() -> bool:
+	return not ligada() or _viu_site and (not nuvem.vale() or nuvem._viu and not nuvem._ocupada)
+
+
+## Guarda a fazenda aberta e abre o começo do jogo (pasta prototipo). Ela continua trabalhando, como com o jogo fechado.
 ## Texto do erro, ou vazio.
 func abrir_prototipo() -> String:
 	if Partida.tempo > 0.0 and not mundo._apagada and not mundo.salvar():
@@ -559,15 +580,17 @@ func abrir_prototipo() -> String:
 	await nuvem._ultima()
 	_apagar_o_mundo()
 	mundo.sala.sair()
+	comeco_de = jogador()
+	gravar()
 	no_prototipo = true
 	abrir_cena.call("res://prototipo/jogo.tscn")
 	return ""
 
 
-## De volta do protótipo: a fazenda abre do arquivo, direto, e anda o tempo que passou.
+## Do começo do jogo para o menu: Speed run, visitas, ranking e conta.
 func fechar_prototipo() -> void:
 	no_prototipo = false
-	direto = true
+	entrada = false
 	abrir_cena.call("res://principal.tscn")
 
 
@@ -661,6 +684,7 @@ func carregar() -> void:
 	sabe_ausente = sabe_ausente or c.get_value("jogador", "sabe_ausente", false)      # é do servidor, e não de quem joga: trocar de conta não apaga
 	sabe_modos = sabe_modos or c.get_value("jogador", "sabe_modos", false)
 	modo = c.get_value("jogador", "modo", "")
+	comeco_de = c.get_value("jogador", "comeco_de", "")
 	Salvo.arquivo = Salvo.caminho(modo)
 	if chave.length() != 64:
 		chave = Crypto.new().generate_random_bytes(32).hex_encode()
@@ -675,7 +699,7 @@ func carregar() -> void:
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["modo", "sabe_modos", "chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "passos", "soube_passos", "tirar_passos", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "sabe_ausente", "conta", "acesso_de", "outro", "recusou"]:
+	for k: String in ["comeco_de", "modo", "sabe_modos", "chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "passos", "soube_passos", "tirar_passos", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "sabe_ausente", "conta", "acesso_de", "outro", "recusou"]:
 		c.set_value("jogador", k, get(k))
 	c.set_value("jogador", "inteiro", true)      # o último: se falta, o arquivo foi cortado
 	_trocar_arquivo(c.encode_to_text())

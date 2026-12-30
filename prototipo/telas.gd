@@ -62,7 +62,7 @@ func _ready() -> void:
 	_raiz.add_child(_faixa)
 	_centro(_faixa, -245)
 	_faixa.visible = false
-	if not jogo.robo:
+	if not jogo.robo and jogo.tempo <= 0.0:
 		inicio()
 
 
@@ -376,12 +376,20 @@ func _botao(pai: Node, t: String, cor: Color, faz: Callable, tam := 20) -> Butto
 	return b
 
 
+## De volta ao progresso salvo: direto para o jogo. Quem fechou na escolha do ingrediente cai nela.
+func continuar() -> void:
+	if jogo.fim and jogo.ingrediente == "":
+		escolha()
+	else:
+		fechar()
+
+
 func inicio() -> void:
-	var v := _abrir("inicio", "Os primeiros 15 minutos", 640, false)
+	var v := _abrir("inicio", "A sua fazenda", 640, false)
 	Estilo.texto(v, "Você tem uma vaca, um balde e uma venda ao lado de casa. Chegue até a primeira ordenhadeira.", 19, Estilo.TINTA, false, true)
 	for l: String in ["W A S D ou setas andam, Shift corre, o mouse olha", "Na vaca e na panela: alterne os botões do mouse o mais rápido que puder", "1 a 4 trocam a ferramenta da mão. A corda muda a vaca de lugar", "O rodapé mostra os comandos de cada lugar", "Esc para o jogo, o relógio, e ajusta a velocidade do mouse"]:
 		Estilo.texto(v, "•  " + l, 18, Estilo.TINTA_2)
-	Estilo.texto(v, "As formas são simples de propósito: aqui o que se testa é o ritmo. Ainda não tem som.", 16, Estilo.CINZA, false, true)
+	Estilo.texto(v, "O jogo salva sozinho.", 16, Estilo.CINZA, false, true)
 	_botao(v, "Começar", Estilo.VERDE, fechar, 24)
 
 
@@ -397,8 +405,16 @@ func pausa() -> void:
 		_botao(h, m[0], Estilo.AZUL, func() -> void:
 			jogo.sensibilidade = clampf(jogo.sensibilidade + m[1], 0.25, 4.0)
 			t.text = "Mouse: %d%%" % roundi(jogo.sensibilidade * 100.0))
-	_botao(v, "Recomeçar do zero", Color("8a5a00"), func() -> void: get_tree().reload_current_scene())
-	_botao(v, "Voltar para a fazenda", Color("b4452f"), jogo.sair)
+	_botao(v, "Speed run, ranking e conta", Estilo.AZUL, jogo.sair)
+	_botao(v, "Recomeçar do zero", Color("8a5a00"), confirmar)
+	jogo.guardar()
+
+
+func confirmar() -> void:
+	var v := _abrir("pausa", "Recomeçar do zero?", 460)
+	Estilo.texto(v, "O dinheiro, as ferramentas e tudo o que você comprou somem, e o jogo começa de novo.", 18, Estilo.TINTA, false, true)
+	_botao(v, "Voltar", Estilo.VERDE, pausa)
+	_botao(v, "Apagar e recomeçar", Color("b4452f"), jogo.recomecar)
 
 
 func apresentar_loja() -> void:
@@ -459,6 +475,10 @@ func final() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	anunciar("A VACA PRODUZ SOZINHA!", "Você ganhou 5 diamantes")
 	await get_tree().create_timer(3.2).timeout
+	escolha()
+
+
+func escolha() -> void:
 	var v := _abrir("ingrediente", "5 diamantes: escolha o primeiro ingrediente", 760, false)
 	for i: Array in Prototipo.INGREDIENTES:
 		var h := HBoxContainer.new()
@@ -471,8 +491,8 @@ func final() -> void:
 
 
 func resultado(nome: String) -> void:
-	var v := _abrir("resultado", "Fim do teste", 700, false)
-	Estilo.texto(v, "Você chegou em %s. O alvo do desenho é 15:00." % Prototipo.relogio(jogo.tempo), 22, Estilo.VERDE, true)
+	var v := _abrir("resultado", "A sua primeira ordenhadeira!", 700, false)
+	Estilo.texto(v, "Você chegou em %s." % Prototipo.relogio(jogo.tempo), 22, Estilo.VERDE, true)
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 34)
@@ -485,10 +505,9 @@ func resultado(nome: String) -> void:
 		Estilo.texto(g, Prototipo.relogio(d[0].t), 18, Estilo.TINTA, true)
 		Estilo.texto(g, Prototipo.relogio(c.alvo * 60.0), 18, Estilo.TINTA_2)
 	Estilo.texto(v, "Cliques: %d. Viagens: %d. Andou %d m. Potes: %d. Ingrediente: %s." % [jogo.apertadas, jogo.viagens, jogo.metros, jogo.potes_feitos, nome], 17, Estilo.TINTA_2, false, true)
-	Estilo.texto(v, "O resultado ficou guardado em arquivo.", 15, Estilo.CINZA)
+	Estilo.texto(v, "A vaca agora produz sozinha. Ainda não há mais nada para comprar: a continuação vem em uma próxima versão.", 17, Estilo.TINTA, false, true)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
 	v.add_child(h)
-	_botao(h, "Continuar olhando", Estilo.VERDE, fechar)
-	_botao(h, "Jogar de novo", Color("8a5a00"), func() -> void: get_tree().reload_current_scene())
-	_botao(h, "Voltar para a fazenda", Color("b4452f"), jogo.sair)
+	_botao(h, "Continuar jogando", Estilo.VERDE, fechar)
+	_botao(h, "Menu do jogo", Estilo.AZUL, jogo.sair)

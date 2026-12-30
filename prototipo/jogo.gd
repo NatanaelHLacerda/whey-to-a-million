@@ -127,6 +127,7 @@ var _fardo := 0.0
 
 func _ready() -> void:
 	get_tree().paused = false      # a tela de início do jogo para tudo, e a pausa continua quando a cena troca
+	get_viewport().disable_3d = false      # o menu da fazenda, por cima de tudo, desliga a imagem
 	Partida.jogando = false
 	Partida.hora_do_teste = _hora()
 	add_child(ceu)
@@ -146,10 +147,18 @@ func _ready() -> void:
 	_montar_jogador()
 	_seta = Formas.grupo(self)
 	Malhas.cilindro(_seta, 0.0, 0.5, Vector3.ZERO, Color("ffc93c"), Vector3.ZERO, 0.26).material_override = Malhas.material(Color("ffc93c"), 0.8)
+	var salvo := {} if robo else Guardado.ler()
+	if not salvo.is_empty():
+		Guardado.por(self, salvo)
 	telas = TelasProto.new()
 	telas.jogo = self
 	add_child(telas)
+	for id: String in tem:      # o que já tinha sido comprado volta para o lugar, sem festa
+		_por_compra(id)
 	_mostrar_carga()
+	_pronto = true
+	if not salvo.is_empty():
+		telas.continuar()
 
 
 ## O dia passa devagar: o teste termina antes da noite. O relógio do jogo, que é o do servidor, fica como está.
@@ -157,11 +166,32 @@ func _hora() -> float:
 	return fmod(8.5 + tempo / 60.0 * 0.45, 24.0)
 
 
-func _exit_tree() -> void:
+func _exit_tree() -> void:      # também ao fechar a janela
+	guardar()
 	Partida.hora_do_teste = -1.0
 
 
-## Volta para a fazenda.
+var _pronto := false          # já dá para salvar
+var _guardar_t := 0.0
+
+
+## Salva o progresso. O robô de teste não salva.
+func guardar() -> void:
+	_guardar_t = 0.0
+	if robo or not _pronto or tempo <= 0.0:
+		return
+	if not Guardado.gravar(self) and is_inside_tree():
+		telas.avisar("ATENÇÃO: não consegui salvar. Veja se há espaço no disco")
+
+
+## Apaga o progresso e começa outra vez.
+func recomecar() -> void:
+	_pronto = false
+	Guardado.apagar()
+	get_tree().reload_current_scene()
+
+
+## Abre o menu do jogo: Speed run, visitas, ranking e conta.
 func sair() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Rede.fechar_prototipo()
@@ -555,25 +585,33 @@ func comprar(id: String) -> bool:
 	dinheiro -= c.preco
 	tem[id] = true
 	anotar(id, c.nome)
+	_por_compra(id)
 	match id:
 		"mao": telas.anunciar("MÃO FIRME", "Cada clique agora tira o dobro")
 		"balde": telas.anunciar("BALDE DE 10 L", "O dobro em cada viagem")
 		"carrinho": telas.anunciar("CARRINHO", "30 L de uma vez. Aperte 3 para pegar")
 		"banco":
-			Formas.banquinho(_curral, UBERE * Vector3(1, 0, 1) + Vector3(0.85, 0, 0.25))
 			telas.anunciar("BANQUINHO", "Sentado, cada clique tira o dobro de novo")
+		"panela", "panelao":
+			telas.anunciar("PANELA NOVA" if id == "panela" else "PANELA GRANDE", "Leve o leite até a cozinha. A caixa de whey é a tecla 2" if id == "panela" else "3 potes de uma vez")
+		"ordenhadeira": _ligar_maquina()
+	_mostrar_carga()
+	guardar()
+	return true
+
+
+## A parte da compra que fica no lugar.
+func _por_compra(id: String) -> void:
+	match id:
+		"banco": Formas.banquinho(_curral, UBERE * Vector3(1, 0, 1) + Vector3(0.85, 0, 0.25))
 		"panela", "panelao":
 			if _panela:
 				_panela.queue_free()
 			_panela = Formas.panela(_fogao, id == "panelao")
-			telas.anunciar("PANELA NOVA" if id == "panela" else "PANELA GRANDE", "Leve o leite até a cozinha. A caixa de whey é a tecla 2" if id == "panela" else "3 potes de uma vez")
-		"ordenhadeira": _ligar_maquina()
-	_mostrar_carga()
-	return true
+		"ordenhadeira": _maquina = Formas.ordenhadeira(_curral, Vector3(1.7, 0, 0.9), UBERE)
 
 
 func _ligar_maquina() -> void:
-	_maquina = Formas.ordenhadeira(_curral, Vector3(1.7, 0, 0.9), UBERE)
 	_maquina.scale = Vector3.ONE * 0.01
 	create_tween().tween_property(_maquina, "scale", Vector3.ONE, 0.9).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	diamantes = 5
@@ -587,6 +625,7 @@ func escolher(id: String) -> void:
 	diamantes -= 5
 	anotar("ingrediente", id)
 	relatorio()
+	guardar()
 
 
 func anotar(id: String, nome: String) -> void:
@@ -599,6 +638,9 @@ func _physics_process(dt: float) -> void:
 	if not parado:
 		if not fim:
 			tempo += dt
+		_guardar_t += dt
+		if _guardar_t >= Guardado.A_CADA_S:
+			guardar()
 		_mirar()
 		if tem.has("ordenhadeira"):
 			tanque = minf(TANQUE_L, tanque + AUTO_LPS * dt)

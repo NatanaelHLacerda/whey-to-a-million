@@ -112,6 +112,7 @@ func _ready() -> void:
 	_montar_missoes()
 	_fazendas = TelaFazendas.new(self)
 	_montar_tela()
+	_montar_entrada()
 	_ranking = TelaRanking.new(self)      # por cima do menu: abre também no fim da corrida
 	add_child(_ranking)
 	_jogador = TelaJogador.new(self)
@@ -150,7 +151,7 @@ func _ready() -> void:
 			_acabou_a_corrida.call_deferred())
 	Partida.missao_feita.connect(_cumprir)
 	if Rede.com_modos:
-		mostrar_tela(INICIO, "Como você quer jogar? Cada modo tem a sua fazenda.", "")
+		mostrar_tela(INICIO, "A sua fazenda salva sozinha. O Speed run tem uma fazenda à parte.", "")
 		if Rede.estreou_modos:
 			nota_inicial("Novidade: agora o jogo tem dois modos. A sua fazenda está no %s, do jeito que você deixou." % Rede.MODOS[Rede.modo])
 		Rede.estreou_modos = false
@@ -193,6 +194,46 @@ func entrar_direto() -> void:
 	if Rede.foi_ao_livre:
 		avisar("A sua fazenda chegou ao Modo livre, com a patente %s" % Dados.PATENTES[Partida.patente()].nome)
 	Rede.foi_ao_livre = false
+
+
+const ENTRADA_S := 6.0         # sem resposta do servidor até aqui, abre com o que há neste computador
+var _entrada: ColorRect
+var _entrada_t := 0.0
+
+
+## Cobre o menu enquanto o jogo descobre onde a pessoa parou. As perguntas da conta ficam por cima.
+func _montar_entrada() -> void:
+	_entrada = ColorRect.new()
+	_entrada.color = NAVY
+	_entrada.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_entrada.visible = Rede.entrada and not mundo.visitando and get_tree().current_scene == mundo      # os testes e as ferramentas põem o mundo dentro da cena deles
+	add_child(_entrada)
+	var c := CenterContainer.new()
+	_entrada.add_child(c)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rotulo(c, "Abrindo a sua fazenda...", 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## O jogo acabou de abrir: a pessoa cai direto onde parou. Se algo dá errado, aparece o menu, com o motivo.
+func _passar_entrada(dt: float) -> void:
+	if not Rede.entrada:
+		_entrada.visible = false
+		return
+	if mundo._apagada or _entre.visible or _conta.visible or _jogador.visible or _aberto.visible or _atualize.visible or _passos.visible or _modos.ocupada():
+		return
+	_entrada_t += dt
+	if _entrada_t < ENTRADA_S and not Rede.sabe_destino():
+		return
+	Rede.entrada = false
+	var d := Rede.destino()
+	if d == "comeco":
+		await _modos._fazer(Rede.abrir_prototipo, "")
+	elif d == "aqui" or d == Rede.modo:
+		continuar()
+	else:
+		await _modos._fazer(Rede.trocar_modo.bind(d), "")
+	if is_inside_tree():
+		_entrada.visible = false
 
 
 func _acabou_a_corrida() -> void:
@@ -1198,6 +1239,10 @@ func continuar() -> void:
 	_jogo.visible = true
 	get_tree().paused = false
 	Partida.jogando = true
+	Rede.entrada = false
+	if Rede.comeco_de != "" and not mundo.visitando:      # daqui em diante, é nesta fazenda que o jogo abre
+		Rede.comeco_de = ""
+		Rede.gravar()
 	if not longe:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1456,6 +1501,8 @@ func _passar_avisos(dt: float) -> void:
 
 
 func _process(dt: float) -> void:
+	if _entrada.visible:
+		_passar_entrada.call_deferred(dt)      # pode trocar de cena: depois deste passo
 	_prefs.passar()
 	_pintar_crono()
 	get_viewport().disable_3d = _tela.visible and Partida.jogando      # o menu cobre tudo: sobra força para a fábrica

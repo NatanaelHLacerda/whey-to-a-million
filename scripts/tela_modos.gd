@@ -12,6 +12,7 @@ const TEXTOS := {
 
 var hud: Hud
 var _status := {}      # modo -> como está a fazenda dele
+var _cartoes := {}     # modo -> o botão dele
 var _tag: Label
 var _trocando := false
 
@@ -43,14 +44,15 @@ func _ready() -> void:
 			_tag = Estilo.etiqueta(h, "BOM PARA COMEÇAR", 13, Estilo.OURO, Estilo.TINTA)
 		Estilo.texto(v, TEXTOS[m], 15, Color("f3ecd9"), false, true)
 		_status[m] = Estilo.texto(v, "", 16, Color("ffe9a8"), true)
-	# o protótipo do começo novo do jogo: fica depois dos dois modos, menor, e não é um modo
+		_cartoes[m] = b
+	# o jogo de verdade: vem antes dos dois modos
 	var t := Button.new()
-	t.text = "PRIMEIROS 15 MINUTOS (TESTE)"
-	t.tooltip_text = "Um rascunho do começo novo do jogo, para testar o ritmo. Não salva e não vale para o ranking. A sua fazenda continua trabalhando."
-	t.custom_minimum_size = Vector2(480, 52)
-	Estilo.botao(t, Estilo.AZUL, 18, 12)
-	t.pressed.connect(func() -> void: _fazer(Rede.abrir_prototipo, "Abrindo o teste..."))
+	t.text = "JOGAR"
+	t.custom_minimum_size = Vector2(480, 76)
+	Estilo.botao(t, Estilo.VERDE, 28, 12)
+	t.pressed.connect(func() -> void: _fazer(Rede.abrir_prototipo, "Abrindo a sua fazenda..."))
 	add_child(t)
+	move_child(t, 0)
 	Rede.mudou.connect(pintar)
 
 
@@ -63,6 +65,7 @@ func pintar() -> void:
 		tem = tem or not f.is_empty()
 		_status[m].text = "Começar" if f.is_empty() else ("Ver o resultado:  " if m == "corrida" and f.get("fim", false) else "Continuar:  ") + resumo(m, f)
 	_tag.visible = not tem
+	_cartoes.livre.visible = Rede.modo == "livre" or not Rede.fazenda_em("livre").is_empty()      # a fábrica de antes, só para quem já a tem
 
 
 ## Uma linha sobre a fazenda de um modo.
