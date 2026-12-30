@@ -62,6 +62,7 @@ const SALVAR_A_CADA := 10.0        # segundos
 # Ranking mundial (ficha 05). Vazio = desligado: o jogo não usa a internet e não pergunta nada.
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
 const SINAL_S := 60.0            # um sinal por minuto
+const PASSOS_S := 300.0          # as ações registradas vão em lotes, de 5 em 5 minutos
 const SINAL_DE_NOVO_S := 20.0    # se o anterior não chegou
 const MAPA_S := 3600.0           # o mapa da fazenda vai no máximo uma vez por hora
 const MAPA_PRIMEIRO_S := 180.0   # espera depois de abrir o jogo, com a fábrica já rodando, e antes de tentar de novo

@@ -24,6 +24,9 @@ O que fica na tabela (pk / sk):
   MAPAS#<faixa> / <número>       a ficha da fazenda, sem nome, que o mentor compara (ficha 08)
   MAPA#<número> / A              a planta inteira, também sem nome
 
+  PASSOS#<jogador> / <dia, hora> as ações de quem aceitou o registro, em lotes. Somem em 90 dias
+  PASSOS#<dia>  / <jogador>      quem tem ações naquele dia
+
   JOG#<jogador> / NUV            a partida guardada na conta: qual é, até onde foi e o número da última cópia
   JOG#<jogador> / NUV#<0, 1, 2>  as 3 últimas cópias, como o jogo as gravou. NUV#antes é a que perdeu o lugar para outra partida
   JOG#<jogador> / CONTA          a conta dona deste jogador (ficha 09). Daí em diante, a chave do computador não o abre mais
@@ -33,6 +36,7 @@ e ACESSO#: veja site/conta.py. Daqui, só se lê CONTA# e ACESSO#, para saber qu
 """
 import base64
 import bisect
+import calendar
 import functools
 import hashlib
 import hmac
@@ -1016,6 +1020,7 @@ def apagar(d):
 
 def limpar(jog, tudo):
     fechar(jog)
+    tirar_passos(jog)      # antes do resto: se faltar tempo, quem pediu ainda pode pedir de novo
     itens = [i for i in tudo_de("JOG#" + jog) if tudo or i["sk"] != "CONTA" and not i["sk"].startswith("NUV")]
     for i in itens:
         if i["sk"] == "MAPA":
@@ -1030,6 +1035,153 @@ def limpar(jog, tudo):
                     lote.delete_item(Key={"pk": "NOME#" + n, "sk": "A"})
             lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
     return len(itens)
+
+
+# ------------------------------------------------------------------ o registro das ações
+
+# Tudo que aparece em frase no registro. O jogo manda só os códigos e os números: nenhum texto livre entra aqui.
+ITENS = {"gir": ("a", "vaca Gir Leiteiro", "vacas Gir Leiteiro"), "girolando": ("a", "vaca Girolando", "vacas Girolando"), "jersey": ("a", "vaca Jersey", "vacas Jersey"),
+         "pardo": ("a", "vaca Pardo-Suíço", "vacas Pardo-Suíço"), "holandesa": ("a", "vaca Holandesa", "vacas Holandesa"),
+         "cercado": ("a", "plataforma de ordenha", "plataformas de ordenha"), "alimentador": ("o", "alimentador", "alimentadores"), "posto": ("o", "posto de coleta", "postos de coleta"),
+         "receptor": ("o", "receptor", "receptores"), "maquina": ("a", "máquina de whey", "máquinas de whey"), "embaladora": ("a", "embaladora", "embaladoras"),
+         "esteira": ("o", "metro de esteira", "metros de esteira"), "rapida": ("o", "metro de esteira rápida", "metros de esteira rápida"), "tubo": ("o", "metro de tubo", "metros de tubo"),
+         "cruzamento": ("o", "cruzamento", "cruzamentos"), "vaga": ("o", "caminhão extra", "caminhões extras"), "pote": ("o", "pote de whey", "potes de whey")}
+NOME_SKILL = dict(zip(SKILLS, ["Pasto melhor", "Bom negociador", "Obra barata", "Rebanho forte", "Máquinas reguladas", "Compra em lote", "Transporte barato", "Produção máxima", "Coleta automática", "Esteira firme", "Whey concentrado"]))
+NOME_MISSAO = ["Primeiro pote", "Primeira venda", "Esteira até o caminhão", "Primeira skill", "Segunda vaca", "Raça nova", "Caminhão cheio", "Sem gargalo", "Cocho sempre cheio", "Máquina em dobro",
+               "Rebanho de 10", "Linha forte", "Especialista", "Fábrica grande", "Frota", "Rebanho de 50"]
+NOME_PATENTE = ["Bronze", "Prata", "Ouro", "Diamante"]
+NOME_FALA = ["Oi!", "Que fazenda bonita!", "Como você montou isto?", "Vem ver a minha fazenda!", "Olha isto aqui!", "Obrigado!", "Sim", "Não", "Tchau!"]
+NOME_TELA = {"loja": "a loja", "skills": "as skills", "ranking": "o ranking", "missoes": "as missões", "patentes": "as patentes", "fazendas": "a lista de fazendas", "prefs": "as preferências"}
+milhar = lambda v: f"{int(v):,}".replace(",", ".")
+dinheiro = lambda v: "$ " + milhar(v)
+relogio = lambda ms: f"{int(ms) // 3_600_000} h {int(ms) // 60_000 % 60:02d} min" if ms >= 3_600_000 else f"{int(ms) // 60_000} min" if ms >= 60_000 else "menos de 1 min"
+itens = lambda e: f"{milhar(e['n'])} {ITENS[e['i']][1 if e['n'] == 1 else 2]}"
+um = lambda i: ("uma " if ITENS[i][0] == "a" else "um ") + ITENS[i][1]
+vezes = lambda e: "" if e["n"] == 1 else f" ({e['n']} vezes)"
+# A frase de cada ação. n: quantas vezes ou quantos itens; i e p: itens; v: dinheiro ou tempo; k: qual delas.
+ACOES = {
+    "entrou": lambda e: "entrou no jogo",
+    "saiu": lambda e: f"saiu do jogo depois de {relogio(e['v'])}",
+    "comecou": lambda e: "começou uma partida nova",
+    "terminou": lambda e: f"terminou a partida: chegou a $ 1.000.000 em {relogio(e['v'])}",
+    "comprou": lambda e: f"comprou e colocou {itens(e)}" + (" com a plataforma" if e.get("k") == "plataforma" else "") + (f" por {dinheiro(e['v'])}" if e["v"] else " de graça"),
+    "moveu": lambda e: f"mudou {itens(e)} de lugar",
+    "girou": lambda e: f"girou {itens(e)}",
+    "vendeu": lambda e: f"vendeu {itens(e)} por {dinheiro(e['v'])}",
+    "demoliu": lambda e: f"demoliu {itens(e)} e recebeu {dinheiro(e['v'])}",
+    "ligou": lambda e: f"ligou {um(e['i'])} a {um(e['p'])}{vezes(e)}",
+    "desligou": lambda e: f"desligou {um(e['i'])} de {um(e['p'])}{vezes(e)}",
+    "cocho": lambda e: f"encheu o cocho{vezes(e)}",
+    "pegou": lambda e: f"pegou {itens(e)}",
+    "largou": lambda e: f"largou {itens(e)}",
+    "lancou": lambda e: f"lançou {itens(e)}",
+    "caminhao": lambda e: f"despachou o caminhão com {milhar(e['v'])} {'pote' if e['v'] == 1 else 'potes'}{vezes(e)}",
+    "skill": lambda e: f"fez uma melhoria: {NOME_SKILL[e['k']]}",
+    "missao": lambda e: f"cumpriu a missão: {NOME_MISSAO[int(e['k'])]}",
+    "patente": lambda e: f"subiu para a patente {NOME_PATENTE[int(e['k'])]}",
+    "abriu": lambda e: f"abriu {NOME_TELA[e['k']]}{vezes(e)}",
+    "sem_dinheiro": lambda e: f"tentou comprar {itens({**e, 'n': 1})}, mas faltou dinheiro{vezes(e)}",
+    "sem_espaco": lambda e: f"tentou colocar {itens({**e, 'n': 1})}, mas não cabia{vezes(e)}",
+    "longe": lambda e: f"tentou abrir a loja longe da casa{vezes(e)}",
+    "visitou": lambda e: "foi visitar outra fazenda",
+    "voltou": lambda e: "voltou para a sua fazenda",
+    "recebeu": lambda e: "recebeu uma visita" if e["n"] == 1 else f"recebeu {e['n']} visitas",
+    "chat": lambda e: f'conversou no chat: "{NOME_FALA[int(e["k"])]}"{vezes(e)}',
+    "microfone": lambda e: {"1": "ligou", "0": "desligou"}[e["k"]] + f" o microfone{vezes(e)}",
+}
+PASSOS_DIAS = 90             # depois disso, a tabela apaga sozinha
+PASSOS_LOTE = 200            # ações em um pedido
+PASSOS_LOTES_DIA = 1500      # pedidos de um jogador por dia. O jogo manda 12 por hora
+PASSOS_VER = 5000            # ações que a tela do dono mostra de uma vez
+dia_de = lambda ms: time.strftime("%Y-%m-%d", time.gmtime(ms / 1000 - 3 * 3600))      # o dia no horário de Brasília
+hora_de = lambda ms: time.strftime("%d/%m/%Y %H:%M:%S", time.gmtime(ms / 1000 - 3 * 3600))
+
+
+def frase(jog, e):
+    return f"Usuário (ID {jog[:6]}) {ACOES[e['a']](e)}"
+
+
+def passo_certo(x):
+    """Só o que tem frase entra, e só os campos conhecidos. O resto cai fora, sem derrubar o pedido."""
+    if not isinstance(x, dict):
+        return None
+    e = {"n": 1, "v": 0}
+    for c in "aipkj":
+        if c in x:
+            if not isinstance(x[c], str) or not re.fullmatch(r"[a-z0-9_]{1,16}", x[c]):
+                return None
+            e[c] = x[c]
+    for c, teto in (("q", 10 ** 14), ("n", 10 ** 6), ("v", 10 ** 12)):
+        if c in x:
+            if isinstance(x[c], bool) or not isinstance(x[c], (int, float)) or not 0 <= x[c] <= teto:
+                return None
+            e[c] = int(x[c])
+    try:
+        frase("", e)
+        return e if e["q"] and e["n"] else None
+    except (KeyError, IndexError, ValueError):
+        return None
+
+
+def passos(d):
+    """As ações de quem aceitou, em lotes. O mesmo lote mandado de novo não repete nada: ele cai no mesmo lugar da tabela."""
+    jog = quem(d, True)
+    if d.get("tirar") is True:
+        return {"tirados": tirar_passos(jog)}
+    versao, lote, l = texto(d, "versao", VERSAO), texto(d, "lote", r"[0-9a-f]{16}"), d.get("passos")
+    if not isinstance(l, list) or len(l) > PASSOS_LOTE:
+        raise Erro(400, "campo inválido: passos")
+    ms, dias = int(agora() * 1000), {}
+    for e in filter(None, map(passo_certo, l)):
+        if ms - PASSOS_DIAS * DIA * 1000 < e["q"] < ms + 300_000:
+            dias.setdefault(dia_de(e["q"]), []).append(e)
+    for dia, do_dia in dias.items():
+        expira = do_dia[0]["q"] // 1000 + PASSOS_DIAS * DIA
+        try:
+            tabela.update_item(Key={"pk": "PASSOS#" + dia, "sk": jog}, UpdateExpression="SET expira = :e ADD lotes :um", ConditionExpression=Attr("lotes").not_exists() | Attr("lotes").lt(PASSOS_LOTES_DIA),
+                               ExpressionAttributeValues={":e": expira, ":um": 1})
+        except ClientError as x:
+            if x.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                raise
+            raise Erro(429, "ações demais por hoje")
+        tabela.put_item(Item={"pk": "PASSOS#" + jog, "sk": f"{dia}#{do_dia[0]['q']:014d}#{lote}", "versao": versao, "expira": expira, "passos": json.dumps(do_dia, separators=(",", ":"))})
+    return {"guardados": sum(map(len, dias.values()))}
+
+
+def tirar_passos(jog):
+    l = [i["sk"] for i in tudo_de("PASSOS#" + jog, ProjectionExpression="sk")]
+    with tabela.batch_writer() as lote:
+        for sk in l:
+            lote.delete_item(Key={"pk": "PASSOS#" + jog, "sk": sk})
+        for dia in {sk[:10] for sk in l}:
+            lote.delete_item(Key={"pk": "PASSOS#" + dia, "sk": jog})
+    return len(l)
+
+
+def painel_passos(d):
+    """Para o dono do jogo estudar. Do mais novo para o mais antigo."""
+    de, ate, quem_e, acao = texto(d, "de", r"\d{4}-\d\d-\d\d"), texto(d, "ate", r"\d{4}-\d\d-\d\d"), texto(d, "id", r"[0-9a-f]{0,24}"), texto(d, "acao", r"\w{0,16}")
+    try:
+        ini, fim_ = (calendar.timegm(time.strptime(x, "%Y-%m-%d")) for x in (de, ate))
+    except ValueError:
+        raise Erro(400, "Essa data não existe")
+    if not 0 <= fim_ - ini <= 30 * DIA:
+        raise Erro(400, "Escolha um período de até 31 dias")
+    lista, jogadores, cortou = [], set(), False
+    for t in range(fim_, ini - 1, -DIA):
+        dia, do_dia = time.strftime("%Y-%m-%d", time.gmtime(t)), []
+        for j in tudo_de("PASSOS#" + dia):
+            if not j["sk"].startswith(quem_e):
+                continue
+            jogadores.add(j["sk"])
+            for i in tudo_de("PASSOS#" + j["sk"], KeyConditionExpression=Key("pk").eq("PASSOS#" + j["sk"]) & Key("sk").begins_with(dia)):
+                do_dia += [{"quando": hora_de(e["q"]), "q": e["q"], "id": j["sk"], "acao": e["a"], "frase": frase(j["sk"], e), "quantos": e["n"], "versao": i["versao"], "partida": e.get("j", ""),
+                            "detalhes": " ".join(f"{c}={e[c]}" for c in "ipkv" if e.get(c))} for e in json.loads(i["passos"]) if acao in ("", e["a"])]
+        lista += sorted(do_dia, key=lambda e: e["q"])[::-1]
+        if len(lista) >= PASSOS_VER:
+            cortou = len(lista) > PASSOS_VER or t > ini
+            break
+    return {"passos": lista[:PASSOS_VER], "jogadores": len(jogadores), "cortou": cortou, "acoes": list(ACOES)}
 
 
 # ------------------------------------------------------------------ a partida na conta
@@ -1176,7 +1328,7 @@ def quantos_mapas():
 
 def site(_q=None):
     i = pegar("SITE", certo=False) or {}
-    return {"site": i.get("url", ""), "versao": i.get("versao", ""), "ausente": True, "sem_manutencao": True}      # ausente: este servidor confere a fazenda que andou com o jogo fechado
+    return {"site": i.get("url", ""), "versao": i.get("versao", ""), "ausente": True, "sem_manutencao": True, "passos": True}      # ausente: este servidor confere a fazenda que andou com o jogo fechado
 
 
 _exigida = {"t": -1e9, "v": ""}
@@ -1307,7 +1459,7 @@ def atender(metodo, caminho, q, corpo, ip):
         if caminho == "/site":
             return site()
         raise Erro(404, "não existe")
-    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/recuperar": recuperar, "/conta": ligar, "/nuvem": nuvem, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
+    acao = {"/sinal": sinal, "/fim": fim, "/nome": dar_nome, "/recuperar": recuperar, "/conta": ligar, "/nuvem": nuvem, "/apagar": apagar, "/fazenda": fazenda, "/sala": sala, "/atender": atender_porta, "/mapa": mapa, "/passos": passos, "/painel/passos": painel_passos, "/parecidas": parecidas, "/painel/dados": painel_dados, "/painel/senha": criar_senha, "/painel/remover": painel_remover}.get(caminho)
     if caminho == "/entrar":
         acao = lambda d: bater(d, ip)
     if metodo != "POST" or not acao:

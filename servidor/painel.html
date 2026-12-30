@@ -13,13 +13,17 @@ input,select,button{font:inherit;min-height:44px;border-radius:9px;border:1px so
 button{background:var(--barra);color:#fff;border:0;font-weight:600}label{display:block;font-size:14px;margin:0 0 6px;color:var(--fraco)}form button{margin-top:12px}
 @media(prefers-color-scheme:dark){button{color:#0f1e27}}
 .t{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;border-top:1px solid var(--linha);padding:8px 0}.t:first-of-type{border:0}.t div{overflow-wrap:anywhere}.t small{color:var(--fraco)}
-details{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}
+.passo{border-top:1px solid var(--linha);padding:7px 0;font-size:14px;overflow-wrap:anywhere}details{grid-column:1/-1}summary{color:var(--fraco);font-size:14px;min-height:32px;cursor:pointer}details button{background:none;border:1px solid var(--perigo);color:var(--perigo);margin:6px 0 0}
 #erro,#erro2{color:var(--perigo);min-height:24px;margin:10px 0 0}:focus-visible{outline:3px solid var(--barra);outline-offset:2px}[hidden]{display:none!important}
 </style>
 <main><h1>Whey to a Million: métricas</h1>
 <form id="entrar"><section><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><button>Entrar</button><p id="erro" role="alert"></p></section></form>
 <form id="criar" hidden><section><h2>Crie a sua senha</h2><p class="nota">É ela que abre esta página. Guarde bem. Se esquecer, volte por este mesmo endereço.</p><label for="nova">Senha nova, com 10 letras ou mais</label><input id="nova" type="password" autocomplete="new-password" minlength="10" maxlength="60" required><label for="nova2" style="margin-top:12px">Repita a senha</label><input id="nova2" type="password" autocomplete="new-password" required><button>Guardar e entrar</button><p id="erro2" role="alert"></p></section></form>
-<div id="tudo" hidden><section><label for="versao">Versão do jogo</label><select id="versao"></select></section><div id="corpo"></div></div></main>
+<div id="tudo" hidden><section><label for="versao">Versão do jogo</label><select id="versao"></select></section><div id="corpo"></div>
+<section><h2>O que os jogadores fazem</h2><p class="nota">Só de quem aceitou o registro de ações. Cada linha some sozinha depois de 90 dias.</p>
+<form id="passos"><div class="num"><div><label for="de">De</label><input id="de" type="date" required></div><div><label for="ate">Até</label><input id="ate" type="date" required></div><div><label for="acao">Ação</label><select id="acao"><option value="">Todas</option></select></div></div>
+<label for="id" style="margin-top:12px">ID do jogador, ou o começo dele</label><input id="id" maxlength="24" placeholder="Todos" autocomplete="off"><button>Ver</button></form>
+<p id="soma" class="nota" role="status" style="margin:12px 0"></p><button id="baixar" hidden>Baixar planilha</button><div id="linhas"></div></section></div></main>
 <script>
 const $=i=>document.getElementById(i);let D,senha=''
 const NOMES={pasto:'Pasto melhor',negociador:'Bom negociador',obra:'Obra barata',rebanho:'Rebanho forte',reguladas:'Máquinas reguladas',lote:'Compra em lote',transporte:'Transporte barato',maxima:'Produção máxima',coleta:'Coleta automática',firme:'Esteira firme',manutencao:'Manutenção (saiu)',concentrado:'Whey concentrado'}
@@ -45,5 +49,12 @@ mudar(m,'Tirar este tempo do ranking',r.nome,{versao:V.versao,reg:r.reg});mudar(
 async function carregar(){const antes=$('versao').value;D=await pedir('/painel/dados');$('versao').textContent='';D.versoes.forEach((v,i)=>{el('option',v.versao,$('versao')).value=i});if(antes&&D.versoes[antes])$('versao').value=antes;$('entrar').hidden=true;$('tudo').hidden=false;mostrar()}
 const codigo=location.hash.slice(1);if(codigo){$('entrar').hidden=true;$('criar').hidden=false}
 $('criar').onsubmit=async e=>{e.preventDefault();const s=$('nova').value;if(s!==$('nova2').value){$('erro2').textContent='As duas senhas não são iguais.';return}$('erro2').textContent='';try{await pedir('/painel/senha',{codigo,nova:s});senha=s;history.replaceState(null,'','/painel');$('criar').hidden=true;$('entrar').hidden=false;await carregar()}catch(x){$('erro2').textContent=x.message;$('erro').textContent=x.message}}
+let P=[];const dia=n=>new Date(Date.now()-n*864e5-108e5).toISOString().slice(0,10);$('de').value=dia(6);$('ate').value=dia(0)
+$('passos').onsubmit=async e=>{e.preventDefault();$('soma').textContent='Procurando...';$('linhas').textContent='';$('baixar').hidden=true;try{const r=await pedir('/painel/passos',{de:$('de').value,ate:$('ate').value,id:$('id').value.trim().toLowerCase(),acao:$('acao').value});P=r.passos
+if($('acao').length<2)for(const a of r.acoes)el('option',a.replace('_',' '),$('acao')).value=a
+$('soma').textContent=P.length?n(P.length)+(P.length==1?' linha de ':' linhas de ')+n(r.jogadores)+(r.jogadores==1?' jogador':' jogadores')+(r.cortou?'. Há mais: escolha um período menor para ver tudo':''):'Nada neste período.'
+$('baixar').hidden=!P.length;for(const p of P.slice(0,500))el('div',p.quando+'  '+p.frase,$('linhas'),'passo')
+if(P.length>500)el('p','Aqui aparecem as 500 mais novas. A planilha traz todas.',$('linhas'),'nota')}catch(x){$('soma').textContent=x.message}}
+$('baixar').onclick=()=>{const c=['quando','id','acao','quantos','detalhes','versao','partida','frase'],t='\ufeff'+[c,...P.map(p=>c.map(k=>p[k]))].map(l=>l.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(';')).join('\r\n'),a=el('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='passos.csv';a.click()}
 $('versao').onchange=mostrar;$('entrar').onsubmit=async e=>{e.preventDefault();senha=$('senha').value;$('erro').textContent='';try{await carregar()}catch(x){$('erro').textContent=x.message}}
 </script></html>

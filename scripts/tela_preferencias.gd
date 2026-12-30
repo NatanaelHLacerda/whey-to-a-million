@@ -7,6 +7,7 @@ var fundo: Control
 var _voz: Button
 var _mic: Button
 var _mapa: Button
+var _passos: Button
 var _volume := HSlider.new()
 var _aparelho := OptionButton.new()
 var _nivel := ProgressBar.new()
@@ -79,6 +80,8 @@ func _init(h: Hud) -> void:
 	r.add_child(_lista)
 	Estilo.texto(dir, "MENTOR (EM BREVE)", 18, Estilo.TINTA, true)
 	_mapa = _chave(dir, "Mapa da fazenda", "Vai sem o seu nome, para ele aprender", func() -> void: Rede.definir_mapa(not Rede.mapa))
+	Estilo.texto(dir, "REGISTRO DE AÇÕES", 18, Estilo.TINTA, true)
+	_passos = _chave(dir, "As minhas ações", "Sem o seu nome. Desligar apaga", func() -> void: Rede.definir_passos(not Rede.passos))
 	fundo.visible = false
 
 
@@ -142,6 +145,8 @@ func _pintar() -> void:
 		Estilo.botao(x[0], Estilo.VERDE if x[1] else Estilo.CINZA, 16)
 	_mapa.text = "LIGADO" if Rede.mapa else "DESLIGADO"
 	Estilo.botao(_mapa, Estilo.VERDE if Rede.mapa else Estilo.CINZA, 16)
+	_passos.text = "LIGADO" if Rede.passos else "DESLIGADO"
+	Estilo.botao(_passos, Estilo.VERDE if Rede.passos else Estilo.CINZA, 16)
 	_feita = _gente()
 	for f in _lista.get_children():
 		f.queue_free()

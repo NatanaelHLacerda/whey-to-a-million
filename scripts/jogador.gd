@@ -261,8 +261,11 @@ func _botao_direito(apertou: bool) -> void:
 
 func interagir() -> void:
 	if alvo is Caminhao:
+		var carga: int = alvo.potes
 		if not alvo.despachar():
 			Partida.aviso.emit("O caminhão está vazio")
+		else:
+			Registro.anotar("caminhao", {"v": carga})
 		return
 	var c: Peca = null
 	if alvo is Vaca:
@@ -271,6 +274,7 @@ func interagir() -> void:
 		c = alvo
 	if c:
 		c.racao = Dados.COCHO_S
+		Registro.anotar("cocho")
 		Partida.aviso.emit("Cocho cheio por 20 minutos")
 
 
@@ -281,6 +285,7 @@ func pegar(o: RigidBody3D) -> void:
 		mundo.soltar_vaca(o)
 		o.collision_mask = 16      # na mão, passa por cima das peças
 	segurando = o
+	Registro.anotar("pegou", {"i": o.raca if o is Vaca else "pote"})
 	o.segurado = true
 	o.freeze = false
 	o.gravity_scale = 0.0
@@ -302,13 +307,14 @@ func _enroscado(o: RigidBody3D) -> bool:
 	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
-func largar() -> void:
+func largar(como := "largou") -> void:
 	if not segurando:
 		return
 	var o := segurando
 	segurando = null
 	if not is_instance_valid(o):
 		return
+	Registro.anotar(como, {"i": o.raca if o is Vaca else "pote"})
 	o.segurado = false
 	if o is Produto and o.collision_mask == ATRAVESSA:
 		o.collision_mask = Produto.BATE
@@ -324,7 +330,7 @@ func largar() -> void:
 
 func lancar() -> void:
 	var o := segurando
-	largar()
+	largar("lancou")
 	o.linear_velocity = -camera.global_basis.z * LANCAR
 
 
@@ -410,7 +416,12 @@ func fixar() -> void:
 			movendo = null
 			construindo = ""
 			mundo.fixar(p, celula, giro)
+			if celula != _orig[0]:
+				Registro.anotar("moveu", {"i": p.tipo})
+			elif posmod(giro, 4) != posmod(_orig[1], 4):
+				Registro.anotar("girou", {"i": p.tipo})
 		else:
+			Registro.anotar("sem_espaco", {"i": construindo})
 			cancelar()
 			Partida.aviso.emit("Não cabe aqui: a peça voltou para o lugar")
 	elif mundo.construir_vaca(construindo, celula, giro) if construindo in Dados.RACAS else mundo.construir(construindo, celula, giro):

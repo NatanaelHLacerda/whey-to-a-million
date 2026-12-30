@@ -445,13 +445,13 @@ def atualizar():
     exige = lambda v: (f.tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": "https://site.exemplo", "versao": v}), f._exigida.update(t=-1e9))
     j = Jogo()
     lista = lambda tem=None: pedir("/fazendas", metodo="GET", tem=tem)
-    ok(lista()[0] == 200 and pedir("/site", metodo="GET")[1] == {"site": "", "versao": "", "ausente": True, "sem_manutencao": True}, "antes de o site ter uma versão, ninguém é barrado")
+    ok(lista()[0] == 200 and pedir("/site", metodo="GET")[1] == {"site": "", "versao": "", "ausente": True, "sem_manutencao": True, "passos": True}, "antes de o site ter uma versão, ninguém é barrado")
     exige("0.16.0")
     c, r = lista("0.15.0")
     ok(c == 426 and r["atualizar"] == "0.16.0" and "Atualize o jogo" in r["erro"], "jogo antigo é barrado e fica sabendo a versão")
     ok(lista()[0] == 426 and lista("vaca")[0] == 426 and pedir("/nome", {"chave": j.chave, "nome": "Ana"}, tem="0.9.9")[0] == 426 and pedir("/sinal", {}, tem="0.2.0")[0] == 426, "quem não diz a versão, ou diz qualquer coisa, também")
     ok([lista(v)[0] for v in ("0.16.0", "0.16.1", "0.100.0", "1.0.0")] == [200] * 4, "a versão pedida e as mais novas entram")
-    ok(pedir("/site", metodo="GET")[1] == {"site": "https://site.exemplo", "versao": "0.16.0", "ausente": True, "sem_manutencao": True} and pedir("/fim", {}, tem="0.15.0")[0] == 400 and pedir("/apagar", {"chave": j.chave})[0] == 200, "o antigo ainda acha o site, entrega um tempo já feito e apaga os seus dados")
+    ok(pedir("/site", metodo="GET")[1] == {"site": "https://site.exemplo", "versao": "0.16.0", "ausente": True, "sem_manutencao": True, "passos": True} and pedir("/fim", {}, tem="0.15.0")[0] == 400 and pedir("/apagar", {"chave": j.chave})[0] == 200, "o antigo ainda acha o site, entrega um tempo já feito e apaga os seus dados")
     ok(pedir("/painel", metodo="GET")[0] == 200, "a página de métricas não é afetada")
     exige("")
     ok(lista()[0] == 200, "sem versão exigida, volta ao normal")
@@ -867,6 +867,39 @@ def ranking_de(versao):
     return pedir("/ranking", metodo="GET", versao=versao)[1]["lista"]
 
 
+def registro():
+    print("Registro das ações")
+    limpar()
+    ex = json.load(open("../testes/passos.json", encoding="utf-8"))      # o jogo usa o mesmo arquivo nos testes dele
+    ok({e["a"] for e in ex} == set(f.ACOES), "toda ação tem exemplo")
+    erradas = [(f.frase("4f3a9c00", f.passo_certo({"q": 1, **e})), e["frase"]) for e in ex if f.frase("4f3a9c00", f.passo_certo({"q": 1, **e})) != "Usuário (ID 4f3a9c) " + e["frase"]]
+    ok(not erradas, f"cada ação vira a frase certa em português {erradas or ''}")
+    j, o = Jogo(), Jogo()
+    jog, ms = f.hashlib.sha256(j.chave.encode()).hexdigest()[:24], int(T[0] * 1000)
+    dia = lambda t: f.dia_de(t * 1000)
+    ver = lambda **k: pedir("/painel/passos", {"senha": "senha-boa-123", "de": dia(T[0] - 6 * 86400), "ate": dia(T[0]), "id": "", "acao": "", **k})
+    f.criar_senha({"nova": "senha-boa-123"})
+    lote = {"chave": j.chave, "versao": "0.30.0", "lote": "a" * 16, "passos": [{**{k: v for k, v in e.items() if k != "frase"}, "q": ms - 60_000 + n, "j": "0123abcd"} for n, e in enumerate(ex)]}
+    ok(pedir("/passos", lote) == (200, {"guardados": len(ex)}), "o lote é guardado")
+    pedir("/passos", lote)
+    c, r = ver()
+    ok(c == 200 and len(r["passos"]) == len(ex) and r["jogadores"] == 1 and r["passos"][0]["id"] == jog, "mandar o mesmo lote de novo não repete nada")
+    ok(re.fullmatch(r"\d\d/\d\d/\d{4} \d\d:\d\d:\d\d", r["passos"][0]["quando"]) and r["passos"][-1]["frase"] == f"Usuário (ID {jog[:6]}) entrou no jogo", "a tela mostra a hora de Brasília e a frase, da mais nova para a mais antiga")
+    ruins = [{"a": "inventada", "q": ms}, {"a": "comprou", "i": "<script>", "q": ms}, {"a": "skill", "k": "nada", "q": ms}, {"a": "missao", "k": "99", "q": ms}, {"a": "entrou"}, {"a": "entrou", "q": ms + 10 ** 9}, {"a": "entrou", "q": ms - 91 * 86_400_000}, {"a": "entrou", "q": "x"}, {"a": "saiu", "v": -1, "q": ms}, 7, None, [], {"a": ["x"], "q": ms}]
+    ok(pedir("/passos", {**lote, "lote": "b" * 16, "passos": ruins + [{"a": "entrou", "q": ms, "nome": "Fulano"}]}) == (200, {"guardados": 1}) and "Fulano" not in str(f.tabela.scan()["Items"]), "o que não tem frase cai fora, sem perder o resto do lote, e nenhum texto livre entra")
+    ok([pedir("/passos", {**lote, **k})[0] for k in ({"passos": [{}] * 201}, {"passos": "x"}, {"lote": "../x"}, {"chave": "x"})] == [400] * 4, "pedido grande demais ou torto é recusado")
+    pedir("/passos", {**lote, "chave": o.chave, "lote": "c" * 16, "passos": [{"a": "chat", "k": "0", "q": ms - 3 * 86_400_000}, {"a": "chat", "k": "1", "q": ms}]})
+    ok(len(ver(acao="chat")[1]["passos"]) == 3 and len(ver(id=jog[:6], acao="chat")[1]["passos"]) == 1 and len(ver(de=dia(T[0]), acao="chat")[1]["passos"]) == 2, "filtra por ação, por jogador e por período")
+    ok([ver(**k)[0] for k in ({"de": "2020-01-01"}, {"de": "2027-02-31"}, {"id": "zz"}, {"senha": "errada-123"})] == [400, 400, 400, 403], "período longo, data que não existe, ID torto e senha errada são recusados")
+    itens = [i for i in f.tabela.scan()["Items"] if i["pk"].startswith("PASSOS#")]
+    ok(itens and all(0 < int(i["expira"]) - T[0] <= 90 * 86400 for i in itens), "tudo some sozinho em 90 dias")
+    ok(pedir("/passos", {"chave": o.chave, "tirar": True}) == (200, {"tirados": 2}) and ver()[1]["jogadores"] == 1, "desligar o registro apaga o que já foi, só de quem pediu")
+    ok(pedir("/apagar", {"chave": j.chave})[0] == 200 and not [i for i in f.tabela.scan()["Items"] if i["pk"].startswith("PASSOS#")], "Apagar meus dados apaga também as ações")
+    f.PASSOS_LOTES_DIA, antes = 2, f.PASSOS_LOTES_DIA
+    ok([pedir("/passos", {**lote, "lote": x * 16})[0] for x in "def"] == [200, 200, 429], "há um limite de pedidos por dia")
+    f.PASSOS_LOTES_DIA = antes
+
+
 def iguais_ao_jogo():
     print("Mesmos números do jogo")
     g = open("../scripts/dados.gd", encoding="utf-8").read()
@@ -884,13 +917,16 @@ def iguais_ao_jogo():
     ok([re.search(rf"^const {n} := ([\d.]+)", g, re.M)[1] for n in ("SK_LEITE", "SK_CAPACIDADE", "SK_LITROS", "LITROS_POTE")] == ["1.2", "1.25", "120.0", "150.0"], "skills que mudam o leite e a capacidade")
     ok({p: (int(a), int(b)) for p, a, b in re.findall(r'"(\w+)": \{"nome": [^}]*?"tam": Vector2i\((\d+), (\d+)\)', g) if (a, b) != ("1", "1")} == {k: v for k, v in f.TAMANHO.items() if k != "encaixotadora"}
        and "const CASA := Rect2i(-17, -50, 34, 5)" in open("../scripts/mundo.gd", encoding="utf-8").read(), "o tamanho das peças e o lugar da casa")
+    b = lambda n, a="dados": re.search(rf"^const {n} := [\[{{]\n(.*?)^[\]}}]", open(f"../scripts/{a}.gd", encoding="utf-8").read(), re.S | re.M)[1]
+    ok(re.findall(r'^\t"(.*?)",', b("FALAS"), re.M) == f.NOME_FALA and re.findall(r'\{"nome": "(.*?)"', b("LISTA", "missoes")) == f.NOME_MISSAO and re.findall(r'\{"nome": "(.*?)"', b("PATENTES")) == f.NOME_PATENTE
+       and dict(re.findall(r'\{"id": "(\w+)", "nome": "(.*?)"', g)) == f.NOME_SKILL and set(re.findall(r'^\t"(\w+)": \{"nome"', b("RACAS") + b("PECAS"), re.M)) - {"encaixotadora"} == set(f.ITENS) - {"pote"}, "nomes que aparecem nas frases do registro")
     tabela = open("modelo.yaml", encoding="utf-8").read().split("  Tabela:")[1].split("  Permissao:")[0]
     ok("DeletionPolicy: Retain" in tabela and "DeletionProtectionEnabled: true" in tabela, "apagar a pilha não apaga o banco")
     ok(open("../aws/modelo.yaml", encoding="utf-8").read() == open("modelo.yaml", encoding="utf-8").read(), "o que a AWS lê é o mesmo modelo")
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, contas, fantasmas, nuvem, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, registro, contas, fantasmas, nuvem, juntos, iguais_ao_jogo):
     t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))
