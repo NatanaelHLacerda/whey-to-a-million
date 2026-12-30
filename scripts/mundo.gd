@@ -40,6 +40,9 @@ var _avisou_espera := false  # já disse que o servidor antigo segura o tempo de
 var _abriu_em := -1.0        # o tempo da fazenda quando o jogador começou a jogar desta vez
 
 
+var _ligacoes = null      # as da última vez, para o registro das ações. Nada ainda: a fazenda está abrindo
+
+
 func _ready() -> void:
 	Partida.reiniciar()
 	visitando = not Rede.visita.is_empty()
@@ -134,6 +137,7 @@ func na_loja(avisa := false) -> bool:
 	if m <= Dados.LOJA_M:
 		return true
 	if avisa:
+		Registro.anotar("longe")
 		var d: Vector3 = jogador.to_local(Vector3(0, 0, -Dados.LADO / 2.0))
 		var lado := "atrás de você" if d.z > absf(d.x) else "à direita" if d.x > absf(d.z) * 0.5 else "à esquerda" if d.x < -absf(d.z) * 0.5 else "à frente"
 		Partida.aviso.emit("A loja fica na casa da fazenda, a %d m, %s" % [ceili(m), lado])
@@ -400,6 +404,7 @@ func nova_partida() -> void:
 func _notification(o: int) -> void:
 	if o == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
 		salvar()
+		Registro.sair()
 	elif o == NOTIFICATION_EXIT_TREE:
 		Salvo.esperar()
 
@@ -571,6 +576,7 @@ func _recolher_perdidos() -> void:
 func construir_vaca(raca: String, cel: Vector2i, giro: int) -> Peca:
 	var c := com_lugar(raca, cel)
 	if not c and not pode_colocar("cercado", cel, giro):
+		Registro.anotar("sem_espaco", {"i": raca})
 		Partida.aviso.emit("Não cabe aqui")
 		return null
 	var n := faltam_vacas(raca, c)
@@ -935,6 +941,7 @@ func vender(o: Object, martelo := false) -> bool:
 			o.caminhao.queue_free()
 		o.queue_free()
 	Partida.aviso.emit("Você %s: %s, por %s" % ["demoliu" if martelo else "vendeu", nome, Dados.dinheiro(volta)] if volta > 0.0 else "Você tirou: %s. Veio de graça, então não volta dinheiro" % nome)
+	Registro.anotar("demoliu" if martelo else "vendeu", {"i": o.raca if o is Vaca else o.tipo, "v": volta})
 	recalcular()
 	Partida.mudou.emit()
 	return true
@@ -996,6 +1003,7 @@ func _marcar(p: Peca, por: bool) -> void:
 
 func construir(tipo: String, cel: Vector2i, giro: int) -> Peca:
 	if not pode_colocar(tipo, cel, giro):
+		Registro.anotar("sem_espaco", {"i": tipo})
 		Partida.aviso.emit("Aqui o cano faz uma curva: ponha o cruzamento em um trecho reto" if tipo == "cruzamento" and canos.has(cel) and _faz_curva(cel) else "Não cabe aqui")
 		return null
 	if not Partida.comprar(tipo):
@@ -1135,6 +1143,7 @@ func recalcular() -> void:
 			p.falta = "ligue " + " e ".join(l)
 	for c: Vector2i in canos:
 		_desenhar_tubo(canos[c])
+	_ver_ligacoes.call_deferred()
 	_ligar_alimentadores()
 
 
@@ -1158,6 +1167,26 @@ static func _repartir(alcanca: Dictionary, vagas: int) -> Dictionary:
 
 
 ## Canos ligados um no outro formam uma rede só. Estar lado a lado não basta.
+## O que a ação do jogador ligou ou desligou. Com uma peça na mão, espera ela ser posta.
+func _ver_ligacoes() -> void:
+	if not is_instance_valid(jogador) or jogador.movendo or visitando:
+		return
+	var agora := {}
+	for p in pecas:
+		if p.tipo in ["posto", "maquina", "embaladora"]:
+			for q in p.fontes:
+				agora["%d>%d" % [q.get_instance_id(), p.get_instance_id()]] = [q.tipo, p.tipo]
+		if p.tipo == "posto":
+			for q in p.destinos:
+				agora["%d>%d" % [p.get_instance_id(), q.get_instance_id()]] = [p.tipo, q.tipo]
+	if _ligacoes != null:
+		for x: Array in [[_ligacoes, agora, "desligou"], [agora, _ligacoes, "ligou"]]:
+			for k: String in x[0]:
+				if not x[1].has(k):
+					Registro.anotar(x[2], {"i": x[0][k][0], "p": x[0][k][1]})
+	_ligacoes = agora
+
+
 func _achar_redes() -> void:
 	var novos := canos.values().filter(func(p: Peca) -> bool: return p.ramos < 0)
 	for p: Peca in novos:

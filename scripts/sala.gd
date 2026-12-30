@@ -242,6 +242,7 @@ func _receber(lista: Array, agora: float) -> void:
 			if p.jogador != _dono:
 				mundo.hud.avisar(p.nome + (" chegou" if _visita else " veio visitar a sua fazenda!"))
 			if not _visita:
+				Registro.anotar("recebeu")      # sem dizer quem: a outra pessoa pode não ter aceitado
 				_publica = 0      # que a visita veja a fazenda como está agora
 		antes.erase(p.jogador)
 		v.cara = int(p.cara)
@@ -328,6 +329,7 @@ func falar(n: int) -> void:
 	if _falas.size() >= FALAS_MAX:
 		return
 	_falas.append(n)
+	Registro.anotar("chat", {"k": str(n)})
 	mundo.hud.ouvir("Você", n)
 
 

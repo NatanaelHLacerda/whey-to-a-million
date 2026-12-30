@@ -2,8 +2,8 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: casa, semquebra, quadrados, mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
-## Os grupos ranking, visitas, vizinha, codigo, conta, contas, nuvem, modosnuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
+## Grupos: registro, casa, semquebra, quadrados, mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, modos, modosnuvem, voz
+## Os grupos registro, ranking, visitas, vizinha, codigo, conta, contas, nuvem, modosnuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
 var _total := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca}
+	var grupos := {"registro": _registro, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -611,6 +611,183 @@ func _sem_quebra() -> void:
 	Partida.skills.assign(["pasto", "coleta", "reguladas", "firme", "lote", "concentrado", "negociador", "transporte"])
 	ok(Partida.skills_na_rede(false).size() == 8 and not "transporte" in Partida.skills_na_rede(false) and Partida.skills.size() == 8, "e nunca mais de 8")
 	ok(Dados.SKILLS["OPERAÇÃO"].size() == 3 and Barra.FERRAMENTAS.size() == 2, "sobram 3 skills em OPERAÇÃO e 2 ferramentas")
+
+
+## O registro das ações: faz cada uma pelo mesmo caminho do jogador, e lê as frases na tela do dono do jogo.
+func _registro() -> void:
+	print("Registro das ações")
+	var pid := await _subir_servidor()
+	if pid <= 0:
+		return
+	await novo_mundo()
+	Rede.nome = "Ana Teste"
+	Rede.respondeu = true
+	await Rede._pedir("/nome", {"chave": Rede.chave, "nome": "Ana Teste"})
+	await Rede._ver_versao()
+	_reabrir()
+	ok(Rede.sabe_passos and m.hud._passos.visible and not Rede.passos, "a pergunta aparece na tela de início, e nada vem ligado")
+	m.hud.continuar()
+	ok(not Partida.jogando, "o jogo espera a resposta")
+	m.hud._passos.responder(false)
+	m.hud.continuar()
+	await passos(0.2)
+	m.jogador.global_position = PORTA
+	m.hud.abrir_loja(true)
+	m.hud.abrir_loja(false)
+	await Rede._mandar_passos()
+	ok(Registro.fila.is_empty() and Registro.lote.is_empty() and not FileAccess.file_exists(Registro._arquivo()) and (await _frases()).is_empty(), "quem não aceita não registra nem envia nada")
+	_reabrir()
+	ok(not m.hud._passos.visible, "e a pergunta não volta")
+
+	# aceita e joga
+	Rede.definir_passos(true)
+	Salvo.apagar()
+	m._apagada = true
+	m.free()
+	_abrir_jogo()
+	m.hud.continuar()
+	await passos(0.2)
+	var j: Jogador = m.jogador
+	Partida.saldo = 1e6
+	j.global_position = Vector3(0, 0.1, 10)
+	_tecla(KEY_B)
+	j.global_position = PORTA
+	_tecla(KEY_B)
+	ok(m.hud._loja.visible, "a loja abriu")
+	m.hud.abrir_loja(false)
+	m.hud.abrir_skills(true)
+	m.hud.abrir_skills(false)
+	m.hud.abrir_ranking(true)
+	m.hud.abrir_ranking(false)
+	# máquina: compra, gira, muda, vende, demole, sem dinheiro e sem espaço
+	var q: Peca = m.construir("maquina", Vector2i(30, 20), 0)
+	var mudar := func(p: Peca, cel: Vector2i, g: int) -> void:
+		j.mover_peca(p)
+		j.celula = cel
+		j.giro = g
+		j.fixar()
+	mudar.call(q, Vector2i(30, 20), 1)
+	mudar.call(q, Vector2i(34, 20), 1)
+	j.mover_peca(q)
+	j.cancelar()
+	j.mover_peca(q)
+	j.vender()
+	m.demolir(m.construir("maquina", Vector2i(30, 20), 0))
+	m.construir("maquina", Vector2i(0, -48), 0)
+	Partida.saldo = 10.0
+	m.construir("maquina", Vector2i(30, 20), 0)
+	Partida.saldo = 1e6
+	# vaca com a plataforma, um posto ligado a ela, e desligado
+	m.construir_vaca("girolando", Vector2i(30, 30), 0)
+	var c: Peca = m.pecas[-1]
+	var posto: Peca = null
+	var e: Dictionary = c.encaixes()[0]
+	for g in 4:
+		for x in range(-3, 6):
+			for z in range(-3, 6):
+				var cel := Vector2i(30 + x, 30 + z)
+				if not posto and m.pode_colocar("posto", cel, g):
+					posto = m.colocar("posto", cel, g)
+					if not c in posto.fontes:
+						m._tirar_do_mapa(posto)
+						posto.free()
+						posto = null
+	ok(posto != null, "um posto encostado na plataforma (%s)" % [e.fora])
+	await passos(0.1)
+	m.demolir(posto)
+	await passos(0.1)
+	m.por_esteiras("esteira", [] as Array[Vector2i], [] as Array[int])
+	Partida.metros_gratis = 0
+	Partida.comprar("esteira", 7)
+	Partida.comprar("esteira", 5)
+	# potes, cocho e caminhão
+	var pote: Produto = m.criar_produto(j.global_position + Vector3(0, 1, 2))
+	j.pegar(pote)
+	j.largar()
+	j.pegar(pote)
+	j.lancar()
+	j.alvo = c
+	j.interagir()
+	m.caminhao.potes = 40
+	j.alvo = m.caminhao
+	j.interagir()
+	# o progresso
+	Partida.pontos_ganhos = 2
+	Partida.aprender("pasto")
+	Partida.missao_feita.emit(3)
+	Partida.promovido.emit(1)      # a patente é do Modo livre, e este teste corre
+	Partida.faturamento = Dados.META - 100.0
+	Partida.vender(1)
+	m.hud.continuar()
+	# as pessoas
+	m.sala.falar(1)
+	m.hud.trocar_microfone()
+	m.hud.trocar_microfone()
+	m.sala._receber([{"jogador": "a".repeat(24), "nome": "Beto Visita", "cara": 0, "vez": 0, "fala": 0, "t": 0, "passos": [0, 0, 0, 0, 0]}], 0.0)
+	Registro.anotar("visitou")
+	Registro.anotar("voltou")
+
+	# sem internet
+	var certo := Rede.servidor
+	Rede.servidor = "http://127.0.0.1:9"
+	var antes := Registro.fila.size()
+	await Rede._mandar_passos()
+	var preso: String = Registro.lote.get("lote", "")
+	ok(preso != "" and Registro.lote.passos.size() == antes and FileAccess.file_exists(Registro._arquivo()), "sem internet, as ações ficam guardadas no computador (%d)" % antes)
+	_reabrir()
+	Registro.abrir()
+	ok(Registro.lote.get("lote", "") == preso, "e continuam lá depois de fechar o jogo")
+	Rede.servidor = certo
+	Registro.entrou_em = Time.get_ticks_msec()
+	Registro.sair()
+	await Rede._mandar_passos()
+	ok(Registro.fila.is_empty() and Registro.lote.is_empty() and not FileAccess.file_exists(Registro._arquivo()), "com a internet de volta, vai tudo")
+
+	var frases := await _frases()
+	var vistas := {}
+	for f: Dictionary in frases:
+		vistas[f.acao] = vistas.get(f.acao, []) + [f.frase.get_slice(") ", 1) if not "(" in f.frase.substr(20) else f.frase.substr(f.frase.find(") ") + 2)]
+	var exemplos: Array = JSON.parse_string(FileAccess.get_file_as_string("res://testes/passos.json"))
+	var falta := exemplos.filter(func(x: Dictionary) -> bool: return not vistas.has(x.a)).map(func(x: Dictionary) -> String: return x.a)
+	ok(falta.is_empty(), "cada ação da lista deixou a sua frase %s" % [falta])
+	for x: Array in [["entrou", "entrou no jogo"], ["comecou", "começou uma partida nova"], ["longe", "tentou abrir a loja longe da casa"], ["abriu", "abriu a loja"], ["girou", "girou 1 máquina de whey"], ["moveu", "mudou 1 máquina de whey de lugar"],
+			["sem_espaco", "tentou colocar 1 máquina de whey, mas não cabia"], ["sem_dinheiro", "tentou comprar 1 máquina de whey, mas faltou dinheiro"], ["ligou", "ligou uma plataforma de ordenha a um posto de coleta"], ["desligou", "desligou uma plataforma de ordenha de um posto de coleta"],
+			["cocho", "encheu o cocho"], ["pegou", "pegou 2 potes de whey"], ["largou", "largou 1 pote de whey"], ["lancou", "lançou 1 pote de whey"], ["caminhao", "despachou o caminhão com 40 potes"], ["skill", "fez uma melhoria: Pasto melhor"], ["missao", "cumpriu a missão: Primeira skill"],
+			["patente", "subiu para a patente Prata"], ["chat", "conversou no chat: \"Que fazenda bonita!\""], ["microfone", "desligou o microfone"], ["recebeu", "recebeu uma visita"]]:
+		ok(x[1] in vistas.get(x[0], []), "%s: %s" % [x[0], vistas.get(x[0], [])])
+	ok(vistas.get("comprou", []).any(func(t: String) -> bool: return t.begins_with("comprou e colocou 1 vaca Girolando com a plataforma por $ ")) and vistas.get("comprou", []).any(func(t: String) -> bool: return t.begins_with("comprou e colocou 12 metros de esteira por $ ")), "compras com o valor, e os metros somados em uma linha: %s" % [vistas.get("comprou", [])])
+	ok(vistas.moveu.size() == 1 and vistas.girou.size() == 1, "pegar e desistir não conta como mudança")
+	ok(not "Ana" in str(frases) and not "Beto" in str(frases), "nenhum nome aparece")
+	for f: Dictionary in frases.slice(0, 4):
+		print("         ", f.quando, "  ", f.frase)
+
+	# limites e custo
+	for i in 5000:
+		Registro.anotar("abriu", {"k": ["loja", "skills", "ranking", "prefs"][i % 4]})
+	ok(Registro.fila.size() == 4, "quem repete a mesma coisa sem parar não enche a lista")
+	for i in 4000:
+		Registro.fila.append({"a": "cocho", "q": i, "n": 1})
+	Registro.anotar("cocho")
+	ok(Registro.fila.size() == Registro.FILA_MAX and Registro.fila[-1].q > 5000, "sem internet por muito tempo, ficam só as 3.000 mais novas")
+	var t0 := Time.get_ticks_usec()
+	for i in 1000:
+		Registro.anotar("cocho", {"k": str(i)})
+	ok(Time.get_ticks_usec() - t0 < 200_000, "anotar é instantâneo (%.3f ms cada)" % ((Time.get_ticks_usec() - t0) / 1e6))
+	# desligar
+	Rede.definir_passos(false)
+	await Rede._mandar_passos()
+	ok(Registro.fila.is_empty() and not Rede.tirar_passos and (await _frases()).is_empty(), "desligar apaga o que já foi para o servidor")
+	Rede.sabe_passos = false
+	Rede.soube_passos = false
+	_baixar_servidor(pid)
+
+
+## O que a tela do dono do jogo mostra.
+func _frases() -> Array:
+	var d := Time.get_date_string_from_unix_time(int(Time.get_unix_time_from_system()) - 3 * 3600)
+	var r := await Rede._pedir("/painel/passos", {"senha": "senha-de-teste", "de": d, "ate": d, "id": "", "acao": ""})
+	ok(r.codigo == 200, "a tela do dono do jogo responde")
+	return r.dados.get("passos", [])
 
 
 ## Cada vaca diz quanto está dando. O posto tira o leite na hora: o guardado fica em zero, e era só ele que a tela mostrava.
@@ -2392,6 +2569,7 @@ func _subir_servidor() -> int:
 	Rede._espera_versao = 0.0
 	if de_pe:
 		await _ate(func() -> bool: return Rede._viu_site, 14.0)
+	Rede.sabe_passos = false      # a pergunta do registro é só do grupo dele
 	return pid if de_pe else -1
 
 
@@ -2410,6 +2588,7 @@ func _ranking_com_servidor(porta: int) -> void:
 	m.free()
 	Salvo.apagar()
 	_abrir_jogo()
+	Rede.soube_passos = true      # a pergunta do registro tem o grupo dela
 	var tj: TelaJogador = m.hud._jogador
 	ok(tj.visible and not tj._aceito.button_pressed, "na primeira vez, o jogo pergunta; a caixa dos dados vem desmarcada")
 	_tecla(KEY_ESCAPE)
@@ -5023,6 +5202,20 @@ func _modos() -> void:
 	ok(Partida.tempo > tempo_na_meta + 1000.0 and Partida.atraso() < 60.0, "e lá trabalha o tempo que faltava")
 
 	await _quem_ja_jogava()
+	# a pergunta do registro das ações chega enquanto a fazenda do outro modo abre
+	Rede.respondeu = true
+	Rede.sabe_passos = true
+	Rede.soube_passos = false
+	await _fechar_e_abrir()
+	Rede.respondeu = true
+	Rede.soube_passos = false
+	m.hud._perguntar_passos()
+	Rede.direto = true
+	m.hud.entrar_direto()
+	ok(m.hud._passos.visible and not Partida.jogando, "a fazenda espera a resposta da pergunta do registro")
+	m.hud._passos.responder(false)
+	ok(Partida.jogando and not Rede.passos, "e abre logo depois dela")
+	Rede.sabe_passos = false
 	m.free()
 	_limpar_modos()
 

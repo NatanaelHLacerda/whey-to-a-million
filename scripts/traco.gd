@@ -173,6 +173,7 @@ func cabe() -> bool:
 
 func comecar() -> bool:
 	if not cabe():
+		Registro.anotar("sem_espaco", {"i": tipo})
 		Partida.aviso.emit("Não cabe aqui")
 		return false
 	inicio = cels[0]
@@ -188,6 +189,7 @@ func construir() -> bool:
 	if n.is_empty() and juntas.is_empty():
 		return false
 	if not cabe():
+		Registro.anotar("sem_espaco", {"i": tipo})
 		Partida.aviso.emit(motivo if motivo != "" else "Não cabe aqui")
 		return false
 	if not Partida.comprar(tipo, n.size()):

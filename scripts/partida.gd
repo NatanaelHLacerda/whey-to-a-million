@@ -136,7 +136,9 @@ func preco_vaca(raca: String, n: int, com_plataforma := true) -> float:
 func comprar_vaca(raca: String, n: int, com_plataforma := true) -> bool:
 	var valor := preco_vaca(raca, n, com_plataforma)
 	if not _cobrar(valor):
+		Registro.anotar("sem_dinheiro", {"i": raca})
 		return false
+	Registro.anotar("comprou", {"i": raca, "n": n, "v": valor, "k": "plataforma"} if com_plataforma else {"i": raca, "n": n, "v": valor})
 	compradas[raca] = compradas.get(raca, 0) + n
 	if com_plataforma:
 		compradas["cercado"] = compradas.get("cercado", 0) + 1
@@ -170,7 +172,10 @@ func comprar(tipo: String, n := 1) -> bool:
 	var metro := tipo in Dados.POR_METRO
 	var valor := preco_metros(tipo, n) if metro else preco(tipo)
 	if not _cobrar(valor):
+		Registro.anotar("sem_dinheiro", {"i": tipo})
 		return false
+	if n > 0:
+		Registro.anotar("comprou", {"i": tipo, "n": n, "v": valor})
 	if metro:
 		var gratis := mini(n, _gratis(tipo))
 		metros_gratis -= gratis
@@ -299,6 +304,7 @@ func aprender(id: String) -> bool:
 	if pontos_livres() <= 0 or not liberada(id):
 		return false
 	skills.append(id)
+	Registro.anotar("skill", {"k": id})
 	mudou.emit()
 	return true
 

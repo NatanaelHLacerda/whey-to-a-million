@@ -43,6 +43,12 @@ var cara := 0                            # o personagem que os outros veem
 var porta := 0                           # quem entra na minha fazenda: 0 todos, 1 campainha, 2 senha
 var senha_porta := ""
 var senha_foi := false                   # o servidor já tem esta senha
+var passos := false                      # aceitou o registro das ações
+var soube_passos := false                # já respondeu a pergunta
+var tirar_passos := false                # desligou: falta o servidor apagar
+var sabe_passos := false                 # o servidor já conhece o registro
+var _espera_passos := 0.0
+var _passos_indo := false
 var soube_porta := false                 # já foi avisado de que a fazenda recebe visitas
 var batendo := ""                        # a fazenda em que estou tentando entrar
 var voz := false                         # conversa por voz nas visitas. Começa desligada até a primeira resposta
@@ -99,6 +105,9 @@ var _quadros_s := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Partida.venceu.connect(_venceu)
+	Partida.venceu.connect(func() -> void: Registro.anotar("terminou", {"v": Partida.tempo_final * 1000.0}))
+	Partida.missao_feita.connect(func(i: int) -> void: Registro.anotar("missao", {"k": str(i)}))
+	Partida.promovido.connect(func(n: int) -> void: Registro.anotar("patente", {"k": str(n)}))
 	carregar()
 	add_child(nuvem)
 
@@ -158,6 +167,9 @@ func _ver_versao() -> void:
 		gravar()
 	sem_manutencao = r.dados.get("sem_manutencao", false)
 	_viu_site = true
+	if r.dados.get("passos", false) and not sabe_passos:
+		sabe_passos = true
+		mudou.emit()
 	if r.dados.get("modos", false) and not sabe_modos:
 		sabe_modos = true
 		gravar()
@@ -442,6 +454,10 @@ func novo_jogador() -> void:
 	conta = ""
 	presa = ""
 	metrica = false
+	passos = false
+	soube_passos = false
+	tirar_passos = false
+	Registro.esquecer()
 	_vestir("", 0)
 	_esquecer_chave()
 
@@ -601,6 +617,10 @@ func carregar() -> void:
 	soube_mapa = c.get_value("jogador", "soube_mapa", false)
 	tirar_mapa = c.get_value("jogador", "tirar_mapa", false)
 	mapa_em = c.get_value("jogador", "mapa_em", 0.0)
+	passos = c.get_value("jogador", "passos", false)
+	soube_passos = c.get_value("jogador", "soube_passos", false)
+	tirar_passos = c.get_value("jogador", "tirar_passos", false)
+	Registro.abrir()
 	cara = clampi(c.get_value("jogador", "cara", 0), 0, Dados.PERSONAGENS - 1)
 	porta = clampi(c.get_value("jogador", "porta", 0), 0, 2)
 	senha_porta = c.get_value("jogador", "senha_porta", "")
@@ -632,7 +652,7 @@ func carregar() -> void:
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["modo", "sabe_modos", "chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "sabe_ausente", "conta", "acesso_de", "outro", "recusou"]:
+	for k: String in ["modo", "sabe_modos", "chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "passos", "soube_passos", "tirar_passos", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "sabe_ausente", "conta", "acesso_de", "outro", "recusou"]:
 		c.set_value("jogador", k, get(k))
 	c.set_value("jogador", "inteiro", true)      # o último: se falta, o arquivo foi cortado
 	_trocar_arquivo(c.encode_to_text())
@@ -733,9 +753,10 @@ func sem_ranking(aceita: bool) -> void:
 
 
 func apagar_dados() -> String:
-	while _mapa_indo:      # senão ele chegaria depois de tudo apagado
+	while _mapa_indo or _passos_indo:      # senão ele chegaria depois de tudo apagado
 		await get_tree().process_frame
 	_espera_mapa = INF
+	_espera_passos = Dados.PASSOS_S
 	var r := await _pedir("/apagar", {"chave": chave})
 	if r.codigo != 200:
 		_espera_mapa = Dados.MAPA_PRIMEIRO_S
@@ -746,6 +767,10 @@ func apagar_dados() -> String:
 		chave = Crypto.new().generate_random_bytes(32).hex_encode()
 	nome = ""
 	metrica = false
+	passos = false
+	soube_passos = true
+	tirar_passos = false
+	Registro.esquecer()
 	mapa = false
 	tirar_mapa = false
 	mapa_em = 0.0
@@ -805,10 +830,14 @@ func _process(_dt: float) -> void:
 		_espera_mapa -= d
 		if _espera_mapa <= 0.0:
 			_tirar_mapa()
+	_espera_passos -= d
+	if _espera_passos <= 0.0:
+		_mandar_passos()
 	if not Partida.jogando or d > 5.0 or Partida.pondo_em_dia:       # na tela de início, o computador dormiu, ou a fazenda ainda está alcançando o relógio
 		return
 	_quadros += 1
 	_quadros_s += d
+	Registro.olhar()
 	_espera -= d
 	if Partida.atraso() > Dados.EM_DIA_S and pode_ausente():      # a fazenda vai alcançar o relógio agora: o sinal espera, para ir com a conta certa
 		return
@@ -884,6 +913,44 @@ func _sinal() -> void:
 		_caiu = true
 		if nome != "" and not Partida.mudou_versao:
 			Partida.aviso.emit("Sem internet. Até 10 minutos assim ainda valem para o ranking")
+
+
+# ------------------------------------------------------------------ registro das ações
+
+func definir_passos(liga: bool) -> void:
+	passos = liga
+	soube_passos = true
+	tirar_passos = not liga
+	if not liga:
+		Registro.esquecer()
+	_espera_passos = Dados.PASSOS_S if liga else 0.0
+	gravar()
+
+
+## Em segundo plano. Se falhar, tenta de novo mais tarde, e o jogo nem percebe.
+func _mandar_passos() -> void:
+	if _passos_indo:
+		return
+	_espera_passos = Dados.PASSOS_S
+	Registro.guardar()
+	if not sabe_passos or parada() or not (passos or tirar_passos):
+		return
+	_passos_indo = true
+	if tirar_passos:
+		var r := await _pedir("/passos", {"chave": chave, "tirar": true})
+		if r.codigo == 200 and tirar_passos:
+			tirar_passos = false
+			gravar()
+	while passos and not Registro.proximo().is_empty():
+		var indo: Dictionary = Registro.lote
+		var r := await _pedir("/passos", indo.merged({"chave": chave}))
+		if not is_same(indo, Registro.lote):      # desligou ou trocou de conta no meio
+			break
+		if not r.codigo in [200, 400, 413]:      # 400 e 413: não vai passar nunca, então não insiste
+			break
+		Registro.chegou()
+	Registro.guardar()
+	_passos_indo = false
 
 
 # ------------------------------------------------------------------ fim da partida
@@ -1026,6 +1093,7 @@ func visitar(quem: String, senha := "") -> String:
 	if visita.is_empty():
 		meu_inicio = Partida.inicio if Partida.tempo > 0.0 and Partida.corre() else 0.0
 	mundo.sala.sair()
+	Registro.anotar("visitou")
 	visita = com_o_que_vi(d)
 	recarregar.call()
 	return ""
@@ -1053,8 +1121,17 @@ func com_o_que_vi(d: Dictionary) -> Dictionary:
 
 ## O jogo vai fechar: as visitas continuam vendo a produção como ela está agora.
 func fechar_a_porta() -> void:
+	Registro.sair()
+	_ultimos_passos()
 	if is_instance_valid(mundo) and mundo.sala:
 		await mundo.sala.despedir()
+
+
+## As últimas ações vão junto com a despedida. Se não der tempo, ficam no arquivo e vão da próxima vez.
+func _ultimos_passos() -> void:
+	_despedindo += 1
+	await _mandar_passos()
+	_despedindo -= 1
 
 
 func esperar_despedida(seg: float) -> void:
@@ -1079,6 +1156,7 @@ func voltar() -> void:
 	visita = {}
 	meu_inicio = 0.0
 	voltou = true
+	Registro.anotar("voltou")
 	recarregar.call()
 
 

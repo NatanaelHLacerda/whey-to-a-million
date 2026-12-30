@@ -49,6 +49,7 @@ var acoes := {}                # numa tela dos modos, o que cada botão faz: "bo
 var _t_dados: Button
 var _ranking: TelaRanking
 var _jogador: TelaJogador
+var _passos: TelaPassos
 var _atualize: TelaAtualizar
 var _conta: TelaConta
 var _entre: TelaEntrar
@@ -121,6 +122,8 @@ func _ready() -> void:
 	_atualize = TelaAtualizar.new(self)
 	add_child(_atualize)
 	_montar_em_dia()
+	_passos = TelaPassos.new(self)
+	add_child(_passos)
 	_aberto = TelaAberto.new(self)
 	add_child(_aberto)
 	Rede.mudou.connect(_pintar_vitoria)
@@ -167,11 +170,19 @@ func _ready() -> void:
 	entrar_direto()
 	if Rede.ligada() and not Rede.respondeu and not _aberto.visible and not _entre.visible and Rede.achada.is_empty() and not Rede._falta_conta():
 		_jogador.abrir()
+	Rede.mudou.connect(_perguntar_passos)
+	_perguntar_passos()
+
+
+## Na tela de início, a quem ainda não respondeu. Só depois de o servidor saber guardar.
+func _perguntar_passos() -> void:
+	if _tela.visible and not Partida.jogando and Rede.sabe_passos and Rede.respondeu and not Rede.soube_passos and not _aberto.visible and not _entre.visible and not _conta.visible and not _atualize.visible:
+		_passos.visible = true
 
 
 ## A pessoa acabou de escolher o modo: a fazenda abre sem outra pergunta. Se esta já vai dar lugar à que veio da conta, quem entra é a outra.
 func entrar_direto() -> void:
-	if not Rede.direto or mundo._apagada or Rede.ligada() and not Rede.respondeu or _entre.visible or _conta.visible or _jogador.visible or _aberto.visible or _atualize.visible:
+	if not Rede.direto or mundo._apagada or Rede.ligada() and not Rede.respondeu or _entre.visible or _conta.visible or _jogador.visible or _aberto.visible or _atualize.visible or _passos.visible:
 		return
 	Rede.direto = false
 	continuar()
@@ -460,6 +471,7 @@ func _pintar_visita() -> void:
 
 func trocar_microfone() -> void:
 	Rede.microfone = not Rede.microfone
+	Registro.anotar("microfone", {"k": str(int(Rede.microfone))})
 	Rede.gravar()
 
 
@@ -1160,7 +1172,7 @@ func _potes_min() -> String:
 
 
 func continuar() -> void:
-	if _saindo or _entre.visible or _atualize.visible or _aberto.visible or _conta.visible or _modos.ocupada():
+	if _saindo or _entre.visible or _atualize.visible or _aberto.visible or _conta.visible or _passos.visible or _modos.ocupada():
 		return
 	if Rede.com_modos and Rede.modo == "" and not mundo.visitando:      # falta escolher o modo
 		return
@@ -1248,6 +1260,7 @@ func abrir_ranking(abrir: bool) -> void:
 ## A loja, as skills e o ranking não param o relógio.
 func _abrir(painel: Control, abrir: bool) -> void:
 	if abrir:
+		Registro.anotar("abriu", {"k": {_loja: "loja", _skills: "skills", _patentes: "patentes", _missoes: "missoes", _fazendas.fundo: "fazendas", _prefs.fundo: "prefs", _ranking: "ranking"}[painel]})
 		mundo.jogador.largar()
 		mundo.jogador.cancelar()
 	_loja.visible = abrir and painel == _loja
@@ -1309,6 +1322,8 @@ func _input(e: InputEvent) -> void:
 	if _prefs.fundo.visible and e.physical_keycode in [KEY_O, KEY_ESCAPE]:
 		abrir_preferencias(false)
 		get_viewport().set_input_as_handled()
+		return
+	if _passos.visible:
 		return
 	if _jogador.visible:
 		if e.physical_keycode == KEY_ESCAPE and Rede.respondeu:

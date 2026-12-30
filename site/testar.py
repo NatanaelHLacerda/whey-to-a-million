@@ -385,7 +385,7 @@ def ligar():
     loja._segredos["asaas"] = banco_asaas.CHAVE
     ok(jogo.site()["site"] == SITE, "o jogo já sabe o endereço do site")
     app.VERSAO, antes = {**app.VERSAO, "versao": "9.9.9"}, app.VERSAO
-    ok(app.evento({"tarefa": "exigir"}) == {"exige": "9.9.9"} and jogo.site() == {"site": SITE, "versao": "9.9.9", "ausente": True, "sem_manutencao": True, "modos": True}, "publicada a versão nova, o servidor passa a pedir ela")
+    ok(app.evento({"tarefa": "exigir"}) == {"exige": "9.9.9"} and jogo.site() == {"site": SITE, "versao": "9.9.9", "ausente": True, "sem_manutencao": True, "passos": True, "modos": True}, "publicada a versão nova, o servidor passa a pedir ela")
     f()
     ok(jogo.site()["versao"] == "9.9.9", "rodar o comando de novo mantém")
     ok(Navegador().pedir("POST", "/", json.dumps({"tarefa": "exigir"})) == 404, "pela internet ninguém exige nada")

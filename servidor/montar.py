@@ -12,11 +12,11 @@ def montar():
     codigo, base = ler("funcao.py"), ler("modelo_base.yaml")
     assert codigo.count(marca) == 1 and base.count("@@CODIGO@@\n") == 1
     codigo = codigo.replace(marca, "PAINEL = " + ascii(ler("painel.html")) + "\n")
-    # comprimido, porque a AWS só aceita modelos de até 51.200 letras
+    # comprimido, e em linhas longas (cada uma custa 11 letras), porque a AWS só aceita modelos de até 51.200 letras
     pacote = base64.b64encode(zlib.compress(codigo.encode(), 9)).decode()
     linhas = ["# Gerado por servidor/montar.py a partir de servidor/funcao.py e servidor/painel.html, que estão no GitHub.",
               "import base64, zlib", 'exec(compile(zlib.decompress(base64.b64decode("""']
-    linhas += [pacote[i:i + 160] for i in range(0, len(pacote), 160)] + ['""")), "funcao.py", "exec"))']
+    linhas += [pacote[i:i + 2000] for i in range(0, len(pacote), 2000)] + ['""")), "funcao.py", "exec"))']
     return base.replace("@@CODIGO@@\n", "".join("          " + l + "\n" for l in linhas))
 
 
