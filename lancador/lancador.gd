@@ -1,83 +1,224 @@
-extends Control
-## O lançador: procura a versão nova no site, baixa, confere e abre o jogo.
+extends "res://tela.gd"
+## O lançador: procura a versão nova no site, baixa, confere e abre o jogo. A tela é montada em tela.gd.
 ## O servidor do jogo diz onde fica o site; assim o site pode mudar de endereço sem trocar o lançador.
 ## Só joga quem entrou na conta, com usuário e senha. O cupom só é pedido se a conta ainda não tem o jogo. Com versão nova no site, a antiga não abre.
-## Para testar neste computador: -- --site=http://127.0.0.1:8080 [--jogar]
+## Só um lançador fica aberto: o segundo avisa o primeiro, que vem para a frente, e fecha.
+## Depois de --, aceita --jogar e --reparar, que o atalho usa. Para testar neste computador: --site=http://127.0.0.1:8080 [--servidor=http://127.0.0.1:8412]
 
 const SERVIDOR := "https://1uu57oqzr8.execute-api.sa-east-1.amazonaws.com"
-const COURO := Color("2a1c17")
-const PASTO := Color("2f7a25")
-const BRINCO := Color("ffc93c")
-const CINZA := Color("66544c")
 const FICHA := "user://instalado.json"
 const CONTA := "user://conta.json"      # o acesso deste computador. O jogo também lê daqui
-const PARTE := "user://baixando.parte"
+const AJUSTES := "user://ajustes.json"
+const PEDACO := "user://baixando-%s.parte"      # o que já chegou de cada arquivo. Continua daí se a internet cair ou a pessoa pausar
 const CASCA := "user://lancador.pck"       # o lançador mais novo que o instalado. Quem o abre é inicio.gd
 const CASCA_FICHA := "user://lancador.json"
 const TROQUEI := "--troquei"      # acabou de se atualizar: não tenta outra vez agora
 const SEM_CUPOM := "cupom"
 const SEM_CONTA := "conta"
-const PARADO := 30.0       # segundos sem chegar nada: desiste e avisa
+const PAUSA := "pausa"
+const VENCEU := "venceu"      # o endereço do arquivo só vale 5 minutos
+const PARADO := 30.0       # segundos sem chegar nada: a conexão caiu
+const TENTATIVAS := 4      # seguidas, sem chegar nada novo
 const ABRINDO := 5.0       # segundos que o jogo precisa ficar aberto para o lançador fechar
+const FOLGA := 30e6        # espaço que sobra no disco depois de instalar
+const VERDE := Color("2fa84f")
 
 var tem := {}              # o que está instalado: versao, motor, jogo (as somas), o último site, quem entrou por último e o cupom, com o nome antigo: chave
 var novo := {}             # o que o site oferece
+var eu := {}               # a conta: acesso e usuario. A senha nunca é guardada
+var ajustes := {}
 var sistema := "windows" if OS.get_name() == "Windows" else "linux"
 var ocupado := false
 var _repetir := false       # o botão grande tenta atualizar de novo
 var _aviso := ""            # por que a conta saiu sozinha
 var _recusa := ""           # o que o site disse do último cupom
 var _args := OS.get_cmdline_user_args()
-var _cartaz: Font = load("res://bowlby-one-latin-400-normal.woff2")
-var _texto: Font = load("res://instrument-sans-latin-400-normal.woff2")
-var _forte: Font = load("res://instrument-sans-latin-700-normal.woff2")
-
-var _versao: Label
-var _estado: Label
-var _barra: ProgressBar
-var _jogar: Button
-var _titulo: Label
-var _lista: Label
-var _site: Button
-var _atalho: Button
-var _sair: Button
-var _certeza: Control
-var _tudo: CheckBox
-var _campo: LineEdit
-var _usar: Button
-var _entrar: Button
-var _quem: Label
-var _conta: Control        # a janela de entrar
-var _c_erro: Label
-var _c_usuario: LineEdit
-var _c_senha: LineEdit
-var _c_ir: Button
-var _c_volta: Button
-var eu := {}               # a conta: acesso e usuario. A senha nunca é guardada
+var _quer_jogar := "--jogar" in _args      # abre o jogo assim que estiver pronto
+var _reparando := false
+var _consertou := 0         # quantos arquivos o reparo trocou
+var _parar := false         # a pessoa apertou Pausar ou fechou a janela
+var _no_ar := false         # o servidor respondeu na última vez
+var _enderecos := {}        # arquivo: [endereço, até quando vale]
+var _porta := TCPServer.new()
+var _visitas: Array[StreamPeerTCP] = []      # outros lançadores que acabaram de abrir
 
 
 func _ready() -> void:
+	if not await _sou_o_unico():
+		print("lancador: já havia um aberto")
+		_abriu_direito()
+		get_tree().quit()
+		return
+	get_tree().auto_accept_quit = false
 	DirAccess.make_dir_recursive_absolute("user://jogo")
 	_montar()
+	_arrumar_janela()
+	_ligar_botoes()
+	ajustes = _ler(AJUSTES)
+	_fechar_ao_jogar.set_pressed_no_signal(ajustes.get("fechar", true) == true)
 	tem = _ler(FICHA)
-	eu = _ler(CONTA)
-	if str(eu.get("acesso", "")).length() != 64:
-		eu = {}
+	_ler_conta()
+	_pintar_conta()
+	_pintar_ajustes()
+	ocupado = true
+	_botao("Procurando...", false)
+	_diz("Procurando versão nova...")
+	await get_tree().process_frame
+	await get_tree().process_frame
 	if _instalado():
-		_somar("motor", _exe())
-		_somar("jogo", _pck())
+		await _em_fundo(_somar_tudo)
 	else:
 		tem = _sem_jogo()
 	if str(tem.get("chave", "")) == "":
 		tem.chave = _cupom_do_jogo()
 	_lembrar()
-	await get_tree().process_frame
-	await get_tree().process_frame
+	_abriu_direito()
+	ocupado = false
+	if "--reparar" in _args:
+		reparar()
+	else:
+		procurar()
+	_vigiar()
+
+
+## Sem isto, inicio.gd acha que este lançador não abre e volta para o instalado.
+func _abriu_direito() -> void:
 	var casca := _ler(CASCA_FICHA)
-	if int(casca.get("tentou", 0)) > 0:      # abriu direito
+	if int(casca.get("tentou", 0)) > 0:
 		casca.tentou = 0
 		_escrever(CASCA_FICHA, casca)
-	procurar()
+
+
+func _ligar_botoes() -> void:
+	_jogar.pressed.connect(_apertou)
+	_pausar.pressed.connect(func() -> void: _parar = true)
+	_campo.text_submitted.connect(func(_t: String) -> void: _usou_cupom())
+	_usar.pressed.connect(_usou_cupom)
+	_tudo_no_site.pressed.connect(func() -> void: _abrir_no_site("/novidades"))
+	_quem.pressed.connect(func() -> void:
+		if eu.is_empty():
+			_abrir_conta()
+		else:
+			_mostrar(_menu, true)
+			_minha.grab_focus())
+	_engrenagem.pressed.connect(func() -> void:
+		_pintar_ajustes()
+		_mostrar(_ajustes, true)
+		_reparar_b.grab_focus())
+	_minha.pressed.connect(func() -> void:
+		_mostrar(_menu, false)
+		_abrir_no_site("/conta"))
+	_sair_conta.pressed.connect(_sair_da_conta)
+	_c_usuario.text_submitted.connect(func(_t: String) -> void: _c_senha.grab_focus())
+	_c_senha.text_submitted.connect(func(_t: String) -> void: _conta_ir())
+	_c_ir.pressed.connect(_conta_ir)
+	_c_criar.pressed.connect(func() -> void: _abrir_no_site("/criar-conta"))
+	_c_esqueci.pressed.connect(func() -> void: _abrir_no_site("/entrar/senha"))
+	_c_volta.pressed.connect(func() -> void: _mostrar(_conta, false))
+	_reparar_b.pressed.connect(reparar)
+	_fechar_ao_jogar.toggled.connect(func(sim: bool) -> void:
+		ajustes.fechar = sim
+		_escrever(AJUSTES, ajustes))
+	_pasta.pressed.connect(func() -> void: OS.shell_open(ProjectSettings.globalize_path("user://jogo")))
+	_copiar.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(_resumo())
+		_copiar.text = "Copiado")
+	_ajuda.pressed.connect(func() -> void: _abrir_no_site("/ajuda"))
+	_atalho.pressed.connect(_criar_atalho)
+	_sair.pressed.connect(_quer_desinstalar)
+	_sim.pressed.connect(_desinstalar)
+
+
+func _abrir_no_site(pagina: String) -> void:
+	if str(tem.get("site", "")) != "":
+		OS.shell_open(str(tem.site) + pagina)
+
+
+## Fechar a janela no meio do download guarda o que já chegou.
+func _notification(o_que: int) -> void:
+	if o_que == NOTIFICATION_WM_CLOSE_REQUEST:
+		_parar = true
+		await get_tree().create_timer(0.3 if _linha_barra and _linha_barra.visible else 0.0).timeout
+		get_tree().quit()
+
+
+## Contas e arquivos grandes não travam a janela.
+func _em_fundo(f: Callable) -> Variant:
+	var h := Thread.new()
+	h.start(f)
+	while h.is_alive():
+		await get_tree().process_frame
+	return h.wait_to_finish()
+
+
+# ------------------------------------------------------------------ um lançador só
+
+## Cada pessoa do computador tem a sua porta. Só este computador consegue falar com ela.
+func _minha_porta() -> int:
+	return 47000 + absi(OS.get_user_data_dir().hash()) % 2000
+
+
+func _sou_o_unico() -> bool:
+	for i in 2:
+		if _porta.listen(_minha_porta(), "127.0.0.1") == OK:
+			return true
+		var c := StreamPeerTCP.new()
+		c.connect_to_host("127.0.0.1", _minha_porta())
+		var ate := Time.get_ticks_msec() + 1500
+		var falei := false
+		while Time.get_ticks_msec() < ate:
+			c.poll()
+			if c.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+				if not falei:
+					falei = true
+					c.put_data((_senha_da_porta() + "|" + " ".join(_args) + "\n").to_utf8_buffer())
+				elif c.get_available_bytes() >= 2:
+					return c.get_string(2) != "ok"
+			elif c.get_status() != StreamPeerTCP.STATUS_CONNECTING:
+				break
+			await get_tree().process_frame
+	return true      # a porta é de outro programa: melhor abrir dois do que nenhum
+
+
+func _senha_da_porta() -> String:
+	return "whey " + OS.get_user_data_dir().sha256_text().left(16)
+
+
+func _process(delta: float) -> void:
+	while _porta.is_connection_available():
+		_visitas.append(_porta.take_connection())
+	for c: StreamPeerTCP in _visitas.duplicate():
+		c.poll()
+		if c.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			_visitas.erase(c)
+		elif c.get_available_bytes() > 0:
+			var t := c.get_utf8_string(mini(c.get_available_bytes(), 2000))
+			if t.begins_with(_senha_da_porta() + "|"):
+				c.put_data("ok".to_utf8_buffer())
+				_vir_para_a_frente(t)
+			else:
+				_visitas.erase(c)
+	if _leite and _linha_barra.visible and not _parar:
+		_onda += delta * 1.6
+		_leite.queue_redraw()
+
+
+## Alguém clicou no ícone de novo, ou o jogo chamou o lançador.
+func _vir_para_a_frente(pedido: String) -> void:
+	print("lancador: chamado de novo")
+	if DisplayServer.get_name() != "headless":
+		var w := get_window()
+		if w.mode == Window.MODE_MINIMIZED:
+			w.mode = Window.MODE_WINDOWED
+		w.move_to_foreground()
+		w.request_attention()
+	_quer_jogar = _quer_jogar or "--jogar" in pedido
+	if not ocupado:
+		if "--reparar" in pedido:
+			reparar()
+		elif not _aberta() or _aberta() == _conta:
+			_ler_conta()      # o jogo pode ter saído da conta
+			procurar()
 
 
 ## O que fica guardado quando o jogo precisa ser baixado de novo.
@@ -100,6 +241,11 @@ func _dados_do_jogo() -> String:
 	return OS.get_data_dir().path_join("Godot" if sistema == "windows" else "godot").path_join("app_userdata/Whey to a Million")
 
 
+func _somar_tudo() -> void:
+	_somar("motor", _exe())
+	_somar("jogo", _pck())
+
+
 ## O jogo também se atualiza por dentro: se o arquivo mudou, vale a soma de agora.
 func _somar(qual: String, arquivo: String) -> void:
 	var hora := FileAccess.get_modified_time(arquivo)
@@ -114,56 +260,105 @@ func procurar() -> void:
 	if ocupado:
 		return
 	ocupado = true
-	_botao("Procurando...", false)
+	_repetir = false
+	_parar = false
+	_botao("Procurando..." if not _reparando else "Reparando...", false)
 	_diz("Procurando versão nova...")
 	_aviso = ""
 	var erro := await _atualizar()
 	ocupado = false
-	_barra.visible = false
-	_pedir_cupom(erro == SEM_CUPOM)
+	_linha_barra.visible = false
+	_leite.queue_redraw()
+	_linha_cupom.visible = erro == SEM_CUPOM
 	_pintar_conta()
-	_versao.text = ("beta " + str(tem.versao)) if _instalado() else "beta"
-	_sair.visible = _do_instalador() or _instalado()
+	_pintar_ajustes()
+	var versao := ("Versão %s" % tem.versao) if _instalado() else ""
 	if erro == SEM_CONTA:
-		_diz(_aviso + "Entre na sua conta para jogar.")
+		_diz(_aviso + "Entre na sua conta para jogar.", versao)
 		_botao("Entrar")
 		_abrir_conta()
 	elif erro == "":
 		if _do_instalador():
 			_apagar(_coisas_velhas(), DirAccess.open("user://"))
-		_diz(_aviso + "Tudo pronto. Você está na versão mais nova.")
+		_apagar(_pedacos(), DirAccess.open("user://"))
+		_diz(_aviso + ("Tudo pronto para jogar." if not _reparando else "Os arquivos estão certos." if _consertou == 0 else "Pronto: 1 arquivo foi consertado." if _consertou == 1 else "Pronto: %d arquivos foram consertados." % _consertou), versao + ", a mais nova")
 		_botao("Jogar")
+	elif erro == PAUSA:
+		_diz("Download pausado.", "O que já chegou está guardado.")
+		_botao("Continuar")
+		_repetir = true
 	elif _falta_conta():      # sem internet, não dá para conferir a senha
-		_diz(erro + " Para jogar, é preciso entrar na conta.")
+		_diz(erro, "Para jogar, é preciso entrar na conta.")
 		_botao("Tentar de novo")
 		_repetir = true
 	elif _instalado() and not novo.has("versao"):      # sem internet ou com o site fora do ar
-		_diz(erro + " Dá para jogar a versão que você já tem.")
+		_diz(erro, "Dá para jogar a versão %s, que você já tem." % tem.versao)
 		_botao("Jogar")
 	elif erro == SEM_CUPOM:
 		_diz(_recusa if _recusa != "" else "Saiu a versão %s. Cole o seu cupom para atualizar." % novo.versao if _instalado() else ("" if eu.is_empty() else "A sua conta ainda não tem o jogo. ") + "Cole o cupom que apareceu no site quando você comprou, ou que você ganhou.")
 		_botao("Jogar", false)
-		_campo.grab_focus()
+		if not _aberta():
+			_campo.grab_focus()
 	else:
-		_diz(erro)
+		_diz(erro, versao)
 		_botao("Tentar de novo")
 		_repetir = true
-	print("lancador: ", _estado.text)
-	if "--jogar" in _args and erro == "":
+	_reparando = false
+	print("lancador: ", (_estado.text + " " + _detalhe.text).strip_edges())
+	if _quer_jogar and erro == "":
+		_quer_jogar = false
 		_apertou()
+
+
+## Confere os arquivos de verdade, um por um. O que não bate com o do site é baixado de novo.
+func reparar() -> void:
+	if ocupado:
+		return
+	_mostrar(_ajustes, false)
+	_reparando = true
+	_consertou = 0
+	if _instalado():
+		ocupado = true
+		_linha_cupom.visible = false
+		_botao("Reparando...", false)
+		_diz("Conferindo os arquivos do jogo...")
+		for q: String in ["motor", "jogo"]:
+			tem.erase("hora_" + q)
+		await _em_fundo(_somar_tudo)
+		_gravar()
+		ocupado = false
+	procurar()
+
+
+## Com o lançador parado, olha de vez em quando se o servidor voltou ou se saiu versão nova.
+func _vigiar() -> void:
+	while true:
+		await get_tree().create_timer(300.0 if _no_ar and novo.has("versao") else 25.0).timeout
+		if ocupado or _aberta() or _linha_cupom.visible:
+			continue
+		var site := await _achar_site()
+		var d := await _perguntar(site + "/versao.json") if site != "" else {}
+		if d.has("versao") and not novo.has("versao") and not ocupado and not _aberta():
+			procurar()
+			continue
+		if not ocupado and _instalado() and d.has("versao") and d.versao != tem.get("versao") and not _repetir:
+			_diz("Saiu a versão %s." % d.versao, "Você tem a %s." % tem.versao)
+			_botao("Atualizar")
+			_repetir = true
 
 
 ## Devolve o que deu errado, ou nada.
 func _atualizar() -> String:
 	var site := await _achar_site()
 	if site == "":
+		novo = {}
 		return "Não consegui falar com o servidor. Confira a internet."
 	tem.site = site
-	_site.disabled = false
 	novo = await _perguntar(site + "/versao.json")
 	if not (novo.get("jogo") is Dictionary and novo.get("motor") is Dictionary and novo.motor.get(sistema) is Dictionary):
 		return "O site não respondeu agora." if novo.is_empty() else "A versão nova ainda está sendo preparada."
-	_noticias()
+	if novo.get("novidades") is Array:
+		_mostrar_noticias(novo.novidades)
 	if await _trocar_a_mim(site):
 		return "O lançador vai abrir de novo, já atualizado."
 	if not eu.is_empty() and novo.get("login") == true:
@@ -180,26 +375,42 @@ func _atualizar() -> String:
 	var motor: Dictionary = novo.motor[sistema]
 	var jogo: Dictionary = novo.jogo
 	var falta := []
-	if tem.get("motor") != motor.sha256:
+	if tem.get("motor") != motor.sha256 or not FileAccess.file_exists(_exe()):
 		falta.append(["motor", motor])
-	if tem.get("jogo") != jogo.sha256:
+	if tem.get("jogo") != jogo.sha256 or not FileAccess.file_exists(_pck()):
 		falta.append(["jogo", jogo])
 	if falta and str(tem.get("chave", "")) == "" and eu.is_empty():
 		return SEM_CUPOM
 	var total := 0.0
+	var espaco := 0.0
 	for f: Array in falta:
-		total += float(f[1].get("baixar", f[1].tamanho))
+		var x: Dictionary = f[1]
+		total += _peso(x)
+		espaco += float(x.tamanho) + (_peso(x) if str(x.arquivo).ends_with(".gz") else 0.0) - _ja_chegou(x)
+	var livre := float(DirAccess.open("user://").get_space_left())
+	if falta and livre < espaco + FOLGA:
+		return "Falta espaço no disco. Libere mais %d MB e tente de novo." % ceili((espaco + FOLGA - livre) / 1e6)
 	var feito := 0.0
 	for f: Array in falta:
 		var x: Dictionary = f[1]
-		var r := await _pedir_arquivo(site, str(x.arquivo))
-		var erro: String = r.erro if r.erro != "" else await _baixar(r.url, x, feito, total)
+		var erro := VENCEU
+		for i in 3:
+			var r := await _pedir_arquivo(site, str(x.arquivo))
+			erro = r.erro if r.erro != "" else await _baixar(r.url, x, feito, total)
+			if erro != VENCEU:
+				break
+			_enderecos.erase(str(x.arquivo))
+		if erro == VENCEU:
+			return "O site não entregou o arquivo agora. Tente mais tarde."
 		if erro == "":
-			erro = _guardar(x, _exe() if f[0] == "motor" else _pck())
-		DirAccess.remove_absolute(PARTE)
+			_pausar.disabled = true
+			_diz("Conferindo e instalando...")
+			erro = await _em_fundo(_guardar.bind(x, _exe() if f[0] == "motor" else _pck()))
+			_pausar.disabled = false
 		if erro != "":
 			return erro
-		feito += float(x.get("baixar", x.tamanho))
+		feito += _peso(x)
+		_consertou += 1
 		tem[f[0]] = x.sha256
 		tem["hora_" + f[0]] = FileAccess.get_modified_time(_exe() if f[0] == "motor" else _pck())
 		_gravar()
@@ -219,13 +430,14 @@ func _trocar_a_mim(site: String) -> bool:
 	var erro := await _baixar(site + "/lancador.pck", x, 0.0, float(x.get("tamanho", 0)), "Atualizando o lançador")
 	if erro == "":
 		erro = _guardar(x, CASCA)
-	DirAccess.remove_absolute(PARTE)
-	_barra.visible = false
+	_linha_barra.visible = false
 	if erro != "":
 		print("lancador: não troquei: ", erro)
 		return false
 	_escrever(CASCA_FICHA, {"versao": v, "sha256": str(x.sha256), "tentou": 0})
+	_porta.stop()      # o que vai abrir agora é que fica com ela
 	if OS.create_process(OS.get_executable_path(), PackedStringArray(["--"]) + _args + PackedStringArray([TROQUEI])) <= 0:
+		_porta.listen(_minha_porta(), "127.0.0.1")
 		return false      # fica para a próxima vez que a pessoa abrir
 	get_tree().quit()
 	return true
@@ -233,12 +445,15 @@ func _trocar_a_mim(site: String) -> bool:
 
 ## O site só dá o endereço do arquivo a quem entrou em uma conta com o jogo ou tem um cupom que vale agora.
 func _pedir_arquivo(site: String, arquivo: String) -> Dictionary:
+	if _enderecos.has(arquivo) and Time.get_ticks_msec() < _enderecos[arquivo][1]:      # pausar e continuar não gasta outro download da conta
+		return {"erro": "", "url": _enderecos[arquivo][0]}
 	var c := {"chave": str(tem.get("chave", "")), "arquivo": arquivo, "semente": _semente()}
 	if not eu.is_empty():
 		c.acesso = eu.acesso
 	var r := await _mandar("/api/baixar", c, site)
 	var d: Dictionary = r.dados
 	if r.codigo == 200 and str(d.get("url", "")).begins_with("http"):
+		_enderecos[arquivo] = [str(d.url), Time.get_ticks_msec() + 280_000]
 		return {"erro": "", "url": str(d.url)}
 	if d.get("chave", true) == false:      # apagado só quando o site diz que ele não vale
 		tem.chave = ""
@@ -273,15 +488,26 @@ func _mandar(rota: String, corpo: Dictionary, site := str(tem.get("site", ""))) 
 	return {"codigo": 0, "dados": {}}
 
 
+## Também diz se o servidor do jogo está no ar.
 func _achar_site() -> String:
+	var servidor := SERVIDOR
+	var teste := ""
 	for a in _args:
-		if a.begins_with("--site=http://127.0.0.1:"):
-			return a.trim_prefix("--site=")
-	var r := await _perguntar(SERVIDOR + "/site")
-	var s := str(r.get("site", ""))
-	if s.begins_with("https://"):
-		return s.trim_suffix("/")
-	return str(tem.get("site", ""))
+		if a.begins_with("--servidor=http://127.0.0.1:"):
+			servidor = a.trim_prefix("--servidor=")
+		elif a.begins_with("--site=http://127.0.0.1:"):
+			teste = a.trim_prefix("--site=")
+	var r := await _perguntar(teste + "/versao.json" if teste != "" and servidor == SERVIDOR else servidor + "/site")
+	_no_ar = not r.is_empty()
+	var s := teste if teste != "" else str(r.get("site", ""))
+	if teste == "" and not s.begins_with("https://"):
+		s = str(tem.get("site", ""))
+	if _no_ar:
+		_mostrar_situacao("Servidor no ar", VERDE)
+	else:      # o site responde e o servidor não: o problema não é a internet da pessoa
+		var internet := s != "" and not (await _perguntar(s + "/versao.json")).is_empty()
+		_mostrar_situacao("Servidor fora do ar" if internet else "Sem conexão", TELHA)
+	return s.trim_suffix("/")
 
 
 func _perguntar(url: String) -> Dictionary:
@@ -302,53 +528,163 @@ func _perguntar(url: String) -> Dictionary:
 	return {}
 
 
+func _peso(x: Dictionary) -> float:
+	return float(x.get("baixar", x.tamanho))
+
+
+func _pedaco(x: Dictionary) -> String:
+	return PEDACO % str(x.sha256).left(16)
+
+
+func _ja_chegou(x: Dictionary) -> float:
+	return float(FileAccess.get_size(_pedaco(x))) if FileAccess.file_exists(_pedaco(x)) else 0.0
+
+
+## Os pedaços de downloads, que só servem até o jogo ficar pronto.
+func _pedacos() -> Array:
+	return Array(DirAccess.get_files_at("user://")).filter(func(f: String) -> bool: return f.begins_with("baixando")).map(func(f: String) -> String: return "user://" + f)
+
+
+## Baixa o que falta do arquivo. Se a conexão cai, tenta de novo de onde parou, esperando cada vez um pouco mais.
 func _baixar(url: String, x: Dictionary, feito: float, total: float, dizendo := "") -> String:
-	var h := HTTPRequest.new()
-	h.download_file = PARTE
-	h.download_chunk_size = 1 << 18
-	h.use_threads = true
-	h.accept_gzip = false
-	add_child(h)
-	var fim := []
-	h.request_completed.connect(func(a: int, b: int, _c: PackedStringArray, _d: PackedByteArray) -> void: fim.append_array([a, b]))
-	if h.request(url) != OK:
-		h.queue_free()
-		return "Não consegui começar o download."
-	_barra.visible = true
-	_botao("Atualizando..." if _instalado() else "Instalando...", false)
-	var antes := -1
-	var quieto := 0.0
-	var t := Time.get_ticks_msec()
-	while fim.is_empty():
-		await get_tree().create_timer(0.1).timeout
-		var agora := h.get_downloaded_bytes()
-		var dt := (Time.get_ticks_msec() - t) / 1000.0
-		t = Time.get_ticks_msec()
-		quieto = quieto + dt if agora == antes else 0.0
-		antes = agora
-		if quieto > PARADO:
-			h.cancel_request()
+	_linha_barra.visible = true
+	_pausar.visible = dizendo == ""
+	_botao("Reparando..." if _reparando else "Atualizando..." if _instalado() else "Instalando...", false)
+	var falhas := 0
+	while _ja_chegou(x) < _peso(x):
+		var antes := _ja_chegou(x)
+		var erro := await _baixar_uma_vez(url, x, feito, total, dizendo)
+		if erro in [PAUSA, VENCEU] or erro.begins_with("Falta"):
+			return erro
+		if _ja_chegou(x) >= _peso(x):
 			break
-		_barra.value = 100.0 * (feito + agora) / maxf(total, 1.0)
-		_diz(dizendo + "..." if dizendo != "" else "Baixando a versão %s: %.0f de %.0f MB" % [novo.versao, (feito + agora) / 1e6, total / 1e6])
-	h.queue_free()
-	if fim.is_empty() or fim[0] != HTTPRequest.RESULT_SUCCESS:
-		return "Falta espaço no disco para instalar." if not fim.is_empty() and fim[0] == HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR else "O download parou no meio."
-	if fim[1] != 200:
-		return "O site não entregou o arquivo agora. Tente mais tarde."
+		falhas = falhas + 1 if _ja_chegou(x) <= antes else 1
+		if falhas >= TENTATIVAS:
+			return erro if erro != "" else "O download parou no meio."
+		_diz("A conexão caiu. Tentando de novo...", "O que já chegou está guardado.")
+		var ate := Time.get_ticks_msec() + 1000 * (1 << falhas)
+		while Time.get_ticks_msec() < ate:
+			if _parar:
+				return PAUSA
+			await get_tree().create_timer(0.1).timeout
 	return ""
 
 
-## Confere se o arquivo é exatamente o publicado e só então troca o antigo.
+func _baixar_uma_vez(url: String, x: Dictionary, feito: float, total: float, dizendo: String) -> String:
+	var c := {"veio": 0, "de": 0, "erro": "", "pare": false}      # a conversa com quem baixa: ele escreve, a janela lê
+	var h := Thread.new()
+	h.start(_puxar.bind(url, _pedaco(x), int(_ja_chegou(x)), int(_peso(x)), c))
+	var antes := 0
+	var quieto := 0.0
+	var t := Time.get_ticks_msec()
+	var medidas := [[t, 0]]      # hora e quanto já veio, dos últimos segundos
+	while h.is_alive() and not _parar and quieto < PARADO:
+		await get_tree().create_timer(0.1).timeout
+		var agora: int = c.veio
+		var ja := Time.get_ticks_msec()
+		quieto = quieto + (ja - t) / 1000.0 if agora == antes else 0.0
+		t = ja
+		antes = agora
+		medidas.append([t, agora])
+		while medidas.size() > 2 and t - medidas[0][0] > 4000:
+			medidas.pop_front()
+		var chegou: float = feito + c.de + agora
+		var ritmo: float = (agora - medidas[0][1]) * 1000.0 / maxf(t - medidas[0][0], 1.0)
+		_barra.value = 100.0 * chegou / maxf(total, 1.0)
+		_diz((dizendo if dizendo != "" else "Reparando o jogo" if _reparando else "Baixando a versão %s" % novo.versao) + ": %d%%" % int(_barra.value), _andamento(chegou, total, ritmo, t - medidas[0][0] > 1500))
+	c.pare = true
+	while h.is_alive():
+		await get_tree().process_frame
+	h.wait_to_finish()
+	return PAUSA if _parar else c.erro
+
+
+## Roda fora da janela. Grava direto no fim do pedaço: o que chegou fica, mesmo se a luz acabar.
+func _puxar(url: String, pedaco: String, tinha: int, peso: int, c: Dictionary) -> void:
+	c.de = tinha
+	c.erro = "O download parou no meio."
+	var forma := RegEx.create_from_string("^(https?)://([^/:]+)(?::([0-9]+))?(/.*)?$")
+	for salto in 5:
+		var u := forma.search(url)
+		if not u:
+			return
+		var h := HTTPClient.new()
+		h.read_chunk_size = 1 << 18
+		var tls := TLSOptions.client() if u.get_string(1) == "https" else null
+		if h.connect_to_host(u.get_string(2), int(u.get_string(3)) if u.get_string(3) != "" else -1, tls) != OK:
+			return
+		if not _esperar_passar(h, [HTTPClient.STATUS_RESOLVING, HTTPClient.STATUS_CONNECTING], c) or h.get_status() != HTTPClient.STATUS_CONNECTED:
+			return
+		h.request(HTTPClient.METHOD_GET, u.get_string(4) if u.get_string(4) != "" else "/", ["Range: bytes=%d-" % tinha] if tinha > 0 else [])
+		if not _esperar_passar(h, [HTTPClient.STATUS_REQUESTING], c) or not h.has_response():
+			return
+		var codigo := h.get_response_code()
+		if codigo in [301, 302, 303, 307, 308]:
+			var para := ""
+			for l in h.get_response_headers():
+				if l.to_lower().begins_with("location:"):
+					para = l.substr(9).strip_edges()
+			url = para if para.begins_with("http") else url.left(url.length() - u.get_string(4).length()) + para
+			continue
+		if codigo == 200:      # sem retomada, o site manda tudo de novo
+			tinha = 0
+			c.de = 0
+		if not codigo in [200, 206] or h.get_response_body_length() != peso - tinha:
+			c.erro = VENCEU if codigo == 403 else "O site não entregou o arquivo agora. Tente mais tarde."
+			return
+		var f := FileAccess.open(pedaco, FileAccess.READ_WRITE if tinha > 0 else FileAccess.WRITE)
+		if not f:
+			c.erro = "Não consegui gravar no disco."
+			return
+		f.seek_end()
+		while c.veio < peso - tinha and not c.pare:
+			h.poll()
+			var b := h.read_response_body_chunk() if h.get_status() == HTTPClient.STATUS_BODY else PackedByteArray()
+			if b.is_empty():
+				if h.get_status() != HTTPClient.STATUS_BODY:
+					return
+				OS.delay_msec(4)
+			elif not f.store_buffer(b):
+				c.erro = "Falta espaço no disco para instalar."
+				return
+			else:
+				c.veio += b.size()
+		if c.veio == peso - tinha:
+			c.erro = ""
+		return
+
+
+func _esperar_passar(h: HTTPClient, fases: Array, c: Dictionary) -> bool:
+	while h.get_status() in fases:
+		if c.pare:
+			return false
+		h.poll()
+		OS.delay_msec(4)
+	return true
+
+
+func _andamento(chegou: float, total: float, ritmo: float, sabe: bool) -> String:
+	var s := "%.0f de %.0f MB" % [chegou / 1e6, total / 1e6]
+	if not sabe or ritmo < 1000.0:
+		return s
+	s += ", " + (("%.1f MB" % (ritmo / 1e6)).replace(".", ",") if ritmo >= 1e6 else "%.0f KB" % (ritmo / 1e3)) + " por segundo"
+	var falta := (total - chegou) / ritmo
+	var n := ceili(falta) if falta < 60.0 else roundi(falta / 60.0)
+	return s + (", falta" if n == 1 else ", faltam") + " %d %s" % [n, ("segundo" if falta < 60.0 else "minuto") + ("" if n == 1 else "s")]
+
+
+## Confere se o arquivo é exatamente o publicado e só então troca o antigo. Roda fora da janela, por isso não mexe nela.
 func _guardar(x: Dictionary, destino: String) -> String:
 	var fresco := destino + ".novo"
+	var parte := _pedaco(x)
 	if str(x.arquivo).ends_with(".gz"):
-		var b := FileAccess.get_file_as_bytes(PARTE).decompress(int(x.tamanho), FileAccess.COMPRESSION_GZIP)
+		var b := FileAccess.get_file_as_bytes(parte).decompress(int(x.tamanho), FileAccess.COMPRESSION_GZIP)
+		DirAccess.remove_absolute(parte)
 		var f := FileAccess.open(fresco, FileAccess.WRITE)
 		if not f or not f.store_buffer(b):
 			return "Falta espaço no disco para instalar."
 		f.close()
-	elif DirAccess.rename_absolute(PARTE, fresco) != OK:
+	elif DirAccess.rename_absolute(parte, fresco) != OK:
 		return "Não consegui gravar o jogo no disco."
 	if FileAccess.get_sha256(fresco) != str(x.sha256):
 		DirAccess.remove_absolute(fresco)
@@ -376,6 +712,8 @@ func _instalado() -> bool:
 
 
 func _apertou() -> void:
+	if ocupado:
+		return
 	if _falta_conta() and not _repetir:
 		_abrir_conta()
 		return
@@ -386,21 +724,41 @@ func _apertou() -> void:
 	var pid := OS.create_process(ProjectSettings.globalize_path(_exe()), ["--", "--lancador=" + OS.get_executable_path()])
 	if pid > 0:
 		if await _ficou_aberto(pid):
-			get_tree().quit()
+			if ajustes.get("fechar", true) == true:
+				get_tree().quit()
+			else:
+				_esperar_o_jogo(pid)
 			return
 		for q: String in ["motor", "jogo"]:      # soma de novo: o que estiver estragado é baixado na próxima tentativa
 			tem.erase("hora_" + q)
-			_somar(q, _exe() if q == "motor" else _pck())
+		await _em_fundo(_somar_tudo)
 		_gravar()
 		_repetir = true
-		_diz("O jogo não abriu, ou fechou logo depois de abrir. Clique para conferir os arquivos e tentar de novo.")
+		_diz("O jogo não abriu, ou fechou logo depois de abrir.", "Clique para conferir os arquivos e tentar de novo.")
 		_botao("Tentar de novo")
 		print("lancador: ", _estado.text)
 	else:
 		tem = _sem_jogo()      # some a ficha para baixar tudo de novo
 		_gravar()
-		_diz("O jogo não abriu. Clique para instalar de novo.")
+		_diz("O jogo não abriu.", "Clique para instalar de novo.")
 		_botao("Instalar de novo")
+
+
+## Para quem prefere o lançador aberto: ele espera minimizado e volta quando o jogo fecha.
+func _esperar_o_jogo(pid: int) -> void:
+	ocupado = true
+	_botao("Jogando", false)
+	_diz("O jogo está aberto.", "Versão %s" % tem.versao)
+	if DisplayServer.get_name() != "headless":
+		get_window().mode = Window.MODE_MINIMIZED
+	while OS.is_process_running(pid):
+		await get_tree().create_timer(1.0).timeout
+	ocupado = false
+	if DisplayServer.get_name() != "headless" and get_window().mode == Window.MODE_MINIMIZED:
+		get_window().mode = Window.MODE_WINDOWED
+	_ler_conta()      # dá para sair da conta por dentro do jogo
+	await _em_fundo(_somar_tudo)      # e atualizar também
+	procurar()
 
 
 ## No Linux, create_process dá certo até quando o programa não abre. Por isso olha se ele continua lá.
@@ -434,21 +792,22 @@ func _escrever(caminho: String, d: Dictionary) -> void:
 
 ## No Linux o arquivo não mostra ícone: o atalho põe a vaquinha no menu do sistema.
 func _criar_atalho() -> void:
-	var eu := ProjectSettings.globalize_path("user://lancador.x86_64")
+	var aqui := ProjectSettings.globalize_path("user://lancador.x86_64")
 	var icone := ProjectSettings.globalize_path("user://vaca.png")
 	(load("res://vaca.png") as Texture2D).get_image().save_png(icone)
-	if OS.get_executable_path() != eu:
-		DirAccess.copy_absolute(OS.get_executable_path(), eu + ".novo", 0x1ed)
-		DirAccess.rename_absolute(eu + ".novo", eu)
+	if OS.get_executable_path() != aqui:
+		DirAccess.copy_absolute(OS.get_executable_path(), aqui + ".novo", 0x1ed)
+		DirAccess.rename_absolute(aqui + ".novo", aqui)
 	DirAccess.make_dir_recursive_absolute(_atalho_velho().get_base_dir())
 	var f := FileAccess.open(_atalho_velho(), FileAccess.WRITE)
 	if not f:
 		_diz("Não consegui criar o atalho.")
+		_mostrar(_ajustes, false)
 		return
-	f.store_string("[Desktop Entry]\nType=Application\nName=Whey to a Million\nComment=Monte a sua fábrica de whey\nExec=\"%s\"\nIcon=%s\nCategories=Game;\nTerminal=false\n" % [eu, icone])
+	f.store_string("[Desktop Entry]\nType=Application\nName=Whey to a Million\nComment=Monte a sua fábrica de whey\nExec=\"%s\"\nIcon=%s\nCategories=Game;\nTerminal=false\nActions=jogar;reparar;\n\n[Desktop Action jogar]\nName=Jogar\nExec=\"%s\" -- --jogar\n\n[Desktop Action reparar]\nName=Reparar o jogo\nExec=\"%s\" -- --reparar\n" % [aqui, icone, aqui, aqui])
 	f.close()
 	FileAccess.set_unix_permissions(_atalho_velho(), 0x1ed)
-	_diz("Atalho criado. Procure a vaquinha no menu do sistema.")
+	_atalho.text = "Criado"
 
 
 # ------------------------------------------------------------------ desinstalar
@@ -474,7 +833,8 @@ func _coisas_velhas() -> Array:
 	return [_atalho_velho()] if t.contains("\"%s\"" % ProjectSettings.globalize_path("user://lancador.x86_64")) else []      # outro atalho não é nosso
 
 
-func _quer_sair() -> void:
+func _quer_desinstalar() -> void:
+	_mostrar(_ajustes, false)
 	if ocupado:
 		_diz("Espere terminar antes de desinstalar.")
 	elif sistema == "windows" and _do_instalador():      # ele mesmo pergunta sobre a partida
@@ -482,11 +842,12 @@ func _quer_sair() -> void:
 			get_tree().quit()
 	else:
 		_tudo.button_pressed = false
-		_certeza.visible = true
+		_mostrar(_certeza, true)
+		_nao.grab_focus()
 
 
 func _desinstalar() -> void:
-	_certeza.visible = false
+	_mostrar(_certeza, false)
 	ocupado = true
 	_botao("Desinstalando...", false)
 	# a lista é feita antes: depois que o pacote sai, a pasta em que este programa roda não existe mais e o Godot não abre outras
@@ -494,8 +855,10 @@ func _desinstalar() -> void:
 	var lista := _coisas_velhas()
 	for f: String in ["jogo", "logs", "shader_cache"]:
 		lista.append_array(_dentro(meu.path_join(f)))
-	for f: String in ["baixando.parte", "lancador.x86_64", "vaca.png", "lancador.pck", "lancador.pck.novo", "lancador.json"]:
+	for f: String in ["lancador.x86_64", "vaca.png", "lancador.pck", "lancador.pck.novo", "lancador.json", "ajustes.json"]:
 		lista.append(meu.path_join(f))
+	for f: String in _pedacos():
+		lista.append(ProjectSettings.globalize_path(f))
 	if _tudo.button_pressed:
 		lista.append(meu.path_join("instalado.json"))
 		lista.append(meu.path_join("conta.json"))
@@ -517,14 +880,9 @@ func _desinstalar() -> void:
 			_diz("Nada foi removido. Para desinstalar, é preciso digitar a senha do computador.")
 			return
 	_apagar(lista, mao)
-	_quem.visible = false
-	for b: Button in [_sair, _atalho, _site, _usar, _entrar]:
+	for b: Control in [_quem, _engrenagem, _tudo_no_site, _linha_cupom]:
 		b.visible = false
-	_campo.visible = false
-	_versao.text = ""
-	_titulo.text = "Desinstalado"
-	_lista.text = "O jogo saiu deste computador." + ("" if _tudo.button_pressed else "\nA sua partida e o cupom continuam guardados, para quando você instalar de novo.")
-	_diz("")
+	_diz("O jogo saiu deste computador.", "" if _tudo.button_pressed else "A sua partida e a conta continuam guardadas, para quando você instalar de novo.")
 	_botao("Fechar")
 	_jogar.pressed.disconnect(_apertou)
 	_jogar.pressed.connect(func() -> void: get_tree().quit())
@@ -552,45 +910,17 @@ func _apagar(lista: Array, mao: DirAccess) -> void:
 			mao.remove(p)
 
 
-func _montar_certeza() -> void:
-	_certeza = ColorRect.new()
-	(_certeza as ColorRect).color = Color.WHITE
-	_por(_certeza, 0, 0, 860, 500)
-	var por := func(c: Control, x: float, y: float) -> void:
-		c.reparent(_certeza, false)
-		c.position = Vector2(x, y)
-	por.call(_rotulo("Desinstalar o jogo?", 0, 0, 700, 34, _cartaz, COURO), 80, 96)
-	var l := _rotulo("O jogo sai deste computador. A compra continua sua: com o mesmo cupom, você instala de novo quando quiser.", 0, 0, 700, 19, _texto, COURO)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	por.call(l, 80, 160)
-	l.size = Vector2(700, 60)
-	_tudo = CheckBox.new()
-	_tudo.text = "Apagar também as partidas deste computador e o cupom guardado"
-	_tudo.add_theme_font_override("font", _forte)
-	_tudo.add_theme_font_size_override("font_size", 19)
-	for e: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		_tudo.add_theme_color_override(e, COURO)
-	_tudo.add_theme_constant_override("h_separation", 12)
-	for e: String in ["unchecked", "checked"]:
-		var i := Image.new()
-		i.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><rect x="2" y="2" width="24" height="24" rx="6" fill="#fff" stroke="#2a1c17" stroke-width="3"/>%s</svg>' % ('<path d="M8 14l4 5 8-10" fill="none" stroke="#b3382c" stroke-width="4"/>' if e == "checked" else ""))
-		_tudo.add_theme_icon_override(e, ImageTexture.create_from_image(i))
-	_por(_tudo, 0, 0, 640, 44)
-	por.call(_tudo, 76, 240)
-	var nao := _novo_botao("Voltar", 0, 0, 200, 56, 21, Color("dff0d3"), COURO)
-	nao.pressed.connect(func() -> void: _certeza.visible = false)
-	por.call(nao, 80, 330)
-	var sim := _novo_botao("Desinstalar", 0, 0, 230, 56, 21, Color("b3382c"), Color.WHITE)
-	sim.pressed.connect(_desinstalar)
-	por.call(sim, 300, 330)
-	_certeza.visible = false
-
-
 # ------------------------------------------------------------------ conta
 
 ## Só quem entrou joga. O site pode desligar as contas, e aí vale só o cupom, como antes.
 func _falta_conta() -> bool:
 	return eu.is_empty() and novo.get("login", true) == true
+
+
+func _ler_conta() -> void:
+	eu = _ler(CONTA)
+	if str(eu.get("acesso", "")).length() != 64:
+		eu = {}
 
 
 ## O nome de quem entrou por último já vem escrito na próxima vez. A senha, nunca.
@@ -617,18 +947,40 @@ func _esquecer_conta() -> void:
 
 
 func _pintar_conta() -> void:
-	_entrar.visible = not eu.is_empty()      # para entrar, serve o botão grande
-	_quem.visible = not eu.is_empty()
-	_quem.text = ("Conta: " + str(eu.get("usuario", ""))) if not eu.is_empty() else ""
+	_quem.visible = not eu.is_empty() or _falta_conta()
+	_quem.icon = null if eu.is_empty() else _seta
+	_quem.text = "Entrar" if eu.is_empty() else str(eu.get("usuario", ""))
 
 
-func _apertou_conta() -> void:
+func _pintar_ajustes() -> void:
+	_versoes.text = "Lançador %s" % Engine.get_meta("lancador", "de teste") + (", jogo %s" % tem.versao if _instalado() else "")
+	_reparar_b.disabled = ocupado
+	_copiar.text = "Copiar resumo"
+	_atalho.text = "Criar atalho"
+	_linha_atalho.visible = sistema == "linux" and not _do_instalador()
+	_linha_sair.visible = _do_instalador() or _instalado()
+
+
+## Para o pedido de ajuda. Nada daqui serve para entrar na conta de alguém.
+func _resumo() -> String:
+	var l := ["Whey to a Million", _versoes.text, "%s %s" % [OS.get_distribution_name(), OS.get_version()], "Vídeo: " + RenderingServer.get_video_adapter_name(), "Situação: %s. %s %s" % [_situacao.text, _estado.text, _detalhe.text]]
+	for r: Array in [["lançador", "user://logs/godot.log"], ["jogo", _dados_do_jogo().path_join("logs/godot.log")]]:
+		if FileAccess.file_exists(r[1]):
+			l.append("\nÚltimos avisos do %s:" % r[0])
+			l.append_array(Array(FileAccess.get_file_as_string(r[1]).strip_edges().split("\n")).slice(-40))
+	var segredo := RegEx.create_from_string("[0-9A-Fa-f]{24,}|[A-Z0-9]{4}(-?[A-Z0-9]{4}){3}")
+	var casa := OS.get_environment("USERPROFILE" if sistema == "windows" else "HOME")
+	var t := segredo.sub("\n".join(l), "(escondido)", true)
+	return t.replace(casa, "~") if casa != "" else t
+
+
+func _sair_da_conta() -> void:
+	_mostrar(_menu, false)
 	if ocupado or eu.is_empty():
 		return
 	ocupado = true
-	_entrar.disabled = true
+	_botao("Saindo...", false)
 	await _mandar("/api/sair", {"acesso": eu.acesso})      # sem internet, o acesso some daqui e dá para desligar em Minha conta
-	_entrar.disabled = false
 	ocupado = false
 	_esquecer_conta()
 	procurar()
@@ -639,7 +991,8 @@ func _abrir_conta() -> void:
 	_c_erro.text = _aviso
 	if _c_usuario.text == "":
 		_c_usuario.text = str(tem.get("usuario", ""))
-	_conta.visible = true
+	_esconder_senha(true)
+	_mostrar(_conta, true)
 	(_c_usuario if _c_usuario.text == "" else _c_senha).grab_focus()
 
 
@@ -659,7 +1012,7 @@ func _conta_ir() -> void:
 		eu = {"acesso": r.dados.acesso, "usuario": str(r.dados.get("usuario", ""))}
 		_gravar_conta()
 		_lembrar()
-		_conta.visible = false
+		_mostrar(_conta, false)
 		_recusa = ""
 		_c_erro.text = ""
 		procurar()
@@ -674,104 +1027,6 @@ func _nome_do_computador() -> String:
 	return n if n != "" else "Computador " + sistema.capitalize()
 
 
-func _montar_conta() -> void:
-	_conta = ColorRect.new()
-	(_conta as ColorRect).color = Color.WHITE
-	_por(_conta, 0, 0, 860, 500)
-	var por := func(c: Control, x: float, y: float) -> void:
-		c.reparent(_conta, false)
-		c.position = Vector2(x, y)
-	por.call(_rotulo("Entrar na sua conta", 0, 0, 700, 34, _cartaz, COURO), 80, 70)
-	var l := _rotulo("Para jogar, use o usuário e a senha que você criou no site.", 0, 0, 700, 19, _texto, COURO)
-	por.call(l, 80, 126)
-	_c_usuario = _novo_campo("nome de usuário", 20)
-	_por(_c_usuario, 0, 0, 440, 52)
-	por.call(_c_usuario, 80, 176)
-	_c_senha = _novo_campo("senha", 100)
-	_c_senha.secret = true
-	_por(_c_senha, 0, 0, 440, 52)
-	por.call(_c_senha, 80, 242)
-	_c_usuario.text_submitted.connect(func(_t: String) -> void: _c_senha.grab_focus())
-	_c_senha.text_submitted.connect(func(_t: String) -> void: _conta_ir())
-	_c_ir = _novo_botao("Entrar", 0, 0, 220, 52, 21, PASTO, Color.WHITE)
-	_c_ir.pressed.connect(_conta_ir)
-	por.call(_c_ir, 536, 242)
-	_c_erro = _rotulo("", 0, 0, 700, 17, _forte, Color("b3382c"))
-	_c_erro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	por.call(_c_erro, 80, 308)
-	_c_erro.size = Vector2(700, 50)
-	var criar := _novo_botao("Criar conta no site", 0, 0, 240, 48, 18, BRINCO, COURO)
-	criar.pressed.connect(func() -> void: OS.shell_open(str(tem.site) + "/criar-conta"))
-	por.call(criar, 80, 380)
-	var esqueci := _novo_botao("Esqueci a senha", 0, 0, 210, 48, 18, Color("dff0d3"), COURO)
-	esqueci.pressed.connect(func() -> void: OS.shell_open(str(tem.site) + "/entrar/senha"))
-	por.call(esqueci, 336, 380)
-	_c_volta = _novo_botao("Voltar", 0, 0, 210, 48, 18, Color("dff0d3"), COURO)
-	_c_volta.pressed.connect(func() -> void:
-		_conta.visible = false)
-	por.call(_c_volta, 562, 380)
-	_conta.visible = false
-
-
-# ------------------------------------------------------------------ tela
-
-func _montar() -> void:
-	var vaca := TextureRect.new()
-	vaca.texture = load("res://vaca.svg")
-	vaca.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_por(vaca, 44, 38, 132, 132)
-	_rotulo("Whey to a\nMillion", 200, 40, 340, 40, _cartaz, COURO).add_theme_constant_override("line_spacing", -22)
-	_versao = _rotulo("beta", 0, 0, 0, 20, _cartaz, COURO)
-	_versao.position = Vector2(203, 134)
-	_titulo = _rotulo("", 44, 206, 440, 22, _cartaz, COURO)
-	_lista = _rotulo("", 44, 242, 440, 17, _texto, COURO)
-	_lista.size.y = 118
-	_lista.clip_text = false
-	_lista.max_lines_visible = 5
-	_lista.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_estado = _rotulo("", 44, 386, 470, 16, _texto, CINZA)
-	_estado.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_estado.size.y = 46
-	_barra = ProgressBar.new()
-	_barra.show_percentage = false
-	_barra.visible = false
-	_barra.add_theme_stylebox_override("background", _caixa(Color("dff0d3"), 8))
-	_barra.add_theme_stylebox_override("fill", _caixa(Color("2f86c9"), 8))
-	_por(_barra, 44, 442, 470, 16)
-	_campo = _novo_campo("ABCD-2345-EFGH-6789", 40)
-	_campo.text_submitted.connect(func(_t: String) -> void: _usou_cupom())
-	_por(_campo, 44, 430, 330, 46)
-	_usar = _novo_botao("Usar cupom", 384, 430, 140, 46, 17, PASTO, Color.WHITE)
-	_usar.pressed.connect(_usou_cupom)
-	_pedir_cupom(false)
-	_jogar = _novo_botao("Jogar", 566, 398, 250, 64, 26, PASTO, Color.WHITE)
-	_jogar.pressed.connect(_apertou)
-	_site = _novo_botao("Abrir o site", 566, 36, 250, 42, 17, BRINCO, COURO)
-	_site.disabled = true
-	_site.pressed.connect(func() -> void: OS.shell_open(str(tem.site)))
-	_atalho = _novo_botao("Criar atalho", 566, 90, 250, 42, 17, Color("dff0d3"), COURO)
-	_atalho.visible = sistema == "linux" and not _do_instalador()
-	_atalho.pressed.connect(_criar_atalho)
-	_sair = _novo_botao("Desinstalar", 566, 144 if _atalho.visible else 90, 250, 42, 17, Color("dff0d3"), COURO)
-	_sair.visible = _do_instalador() or _instalado()
-	_sair.pressed.connect(_quer_sair)
-	_entrar = _novo_botao("Sair da conta", 566, _sair.position.y + 54, 250, 42, 17, Color("dff0d3"), COURO)
-	_entrar.pressed.connect(_apertou_conta)
-	_quem = _rotulo("", 44, 178, 470, 15, _texto, CINZA)
-	_quem.size.x = 470
-	_quem.clip_text = true
-	_quem.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_montar_conta()
-	_montar_certeza()
-	_pintar_conta()
-
-
-## O campo do cupom fica no lugar da barra, só quando faz falta.
-func _pedir_cupom(sim: bool) -> void:
-	_campo.visible = sim
-	_usar.visible = sim
-
-
 func _usou_cupom() -> void:
 	var limpa := ""
 	for c in _campo.text.to_upper():
@@ -783,105 +1038,5 @@ func _usou_cupom() -> void:
 	tem.chave = limpa
 	_recusa = ""
 	_gravar()
-	_pedir_cupom(false)
+	_linha_cupom.visible = false
 	procurar()
-
-
-func _noticias() -> void:
-	var n: Variant = novo.get("novidades")
-	if n is Array and not n.is_empty() and n[0] is Dictionary:
-		_titulo.text = "O que mudou na " + str(n[0].get("versao", ""))
-		var l := []
-		for i: Variant in n[0].get("itens", []):
-			l.append("• " + str(i))
-		_lista.text = "\n".join(l)
-
-
-## As manchas da vaca no canto da janela.
-func _draw() -> void:
-	_mancha([Vector2(700, 190), Vector2(770, 165), Vector2(880, 175), Vector2(880, 350), Vector2(800, 345), Vector2(745, 300), Vector2(690, 270)])
-	_mancha([Vector2(585, 268), Vector2(640, 262), Vector2(662, 300), Vector2(640, 345), Vector2(590, 338), Vector2(566, 305)])
-
-
-func _mancha(p: Array) -> void:
-	var c := Curve2D.new()
-	for i in p.size():
-		var t: Vector2 = (p[(i + 1) % p.size()] - p[i - 1]) / 6.0
-		c.add_point(p[i], -t, t)
-	c.add_point(p[0], -(p[1] - p[-1]) / 6.0)
-	draw_colored_polygon(c.tessellate(), COURO)
-
-
-func _por(c: Control, x: float, y: float, l: float, a: float) -> void:
-	add_child(c)
-	c.position = Vector2(x, y)
-	c.size = Vector2(l, a)
-
-
-func _rotulo(t: String, x: float, y: float, l: float, tam: int, fonte: Font, cor: Color) -> Label:
-	var r := Label.new()
-	r.text = t
-	r.add_theme_font_override("font", fonte)
-	r.add_theme_font_size_override("font_size", tam)
-	r.add_theme_color_override("font_color", cor)
-	_por(r, x, y, l, 0)
-	return r
-
-
-func _caixa(cor: Color, raio: int, pe := 0) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = cor
-	s.set_corner_radius_all(raio)
-	s.border_color = cor.darkened(0.3)
-	s.border_width_bottom = pe
-	return s
-
-
-func _novo_botao(t: String, x: float, y: float, l: float, a: float, tam: int, cor: Color, letra: Color) -> Button:
-	var b := Button.new()
-	b.text = t
-	b.add_theme_font_override("font", _forte)
-	b.add_theme_font_size_override("font_size", tam)
-	for e: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		b.add_theme_color_override(e, letra)
-	b.add_theme_color_override("font_disabled_color", Color(letra, 0.75))
-	b.add_theme_stylebox_override("normal", _caixa(cor, 12, 5))
-	b.add_theme_stylebox_override("hover", _caixa(cor.lightened(0.1), 12, 5))
-	b.add_theme_stylebox_override("pressed", _caixa(cor.darkened(0.1), 12, 1))
-	b.add_theme_stylebox_override("disabled", _caixa(cor.lerp(Color.GRAY, 0.35), 12, 5))
-	var foco := _caixa(Color.TRANSPARENT, 14)
-	foco.set_border_width_all(3)
-	foco.border_color = Color("2f86c9")
-	foco.set_expand_margin_all(4)
-	b.add_theme_stylebox_override("focus", foco)
-	_por(b, x, y, l, a)
-	return b
-
-
-func _novo_campo(exemplo: String, letras: int) -> LineEdit:
-	var l := LineEdit.new()
-	l.placeholder_text = exemplo
-	l.max_length = letras
-	l.add_theme_font_override("font", _forte)
-	l.add_theme_font_size_override("font_size", 18)
-	for e: String in ["font_color", "caret_color"]:
-		l.add_theme_color_override(e, COURO)
-	l.add_theme_color_override("font_placeholder_color", Color(CINZA, 0.7))
-	for e: String in ["normal", "focus"]:
-		var c := _caixa(Color.WHITE, 10)
-		c.set_border_width_all(3)
-		c.border_color = Color("2f86c9") if e == "focus" else COURO
-		c.content_margin_left = 12
-		l.add_theme_stylebox_override(e, c)
-	return l
-
-
-func _botao(t: String, pode := true) -> void:
-	_jogar.text = t
-	_jogar.disabled = not pode
-	if pode:
-		_jogar.grab_focus()
-
-
-func _diz(t: String) -> void:
-	_estado.text = t

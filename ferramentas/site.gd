@@ -1,6 +1,7 @@
 extends Node
 ## Fotos do site, tiradas dentro do jogo e guardadas em site/estatico/img. Rode de novo se a cara do jogo mudar:
 ##   godot --resolution 1280x960 res://ferramentas/site.tscn
+## O fundo do lançador (lancador/capa.webp) sai com: godot --resolution 1920x1106 res://ferramentas/site.tscn -- --capa
 ## Não usa a internet nem a partida salva neste computador.
 const PASTA := "res://site/estatico/img/%s.webp"
 const PATENTES := ["bronze", "prata", "ouro", "diamante"]
@@ -27,6 +28,11 @@ func _ready() -> void:
 	for i in 1500:      # a esteira se enche e as luzes ficam verdes
 		await get_tree().physics_frame
 
+	if "--capa" in OS.get_cmdline_user_args():
+		await _capa()
+		Salvo.apagar()
+		get_tree().quit()
+		return
 	await _foto("fabrica", 9.4, Vector3(8.6, 3.9, 0.6), Vector3(0.2, 1.0, 4.4), 56, Vector2i(1047, 900))
 	var gente := []
 	for g: Array in GENTE:
@@ -46,6 +52,18 @@ func _ready() -> void:
 		await _foto(PATENTES[i], 15.0 if i < 3 else 18.6, Vector3(-21, 10, -28), Vector3(-25, 3.4, -88), 48, Vector2i(800, 600))
 	Salvo.apagar()
 	get_tree().quit()
+
+
+## Fim de tarde, com a fábrica e as pessoas à direita: a esquerda fica livre para os textos do lançador.
+func _capa() -> void:
+	for g: Array in [["Lia", 1, Vector3(-4.4, 0, 15.0), -8], ["Nico", 17, Vector3(2.7, 0, 15.2), -40]]:
+		var v := Visitante.criar(m, g[0], g[1], false)
+		v.position = g[2]
+		v.rotation_degrees.y = g[3]
+		v._anima.play("idle")
+	for l: Node in m.find_children("*", "Label3D", true, false):
+		l.visible = false
+	await _foto("../../../lancador/capa", 17.4, Vector3(-8.3, 3.8, 25.0), Vector3(-2.9, 1.4, 8.0), 44, Vector2i(1920, 1106))
 
 
 ## Quatro vacas, a linha completa e a esteira até o caminhão.
