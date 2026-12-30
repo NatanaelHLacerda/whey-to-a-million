@@ -84,8 +84,8 @@ func _mostrar_partidas() -> void:
 	if a.is_empty():      # aqui ainda não há partida gravada
 		a = {"partida": Partida.numero, "tempo": Partida.tempo, "fat": Partida.faturamento, "fim": false}
 	_titulo.text = PARTIDA
-	_texto.text = "A sua conta tem uma partida, e este computador tem outra.\n\nNa conta:  %s, salva %s\nNeste computador:  %s, salva %s\n\nA que você não escolher deixa de aparecer no jogo." % [_resumo(c), _quando(float(c.quando) / 1000.0), _resumo(a), _quando(FileAccess.get_modified_time(Salvo.arquivo))]
-	if c.partida == a.partida and not a.fim and absf(float(a.tempo) - float(c.tempo)) > 30.0:
+	_texto.text = ("" if not Rede.com_modos else Rede.MODOS[Rede.modo] + "\n\n") + "A sua conta tem uma partida, e este computador tem outra.\n\nNa conta:  %s, salva %s\nNeste computador:  %s, salva %s\n\nA que você não escolher deixa de aparecer no jogo." % [_resumo(c), _quando(float(c.quando) / 1000.0), _resumo(a), _quando(FileAccess.get_modified_time(Salvo.arquivo))]
+	if c.partida == a.partida and Partida.corre() and not a.fim and absf(float(a.tempo) - float(c.tempo)) > 30.0:
 		_texto.text += "\nÉ a mesma corrida: continuar pela mais atrasada tira o tempo dela do ranking."
 	_da_conta.text = "Usar a da conta"
 	_daqui.text = "Usar a deste computador"

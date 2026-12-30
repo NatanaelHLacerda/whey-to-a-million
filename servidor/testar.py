@@ -1,9 +1,10 @@
-"""Testes do servidor. Uso: pip install "moto>=5" boto3; python3 testar.py
+"""Testes do servidor. Uso: pip install "moto>=5" boto3; python3 testar.py [grupos]
 Com AWS_ENDPOINT_URL_DYNAMODB, usa um DynamoDB local em vez do simulado."""
 import json
 import os
 import re
 import secrets
+import sys
 import threading
 
 import local  # noqa: F401  (prepara o banco)
@@ -445,13 +446,13 @@ def atualizar():
     exige = lambda v: (f.tabela.put_item(Item={"pk": "SITE", "sk": "A", "url": "https://site.exemplo", "versao": v}), f._exigida.update(t=-1e9))
     j = Jogo()
     lista = lambda tem=None: pedir("/fazendas", metodo="GET", tem=tem)
-    ok(lista()[0] == 200 and pedir("/site", metodo="GET")[1] == {"site": "", "versao": "", "ausente": True, "sem_manutencao": True}, "antes de o site ter uma versão, ninguém é barrado")
+    ok(lista()[0] == 200 and pedir("/site", metodo="GET")[1] == {"site": "", "versao": "", "ausente": True, "sem_manutencao": True, "modos": True}, "antes de o site ter uma versão, ninguém é barrado")
     exige("0.16.0")
     c, r = lista("0.15.0")
     ok(c == 426 and r["atualizar"] == "0.16.0" and "Atualize o jogo" in r["erro"], "jogo antigo é barrado e fica sabendo a versão")
     ok(lista()[0] == 426 and lista("vaca")[0] == 426 and pedir("/nome", {"chave": j.chave, "nome": "Ana"}, tem="0.9.9")[0] == 426 and pedir("/sinal", {}, tem="0.2.0")[0] == 426, "quem não diz a versão, ou diz qualquer coisa, também")
     ok([lista(v)[0] for v in ("0.16.0", "0.16.1", "0.100.0", "1.0.0")] == [200] * 4, "a versão pedida e as mais novas entram")
-    ok(pedir("/site", metodo="GET")[1] == {"site": "https://site.exemplo", "versao": "0.16.0", "ausente": True, "sem_manutencao": True} and pedir("/fim", {}, tem="0.15.0")[0] == 400 and pedir("/apagar", {"chave": j.chave})[0] == 200, "o antigo ainda acha o site, entrega um tempo já feito e apaga os seus dados")
+    ok(pedir("/site", metodo="GET")[1] == {"site": "https://site.exemplo", "versao": "0.16.0", "ausente": True, "sem_manutencao": True, "modos": True} and pedir("/fim", {}, tem="0.15.0")[0] == 400 and pedir("/apagar", {"chave": j.chave})[0] == 200, "o antigo ainda acha o site, entrega um tempo já feito e apaga os seus dados")
     ok(pedir("/painel", metodo="GET")[0] == 200, "a página de métricas não é afetada")
     exige("")
     ok(lista()[0] == 200, "sem versão exigida, volta ao normal")
@@ -890,7 +891,110 @@ def iguais_ao_jogo():
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, contas, fantasmas, nuvem, juntos, iguais_ao_jogo):
-    t()
+def modos():
+    print("Dois modos: uma partida guardada para cada")
+    limpar()
+    import base64
+    import hashlib
+    r = lambda x: hashlib.sha256(x.encode()).hexdigest()
+    b64 = lambda x: base64.b64encode(x).decode()
+    def nova(n):
+        a = secrets.token_hex(32)
+        if not f.pegar("CONTA#" + n):
+            f.tabela.put_item(Item={"pk": "CONTA#" + n, "sk": "A", "email": n})
+        f.tabela.put_item(Item={"pk": "ACESSO#" + r(a), "sk": "A", "conta": n, "computador": "PC", "expira": int(T[0]) + 90 * f.DIA})
+        return a
+    def jogador(n):
+        j, a = Jogo(chave=secrets.token_hex(32)), nova(n)
+        j.nome(n.capitalize())
+        pedir("/conta", {"acesso": a, "chave": j.chave})
+        return j, a, "JOG#" + r(j.chave)[:24]
+    def guarda(a, antes, dados, partida, fat=130, fim=False, **k):
+        return pedir("/nuvem", {"acesso": a, "guardar": b64(dados), "antes": antes, "partida": partida, "tempo": 50.5, "fat": fat, "fim": fim, **k})
+    ver = lambda a, modo, **k: pedir("/nuvem", {"acesso": a, "modo": modo, **k})
+    traz = lambda a, modo, vez: base64.b64decode(ver(a, modo, pegar=vez)[1]["dados"])
+    p1, p2, p3 = "a" * 32, "b" * 32, "c" * 32
+    um, dois, tres = (secrets.token_bytes(3000) for _ in range(3))
+    ok(pedir("/site", metodo="GET")[1]["modos"] is True, "o servidor avisa que conhece os dois modos")
+
+    j, a, pk = jogador("ana")
+    ok(ver(a, "corrida") == (200, {"tem": None, "modo": "corrida", "outro": None}) and ver(a, "outra")[0] == 400 and ver(a, None)[0] == 400 and ver(a, ["livre"])[0] == 400, "no começo as duas vagas estão vazias, e modo que não existe é recusado")
+    ok(guarda(a, 0, um, p1, modo="corrida") == (200, {"vez": 1}) and guarda(a, 0, dois, p2, fat=900, modo="livre") == (200, {"vez": 1}), "cada modo guarda a sua")
+    d = ver(a, "livre")[1]
+    ok(d["tem"]["partida"] == p2 and d["outro"]["partida"] == p1 and d["outro"]["fat"] == 130, "quem pergunta por uma vê também o resumo da outra")
+    ok(traz(a, "corrida", 1) == um and traz(a, "livre", 1) == dois, "e cada uma volta igual, byte por byte")
+    for i in range(5):
+        guarda(a, 1 + i, tres, p2, modo="livre")
+    ok(ver(a, "livre")[1]["tem"]["vez"] == 6 and traz(a, "corrida", 1) == um, "guardar em um modo não mexe no outro")
+
+    # Nova partida, ou a corrida que foi para o Modo livre
+    ok(ver(a, "corrida", esvaziar=True, antes=7)[0] == 409, "só esvazia quem viu a última cópia")
+    ok(ver(a, "corrida", esvaziar=True, antes=1) == (200, {"vez": 2}), "a pessoa esvazia a vaga de um modo")
+    t = ver(a, "corrida")[1]["tem"]
+    ok(t["vazia"] and t["vez"] == 2 and t["fat"] == 0 and ver(a, "corrida", pegar=2)[0] == 409, "o outro computador fica sabendo que ela está vazia, e não há o que trazer")
+    ok(f.pegar(pk, "NUV#antes")["dados"].value == um and ver(a, "livre")[1]["tem"]["vez"] == 6, "a última cópia fica à parte, e o outro modo segue igual")
+    ok(ver(a, "corrida", esvaziar=True, antes=2) == (200, {"vez": 2}), "esvaziar de novo não faz nada")
+    ok(guarda(a, 1, um, p1, modo="corrida")[0] == 409 and guarda(a, 2, dois, p3, modo="corrida") == (200, {"vez": 3}) and f.pegar(pk, "NUV#antes")["dados"].value == um, "a cópia velha não volta sozinha, e uma corrida nova entra")
+    ok(ver(a, "livre", esvaziar="sim")[1]["tem"]["vez"] == 6, "só esvazia com o pedido certo")
+
+    # quem já jogava, com a meta batida: passa para o Modo livre
+    j, a, pk = jogador("bia")
+    guarda(a, 0, um, p1, fat=900_000)
+    guarda(a, 1, dois, p1, fat=2_000_000, fim=True)
+    ok(pedir("/nuvem", {"acesso": a}) == (200, {"tem": {"vez": 2, "partida": p1, "tempo": 50.5, "fat": 2_000_000, "fim": True, "quando": int(T[0] * 1000)}}), "o jogo de antes continua vendo a partida dele como sempre")
+    d = ver(a, "corrida")[1]
+    ok(d["tem"]["vazia"] and d["tem"]["vez"] == 2 and d["outro"]["fat"] == 2_000_000, "a fazenda que já tinha batido a meta passa para o Modo livre, e a vaga da corrida fica livre")
+    ok(ver(a, "livre")[1]["tem"]["vez"] == 2 and traz(a, "livre", 2) == dois, "com o mesmo número e a mesma cópia")
+    ok(guarda(a, 2, tres, p2, modo="corrida") == (200, {"vez": 3}) and guarda(a, 2, tres, p1, fat=2_000_500, modo="livre") == (200, {"vez": 3}), "e as duas seguem daí")
+    guarda(a, 3, um, p2, fat=1_000_100, fim=True, modo="corrida")
+    ok(ver(a, "corrida")[1]["tem"]["fat"] == 1_000_100, "uma corrida nova que termina fica na vaga dela: quem escolhe o destino é a pessoa")
+
+    # quem já jogava, ainda correndo
+    j, a, pk = jogador("caio")
+    guarda(a, 0, um, p1, fat=400_000)
+    d = ver(a, "livre")[1]
+    ok(d["tem"] is None and d["outro"]["partida"] == p1 and traz(a, "corrida", 1) == um, "a que ainda corre é a do Speed run, e o Modo livre começa vazio")
+    vez, res = 1, []
+    j, a, pk = jogador("davi")
+    guarda(a, 0, um, p1, fat=3_000_000, fim=True)
+    ts = [threading.Thread(target=lambda m=m: res.append(ver(a, m)[0])) for m in ("livre", "corrida") * 3]
+    [t.start() for t in ts], [t.join() for t in ts]
+    ok(res == [200] * 6 and ver(a, "livre")[1]["tem"]["fat"] == 3_000_000 and ver(a, "corrida")[1]["tem"]["vazia"], "vários pedidos ao mesmo tempo não perdem nem dobram a fazenda")
+
+    # o ranking é só do Speed run
+    j, a, pk = jogador("eva")
+    ok(pedir("/sinal", j.corpo(modo="livre"))[0] == 400 and pedir("/fim", j.corpo(modo="livre", skills=[], planta=COMECO))[0] == 400 and not [i for i in f.tudo_de(pk) if i["sk"].startswith("PAR#")], "nada do Modo livre entra na conta do ranking")
+
+    # partidas de um sinal só: as guardadas nos dois modos ficam
+    j, a, pk = jogador("fia")
+    for p in (p1, p2, p3):
+        pedir("/sinal", {"acesso": a, "partida": p, "versao": j.versao, "tempo": 75_000, "jogo": 75_000, "fat": 0})
+    guarda(a, 0, um, p1, modo="corrida")
+    guarda(a, 0, dois, p2, modo="livre")
+    T[0] += 2 * 3600
+    f._lembra.clear()
+    pedir("/conta", {"acesso": a, "chave": j.chave})
+    ok(sorted(i["sk"] for i in f.tudo_de(pk) if i["sk"].startswith("PAR#")) == ["PAR#" + p1, "PAR#" + p2], "a limpeza das partidas mortas poupa a guardada em cada modo")
+
+    # apagar os dados do ranking não apaga as fazendas; apagar a conta apaga tudo
+    pedir("/apagar", {"acesso": a})
+    ok(traz(a, "corrida", 1) == um and traz(a, "livre", 1) == dois, "apagar os dados do ranking não apaga as fazendas")
+    pedir("/apagar", {"acesso": a, "tudo": True})
+    ok(not f.tudo_de(pk), "apagar a conta apaga as duas")
+
+    # o modo aparece na lista de fazendas
+    j, a, pk = jogador("gil")
+    abre = lambda **k: pedir("/fazenda", {"acesso": a, "aberta": True, "planta": COMECO, "vacas": [], "skills": [], "missao": 0, "fat": 5, **k})
+    lista = lambda: pedir("/fazendas", metodo="GET")[1]["lista"][0]["modo"]
+    vistos = []
+    for k in ({}, {"modo": "livre"}, {"modo": "corrida"}, {"modo": "x"}, {"modo": [1]}):
+        c = abre(**k)[0]
+        vistos.append((c, lista()))
+    ok(vistos == [(200, ""), (200, "livre"), (200, "corrida"), (200, ""), (200, "")], "a lista de fazendas diz o modo da que o dono jogou por último")
+
+
+for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, contas, fantasmas, nuvem, modos, juntos, iguais_ao_jogo):
+    if not sys.argv[1:] or t.__name__ in sys.argv[1:]:
+        t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")
 raise SystemExit(bool(erros))

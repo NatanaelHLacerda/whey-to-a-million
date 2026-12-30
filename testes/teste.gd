@@ -3,7 +3,7 @@ extends Node
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
 ## Grupos: casa, semquebra, quadrados, mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, voz
-## Os grupos ranking, visitas, vizinha, codigo, conta, contas, nuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
+## Os grupos ranking, visitas, vizinha, codigo, conta, contas, nuvem, modosnuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
 var _total := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -60,7 +60,12 @@ func novo_mundo(sem_leite := false) -> void:
 	await passos(0.1)
 
 
+var _modo_dos_testes := "corrida"      # o que a pessoa escolheria na tela de início. O grupo dos modos escolhe ele mesmo
+
+
 func _abrir_jogo() -> void:
+	if Rede.sabe_modos and Rede.modo == "" and Rede.visita.is_empty():
+		Rede.modo = _modo_dos_testes
 	m = load("res://principal.tscn").instantiate()
 	add_child(m)
 
@@ -2383,6 +2388,10 @@ func _subir_servidor() -> int:
 	ok(de_pe, "servidor local de pé" + ("" if de_pe else ": falta Python com boto3, moto e websockets? (variável PYTHON)"))
 	if not de_pe:
 		OS.kill(pid)
+	Rede._viu_site = false
+	Rede._espera_versao = 0.0
+	if de_pe:
+		await _ate(func() -> bool: return Rede._viu_site, 14.0)
 	return pid if de_pe else -1
 
 
@@ -2439,7 +2448,8 @@ func _ranking_com_servidor(porta: int) -> void:
 	var final := Partida.tempo_final
 	perto(final, 12000.0 + 10200.0, 60.0, "o tempo final inclui as 2h50 com o jogo fechado")
 	perto(Partida.tempo, final, 60.0, "e a fazenda andou o mesmo tempo que o cronômetro")
-	ok(m.hud._tela.visible and "Enviando" in m.hud._t_texto.text, "ao bater a meta, avisa que está enviando")
+	await get_tree().process_frame
+	ok(m.hud._t_titulo.text == TelaModos.FIM and not Partida.jogando and "Enviando" in m.hud._t_texto.text, "ao bater a meta, avisa que está enviando")
 	while Rede._enviando or "Enviando" in Rede.resultado:
 		await get_tree().process_frame
 	ok("1º lugar no mundo" in m.hud._t_texto.text, "e mostra o lugar no mundo")
@@ -2451,8 +2461,7 @@ func _ranking_com_servidor(porta: int) -> void:
 	var v: Dictionary = (await Rede._pedir("/painel/dados", {"senha": "senha-de-teste"})).dados.versoes[0].soma
 	ok(v.comecou >= 1 and v.terminou == 1 and v.s_lote == 1 and v.keys().any(func(k: String) -> bool: return k in ["f0", "f1", "f2"]), "as métricas chegam à página do dono do jogo")
 
-	# a tela
-	m.hud.continuar()
+	# a tela, que abre por cima da do fim da corrida
 	_tecla(KEY_TAB)
 	for i in 600:
 		await get_tree().process_frame
@@ -2462,7 +2471,7 @@ func _ranking_com_servidor(porta: int) -> void:
 	ok(tr._lista.get_child_count() == 1 and tr._planta._pecas.size() == m.pecas.size() and "Pasto melhor  >  Máquinas reguladas" in tr._skills.text, "TAB mostra a lista, a planta e as skills")
 	ok(Dados.relogio(final) in tr._meu.text, "e o seu melhor tempo")
 	_tecla(KEY_ESCAPE)
-	ok(not tr.visible, "ESC fecha o ranking")
+	ok(not tr.visible and m.hud._t_titulo.text == TelaModos.FIM and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "ESC fecha o ranking e volta para o fim da corrida")
 
 	# nova partida não apaga o ranking; arquivo alterado e volta no tempo
 	await novo_mundo()
@@ -2510,7 +2519,7 @@ func _ranking_com_servidor(porta: int) -> void:
 	await passos(1)
 	ok(Partida.tempo > t, "e a partida continua")
 	_reabrir()
-	ok(Partida.fora == "voltou" and "fora do ranking" in m.hud._t_texto.text, "a marca fica salva")
+	ok(Partida.fora == "voltou" and "fora do ranking" in m.hud._modos._status.corrida.text, "a marca fica salva")
 
 	# internet que cai
 	await novo_mundo()
@@ -4801,3 +4810,411 @@ func _codigo_com_servidor() -> void:
 	ok(m.visitando and m.hud._crono.is_visible_in_tree() and m.hud._crono.text.begins_with("1:00:"), "na visita, o cronômetro da minha partida continua à vista (%s)" % m.hud._crono.text)
 	m.hud.abrir_menu()
 	ok("continua trabalhando" in m.hud._t_texto.text and "o cronômetro da corrida também" in m.hud._t_texto.text, "e o menu lembra disso")
+
+
+# ------------------------------------------------------------------ os dois modos (ficha 10)
+
+func _limpar_modos() -> void:
+	Rede.recarregar = func() -> void: get_tree().reload_current_scene()
+	Rede.relogio = Time.get_unix_time_from_system
+	for f in DirAccess.get_files_at("user://"):
+		if f.begins_with("teste_%d" % OS.get_process_id()) or f.begins_with("outro_%d" % OS.get_process_id()):
+			DirAccess.remove_absolute("user://" + f)
+	_modo_dos_testes = "corrida"
+	Rede.sabe_modos = false
+	Rede.com_modos = false
+	Rede.modo = ""
+	Rede.direto = false
+
+
+## O que o jogo faz quando pede para abrir de novo.
+func _reabriu() -> bool:
+	var sim: bool = await _ate(func() -> bool: return _recarregou, 5.0)
+	while _recarregou:
+		_recarregou = false
+		m.free()
+		_abrir_jogo()
+		await get_tree().process_frame
+	return sim
+
+
+## Fecha o jogo e abre de novo, lendo tudo do disco.
+func _fechar_e_abrir(depois := 0.0) -> void:
+	m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	m.free()
+	Salvo.esperar()
+	_pulo += depois
+	Rede.carregar()
+	_abrir_jogo()
+	await get_tree().process_frame
+
+
+func _no_menu(modo: String) -> bool:
+	m.hud.abrir_menu()
+	m.hud._t_modo.pressed.emit()
+	(m.hud._modos.get_child(0 if modo == "livre" else 1) as Button).pressed.emit()
+	return await _reabriu()
+
+
+func _modos() -> void:
+	print("Dois modos")
+	Rede.relogio = _relogio
+	Rede.recarregar = func() -> void: _recarregou = true
+	_modo_dos_testes = ""
+	m = null
+	Salvo.apagar()
+	Rede.sabe_modos = true
+	Rede.modo = ""
+	Rede.gravar()
+	_abrir_jogo()
+	var h: Hud = m.hud
+	ok(h._modos.is_visible_in_tree() and not h._t_botao.visible and not h._t_nova.visible and h._modos._tag.visible and h._modos._status.livre.text == "Começar", "quem é novo escolhe o modo, e o Modo livre aparece como bom para começar")
+	h.continuar()
+	_tecla(KEY_ESCAPE)
+	ok(h._tela.visible and not Partida.jogando, "sem escolher, a partida não começa")
+
+	# Modo livre
+	h._modos.escolher("livre")
+	ok(await _reabriu() and Rede.modo == "livre" and Partida.modo == "livre" and Partida.jogando and not m.hud._tela.visible, "escolher abre a fazenda, sem outra pergunta")
+	ok(not m.hud._crono.visible and m.hud._medalha.visible, "no Modo livre não há cronômetro, e a patente aparece")
+	Partida.vender(5000)
+	Partida.faturamento = 999_900.0
+	Partida.vender(1)
+	await get_tree().process_frame
+	ok(Partida.tempo_final == 0.0 and Partida.patente() == 1 and m.hud._t_titulo.text == "PATENTE PRATA" and not "corrida" in m.hud._t_texto.text and not "ranking" in m.hud._t_texto.text, "passar de $ 1 milhão dá a patente Prata, sem falar de corrida nem de ranking")
+	ok(Partida.jogando and not get_tree().paused, "e a fazenda continua")
+	m.hud.continuar()
+	await passos(1)
+	_tecla(KEY_P)
+	ok(m.hud._patentes.visible, "P abre as patentes")
+	_tecla(KEY_P)
+	m.hud.abrir_menu()
+	ok(m.hud._t_modo.visible and not m.hud._t_crono.visible and not "ranking" in m.hud._t_texto.text.to_lower().replace("ranking e dados", ""), "o menu tem o botão de trocar de modo e não mostra cronômetro")
+
+	# troca para o Speed run
+	var fat_livre := Partida.faturamento
+	var tempo_livre := Partida.tempo
+	ok(await _no_menu("corrida") and Partida.modo == "corrida" and Partida.faturamento == 0.0 and Partida.saldo <= Dados.SALDO_INICIAL and Partida.jogando, "trocar de modo abre outra fazenda, do zero")
+	await get_tree().process_frame
+	ok(m.hud._crono.visible and not m.hud._medalha.visible, "no Speed run o cronômetro aparece, e a patente não")
+	ok(m.hud._patente.text == "SPEED RUN" and m.hud._de_quanto.text.begins_with("Meta:"), "o painel diz o modo e a meta")
+	_tecla(KEY_P)
+	ok(not m.hud._patentes.visible and "Modo livre" in m.hud._aviso.text, "P explica que as patentes são do outro modo")
+	await passos(2)
+	Partida.vender(1000)
+	var inicio := Partida.inicio
+	_pulo += 3600.0
+	m.hud.abrir_menu()
+	await _em_dia()
+	ok(await _no_menu("livre"), "volta ao Modo livre")
+	await _em_dia()
+	ok(Partida.faturamento >= fat_livre and Partida.tempo - tempo_livre > 3600.0 and Partida.patente() == 1, "a fazenda do outro modo estava lá e trabalhou nesse tempo (%.0f s)" % (Partida.tempo - tempo_livre))
+	var saldo_livre := Partida.saldo
+	_pulo += 100.0
+	ok(await _no_menu("corrida"), "e de novo ao Speed run")
+	await _em_dia()
+	perto(Partida.inicio, inicio, 0.01, "o cronômetro da corrida é o mesmo")
+	ok(Partida.cronometro() > 3700.0 and Partida.faturamento >= 130_000.0, "e contou o tempo todo")
+
+	# fechar e abrir: os cartões mostram as duas
+	await _fechar_e_abrir()
+	h = m.hud
+	ok(h._modos.is_visible_in_tree() and not h._modos._tag.visible and "Prata" in h._modos._status.livre.text and "1:0" in h._modos._status.corrida.text and "130.000" in h._modos._status.corrida.text, "ao abrir, cada cartão mostra a fazenda dele (%s | %s)" % [h._modos._status.livre.text, h._modos._status.corrida.text])
+	ok(Partida.modo == "corrida" and not Partida.jogando, "e nada anda até escolher")
+	h._modos.escolher("corrida")
+	ok(Partida.jogando and not _recarregou, "continuar no mesmo modo é na hora")
+
+	# a corrida acaba na meta
+	Partida.faturamento = 999_900.0
+	Partida.vender(1)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	h = m.hud
+	var final := Partida.tempo_final
+	ok(h._t_titulo.text == TelaModos.FIM and Dados.relogio(final) in h._t_texto.text and not Partida.jogando and get_tree().paused and Partida.patente() == 0, "bater a meta acaba a corrida, sem patente")
+	h.continuar()
+	_tecla(KEY_ESCAPE)
+	ok(h._t_titulo.text == TelaModos.FIM and h._tela.visible and not Partida.jogando, "não dá para seguir jogando a corrida que acabou")
+	await _fechar_e_abrir(500.0)
+	h = m.hud
+	ok(Partida.tempo_final == final and "meta batida em " + Dados.relogio(final) in h._modos._status.corrida.text, "fechar o jogo não perde o fim da corrida")
+	h._modos.escolher("corrida")
+	ok(h._t_titulo.text == TelaModos.FIM and get_tree().paused, "abrir a corrida que acabou volta à escolha")
+	h._t_modo.pressed.emit()
+	ok(h._modos.visible and not h._t_modo.visible, "dali dá para trocar de modo")
+	h._t_botao.pressed.emit()
+	ok(h._t_titulo.text == TelaModos.FIM, "e voltar")
+
+	# correr de novo
+	h._t_nova.pressed.emit()
+	ok(h._t_titulo.text == "CORRER DE NOVO?", "correr de novo pede confirmação")
+	_tecla(KEY_ESCAPE)
+	ok(h._t_titulo.text == TelaModos.FIM and Salvo.existe(), "ESC volta, sem apagar nada")
+	h._t_nova.pressed.emit()
+	h._t_nova.pressed.emit()
+	ok(await _reabriu() and Partida.modo == "corrida" and Partida.jogando and Partida.faturamento == 0.0 and Partida.tempo_final == 0.0 and Partida.cronometro() < 5.0, "confirmar começa outra corrida na hora")
+	ok(is_equal_approx(Rede.fazenda_em("livre").fat, fat_livre) or Rede.fazenda_em("livre").fat > fat_livre, "a fazenda do Modo livre não muda")
+
+	# a corrida acaba com as duas: a pessoa escolhe qual fica
+	await passos(1)
+	Partida.faturamento = 999_900.0
+	Partida.vender(1)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	h = m.hud
+	h._t_botao.pressed.emit()
+	ok(h._t_titulo.text == "QUAL FAZENDA FICA?" and h._t_nova.visible and "Prata" in h._t_texto.text, "se o Modo livre já tem fazenda, o jogo mostra as duas")
+	h._t_modo.pressed.emit()
+	ok(h._t_titulo.text == TelaModos.FIM, "dá para voltar sem escolher")
+	h._t_botao.pressed.emit()
+	h._t_nova.pressed.emit()
+	ok(await _reabriu() and Partida.modo == "livre" and absf(Partida.saldo - saldo_livre) < 60_000.0 and Partida.patente() == 1 and Rede.fazenda_em("corrida").is_empty(), "ficar com a do Modo livre apaga só a da corrida")
+
+	# no meio da corrida: vai para o Modo livre, e a de lá sai
+	await _no_menu("corrida")
+	await passos(1)
+	Partida.vender(2500)
+	Partida.saldo = 77_777.0
+	var numero := Partida.numero
+	m.hud.abrir_menu()
+	m.hud._t_modo.pressed.emit()
+	h = m.hud
+	ok(h._t_modo.visible and "Levar" in h._t_modo.text, "no meio da corrida, dá para levar a fazenda para o Modo livre")
+	h._t_modo.pressed.emit()
+	ok(h._t_titulo.text == "QUAL FAZENDA FICA?" and not h._t_nova.visible and not h._t_modo.text.begins_with("Levar"), "o jogo pergunta antes")
+	_tecla(KEY_ESCAPE)
+	ok(h._t_titulo.text == TelaModos.TROCAR and Partida.modo == "corrida", "ESC volta")
+	h._t_modo.pressed.emit()
+	h._t_botao.pressed.emit()
+	ok(await _reabriu() and Partida.modo == "livre" and Partida.numero == numero and absf(Partida.saldo - 77_777.0) < 500.0 and Partida.jogando, "a fazenda da corrida passa para o Modo livre, com o dinheiro dela")
+	ok(Rede.fazenda_em("corrida").is_empty() and not Salvo._abrir(Salvo.caminho("livre") + ".antes").is_empty(), "o Speed run fica vazio, e a que saiu fica guardada à parte no computador")
+	ok(not Rede._envia() and Partida.tempo_final == 0.0, "e ela não vale mais para o ranking")
+
+	# nova partida, no Modo livre
+	await _no_menu("corrida")
+	await passos(1)
+	Partida.vender(100)
+	await _no_menu("livre")
+	m.hud.abrir_menu()
+	m.hud._t_nova.pressed.emit()
+	ok("Modo livre" in m.hud._t_texto.text, "nova partida diz de que modo é a fazenda que sai")
+	m.hud._t_nova.pressed.emit()
+	ok(await _reabriu() and Partida.modo == "livre" and Partida.jogando and Partida.faturamento == 0.0 and Rede.fazenda_em("corrida").fat >= 13_000.0, "e apaga só ela")
+
+	# a meta batida com o jogo fechado: a fazenda para ali
+	await _no_menu("corrida")
+	await _fabrica()
+	Partida.modo = "corrida"
+	Partida.faturamento = 990_000.0
+	await passos(2)
+	await _fechar_e_abrir(20_000.0)
+	m.hud._modos.escolher("corrida")
+	await _em_dia()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(Partida.tempo_final > 0.0 and Partida.faturamento < 1_030_000.0 and m.hud._t_titulo.text == TelaModos.FIM and get_tree().paused and not Partida.jogando, "a corrida que bate a meta com o jogo fechado acaba na meta (%s)" % Dados.dinheiro(Partida.faturamento))
+	ok(Partida.atraso() > 1000.0, "o resto do tempo fica guardado")
+	var tempo_na_meta := Partida.tempo
+	h = m.hud
+	h._t_botao.pressed.emit()
+	h._t_botao.pressed.emit()
+	ok(await _reabriu() and Partida.modo == "livre" and Partida.patente() == 1 and m.paisagem.patente == 1, "ela chega ao Modo livre já com a patente Prata, e a casa também")
+	await _em_dia()
+	ok(Partida.tempo > tempo_na_meta + 1000.0 and Partida.atraso() < 60.0, "e lá trabalha o tempo que faltava")
+
+	await _quem_ja_jogava()
+	m.free()
+	_limpar_modos()
+
+
+## A partida salva por uma versão de antes dos modos.
+func _partida_antiga(fat: float, final: float) -> Dictionary:
+	m.free()
+	for modo: String in Rede.MODOS:
+		Salvo.arquivo = Salvo.caminho(modo)
+		Salvo.apagar()
+	Rede.sabe_modos = false
+	Rede.modo = ""
+	Rede.gravar()
+	Rede.carregar()
+	_abrir_jogo()
+	m.hud.continuar()
+	ok(Partida.modo == "" and Partida.jogando and m.hud._crono.visible and m.hud._medalha.visible, "enquanto o servidor não conhece os modos, o jogo é o de sempre")
+	await passos(1)
+	Partida.faturamento = fat
+	Partida.tempo_final = final
+	Partida.saldo = 4321.0
+	var d := Salvo.fotografar(m)
+	d.partida.erase("modo")
+	m._apagada = true
+	Salvo.guardar(d, true)
+	m.free()
+	Rede.sabe_modos = true
+	Rede.gravar()
+	_abrir_jogo()
+	return d
+
+
+func _quem_ja_jogava() -> void:
+	var d := await _partida_antiga(400_000.0, 0.0)
+	ok(Partida.modo == "corrida" and Partida.faturamento == 400_000.0 and Partida.inicio == d.partida.inicio and Partida.numero == d.partida.numero, "quem ainda corria até a meta segue no Speed run, com o mesmo cronômetro")
+	ok("Speed run" in m.hud._t_texto.text and "dois modos" in m.hud._t_texto.text, "e o jogo conta a novidade")
+	await _fechar_e_abrir()
+	ok(not "Novidade" in m.hud._t_texto.text and Partida.faturamento == 400_000.0, "uma vez só")
+	d = await _partida_antiga(3_500_000.0, 9000.0)
+	ok(Partida.modo == "livre" and Partida.faturamento == 3_500_000.0 and Partida.patente() == 2 and m.paisagem.patente == 2 and Partida.saldo == 4321.0, "quem já tinha batido a meta passa para o Modo livre, com a mesma patente")
+	ok(Rede.fazenda_em("corrida").is_empty() and Salvo.arquivo.ends_with("_livre.save") and "Modo livre" in m.hud._t_texto.text, "e o Speed run fica livre para uma corrida")
+	m.hud._modos.escolher("livre")
+	ok(Partida.jogando and not m.hud._crono.visible, "a fazenda continua")
+	await _fechar_e_abrir()
+	ok(Partida.faturamento >= 3_500_000.0 and Partida.modo == "livre", "e abre no mesmo lugar da próxima vez")
+	# o jogo só soube dos modos com a tela de início aberta
+	Rede.sabe_modos = false
+	d = await _partida_antiga(5000.0, 0.0)
+	ok(Partida.modo == "corrida", "a que mal tinha começado também segue")
+
+
+func _modos_na_conta() -> void:
+	print("Dois modos na conta")
+	await novo_mundo()
+	var pid := await _subir_servidor()
+	Rede.recarregar = func() -> void: _recarregou = true
+	if pid > 0:
+		await _modos_com_servidor()
+	if is_instance_valid(m):
+		m.free()
+	_limpar_modos()
+	_baixar_servidor(pid)
+	Rede.carregar()
+
+
+## Abre o jogo em um computador e espera a conta responder.
+func _no_computador(qual: String) -> void:
+	if is_instance_valid(m):
+		m.notification(NOTIFICATION_WM_CLOSE_REQUEST)
+		await Rede.nuvem._ultima()      # como ao fechar o jogo
+	_computador(qual)
+	await _sincronizou()
+
+
+func _sincronizou() -> void:
+	await _ate(func() -> bool: return _recarregou or Rede.nuvem.vale() and Rede.nuvem._viu and Rede.nuvem._quem == Rede.nuvem.de_agora() and not Rede.nuvem._ocupada and not m.hud._entre.visible, 14.0)
+	while _recarregou:
+		_recarregou = false
+		m.free()
+		_abrir_jogo()
+		await _ate(func() -> bool: return _recarregou or Rede.nuvem._viu and Rede.nuvem._quem == Rede.nuvem.de_agora() and not Rede.nuvem._ocupada and not m.hud._entre.visible, 14.0)
+	await get_tree().process_frame
+
+
+func _escolher(modo: String) -> void:
+	m.hud._modos.escolher(modo)
+	await _ate(func() -> bool: return _recarregou or Partida.jogando, 9.0)
+	await _sincronizou()
+
+
+func _conta_tem(modo: String) -> Dictionary:
+	return (await Rede._pedir("/nuvem", {"chave": Rede.chave, "modo": modo})).dados.tem
+
+
+func _jogar(potes: int, dinheiro: float) -> void:
+	await passos(1.5)
+	Partida.vender(potes)
+	Partida.saldo = dinheiro
+	m.salvar()
+	await _mandar_ja()
+
+
+func _modos_com_servidor() -> void:
+	ok(Rede.sabe_modos, "o servidor diz que conhece os modos")
+	_modo_dos_testes = ""
+	_computador("a")
+	await Rede.escolher("Lia", false)
+	await _entrar_na_conta("lia", "4".repeat(64))
+	await _no_computador("a")
+	ok(Rede.modo == "" and m.hud._modos.is_visible_in_tree() and Rede.nuvem._viu, "conta nova: escolhe o modo")
+	await _escolher("livre")
+	ok(Partida.jogando and Partida.modo == "livre", "a fazenda abre depois que a conta responde")
+	await _jogar(2000, 50_000.0)
+	ok((await _conta_tem("livre")).fat == 260_000.0, "a do Modo livre vai para a vaga dela")
+	await _no_menu("corrida")
+	await _sincronizou()
+	ok(Partida.modo == "corrida" and Partida.jogando, "e a do Speed run começa")
+	await _jogar(1000, 30_000.0)
+	ok((await _conta_tem("corrida")).fat == 130_000.0 and (await _conta_tem("livre")).fat == 260_000.0, "cada uma na sua")
+	var num_corrida := Partida.numero
+
+	await _entrar_na_conta("lia", "4".repeat(64))
+	_computador("b", false)
+	await _entrar_na_conta("lia", "5".repeat(64))
+	await _no_computador("b")
+	ok(Rede.modo == "" and "260.000" in m.hud._modos._status.livre.text and "130.000" in m.hud._modos._status.corrida.text, "em outro computador, os cartões mostram as duas da conta (%s | %s)" % [m.hud._modos._status.livre.text, m.hud._modos._status.corrida.text])
+	await _escolher("livre")
+	ok(Partida.modo == "livre" and Partida.faturamento == 260_000.0 and Partida.jogando and absf(Partida.saldo - 50_000.0) < 500.0, "escolher o Modo livre traz a dele e já entra")
+	await _no_menu("corrida")
+	await _sincronizou()
+	ok(Partida.modo == "corrida" and Partida.numero == num_corrida and Partida.faturamento == 130_000.0, "e o Speed run, a dele")
+
+	# neste computador a corrida vai para o Modo livre
+	await _jogar(100, 31_000.0)
+	m.hud.abrir_menu()
+	m.hud._t_modo.pressed.emit()
+	m.hud._t_modo.pressed.emit()
+	m.hud._t_botao.pressed.emit()
+	await _reabriu()
+	await _sincronizou()
+	ok(Partida.modo == "livre" and Partida.numero == num_corrida, "a corrida passa para o Modo livre")
+	await _jogar(10, 32_000.0)
+	await _ate(func() -> bool: return (await _conta_tem("corrida")).get("vazia", false), 14.0)
+	ok((await _conta_tem("corrida")).get("vazia", false) and (await _conta_tem("livre")).partida == num_corrida, "a conta fica igual: Speed run vazio, e a fazenda no Modo livre")
+
+	await _no_computador("a")
+	await _sincronizou()
+	ok(Rede.fazenda_em("corrida").is_empty() and not m.hud._conta.visible, "no primeiro computador, a cópia velha da corrida sai sozinha")
+	await _escolher("livre")
+	ok(Partida.numero == num_corrida and Partida.faturamento == 144_300.0 and not m.hud._conta.visible, "e o Modo livre abre a que chegou da corrida")
+
+	# nova corrida aqui, e nova partida
+	await _no_menu("corrida")
+	await _sincronizou()
+	await _jogar(50, 9000.0)
+	ok((await _conta_tem("corrida")).fat == 6500.0, "uma corrida nova ocupa a vaga vazia")
+	m.hud.abrir_menu()
+	m.hud._t_nova.pressed.emit()
+	m.hud._t_nova.pressed.emit()
+	await _reabriu()
+	await _sincronizou()
+	await _ate(func() -> bool: return (await _conta_tem("corrida")).get("vazia", false), 14.0)
+	ok((await _conta_tem("corrida")).get("vazia", false) and (await _conta_tem("livre")).partida == num_corrida, "nova partida esvazia só a vaga do modo")
+
+	# quem já jogava: a única partida da conta, com a meta batida, em um computador que nunca a viu
+	_computador("c", false)
+	await _entrar_na_conta("rui", "6".repeat(64))
+	_computador("c")
+	await _ate(func() -> bool: return Rede.na_conta(), 14.0)
+	await Rede.escolher("Rui", false)
+	Partida.faturamento = 3_200_000.0
+	Partida.tempo = 9000.0
+	Partida.tempo_final = 8000.0
+	var d := Salvo.fotografar(m)
+	d.partida.erase("modo")
+	var z := Salvo.selar(d).compress(FileAccess.COMPRESSION_GZIP)
+	var r := await Rede._pedir("/nuvem", {"chave": Rede.chave, "guardar": Marshalls.raw_to_base64(z), "antes": 0, "partida": Partida.numero, "tempo": 9000.0, "fat": 3_200_000, "fim": true})
+	ok(r.codigo == 200, "preparo: a partida que um jogo antigo guardou na conta")
+	var numero := Partida.numero
+	m._apagada = true
+	await _no_computador("c")
+	ok("Ouro" in m.hud._modos._status.livre.text and m.hud._modos._status.corrida.text == "Começar", "a fazenda que já tinha batido a meta aparece no Modo livre (%s)" % m.hud._modos._status.livre.text)
+	await _escolher("livre")
+	ok(Partida.numero == numero and Partida.patente() == 2 and Partida.modo == "livre" and Partida.jogando, "e abre lá, com a mesma patente")
+
+	# as visitas veem o modo
+	await _ate(func() -> bool: return not (await Rede.fazendas()).get("lista", []).is_empty(), 14.0)
+	var f: Dictionary = (await Rede.fazendas("Rui")).lista[0]
+	ok(f.modo == "livre", "a lista de fazendas diz o modo")
+	m.hud._fazendas._linha(f)
+	var linha: Node = m.hud._fazendas._lista.get_child(-1)
+	ok("MODO LIVRE" in _textos(linha) and "Ouro" in _textos(linha), "e a tela mostra")
+	m.hud._fazendas._linha(f.merged({"modo": "corrida"}, true))
+	linha = m.hud._fazendas._lista.get_child(-1)
+	ok("SPEED RUN" in _textos(linha) and not "Ouro" in _textos(linha), "a do Speed run aparece sem patente")

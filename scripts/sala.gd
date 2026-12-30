@@ -125,7 +125,7 @@ func _publicar() -> void:
 	var t := Time.get_ticks_msec()
 	_publica = t + int((Dados.PUBLICAR_VISITA_S if gente else Dados.PUBLICAR_S) * 1000.0)
 	var d := _agora()
-	var marca := hash([d, Rede.porta, Partida.patente(), t / 900_000])      # parada e sem mudança, só a cada 15 minutos
+	var marca := hash([d, Rede.porta, Partida.patente(), Partida.modo, t / 900_000])      # parada e sem mudança, só a cada 15 minutos
 	if marca == _marca or d.planta.is_empty():
 		return
 	_publicando = true
@@ -138,6 +138,8 @@ func _publicar() -> void:
 
 func _corpo(d: Dictionary) -> Dictionary:
 	var c := d.merged({"chave": Rede.chave, "versao": Rede.versao(), "aberta": true, "fat": roundi(Partida.faturamento), "porta": Rede.porta})
+	if Partida.modo != "":
+		c.modo = Partida.modo
 	if Rede.porta == 2 and not Rede.senha_foi:
 		c.senha = Rede.senha_porta
 	return c

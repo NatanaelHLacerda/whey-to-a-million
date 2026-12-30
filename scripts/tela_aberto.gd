@@ -20,7 +20,7 @@ func _init(h: Hud) -> void:
 
 
 static func _arquivo() -> String:
-	return Salvo.arquivo + ".aberto"
+	return Salvo.caminho("corrida") + ".aberto"      # a mesma marca nos dois modos: é um jogo só
 
 
 ## Há outra janela do jogo viva neste computador?

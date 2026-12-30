@@ -88,7 +88,7 @@ func _escrever() -> void:
 	var t := "Saiu a versão %s, e a sua é a %s.\nPara continuar jogando, é preciso atualizar." % [Rede.minima, Rede.versao()]
 	if _salvou or hud.mundo.visitando or Partida.tempo > 0.0:
 		t += "\n\n" + ("A sua partida está salva e continua de onde parou." if _salvou or hud.mundo.visitando else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco")
-		if _salvou and Partida.tempo_final <= 0.0:
+		if _salvou and Partida.corre():
 			t += "\nO cronômetro continua andando."
 	_texto.text = t
 

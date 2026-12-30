@@ -52,7 +52,7 @@ func por_em_dia() -> void:
 ## De uma vez só: 'seg' segundos de fazenda.
 func andar(seg: float) -> void:
 	_comecar(seg)
-	while feito < total:
+	while feito < total and not Partida.acabou():
 		_um_passo()
 	_terminar()
 
@@ -63,12 +63,12 @@ func _process(_d: float) -> void:
 	if Partida.jogando:
 		get_tree().paused = true      # se alguma tela soltou o jogo no meio, os potes rolariam sem ninguém cuidar
 	var ate := Time.get_ticks_msec() + fatia_ms
-	while feito < total:
+	while feito < total and not Partida.acabou():      # o Speed run acaba na meta: o resto do tempo fica para quando a fazenda for para o Modo livre
 		_um_passo()
 		if Time.get_ticks_msec() >= ate:
 			break
 	mundo.hud.em_dia(feito / total)
-	if feito >= total:
+	if feito >= total or Partida.acabou():
 		ativo = false
 		_terminar()
 		mundo.hud.em_dia(-1.0)

@@ -59,6 +59,9 @@ func _ready() -> void:
 	caminhao.mundo = self
 	add_child(caminhao)
 	caminhoes.append(caminhao)
+	if not visitando:
+		Rede.acertar_modo()
+		Partida.modo = Rede.modo if Rede.com_modos else ""
 	var salvo := {} if visitando else Salvo.ler()
 	var prontas := 0
 	var mudou: Array[String] = []
@@ -171,6 +174,7 @@ func liberar_casa() -> Array:
 func aplicar_fazenda(d: Dictionary) -> void:
 	Partida.skills.assign(d.skills.filter(func(s: String) -> bool: return s != "manutencao"))      # skill que saiu na 0.29
 	Partida.faturamento = d.fat
+	Partida.modo = str(d.get("modo", ""))
 	Partida.missao = d.missao
 	paisagem.promover(Partida.patente())
 	paisagem.enfeitar(Partida.missao)
@@ -390,9 +394,7 @@ func salvar(agora := true) -> bool:
 
 ## Apaga a partida atual e volta ao começo.
 func nova_partida() -> void:
-	_apagada = true
-	Salvo.apagar()
-	get_tree().reload_current_scene()
+	Rede.apagar_fazenda()
 
 
 func _notification(o: int) -> void:

@@ -61,6 +61,13 @@ var relogio := Time.get_unix_time_from_system      # os testes trocam
 var desvio := 0.0                        # a hora do servidor menos a deste computador: é com ela que o sol nasce igual para todos
 var sem_manutencao := false              # o servidor já conhece as skills sem a Manutenção, que saiu na 0.29
 var sabe_ausente := false                # o servidor já aceita, no ranking, a fazenda que andou com o jogo fechado
+var sabe_modos := false                  # o servidor já guarda uma fazenda para cada modo (ficha 10)
+var com_modos := false                   # e o jogo abriu com isso. Se ele só ficou sabendo agora, os modos entram quando a fazenda abrir de novo
+var modo := ""                           # "corrida" ou "livre": a fazenda jogada por último. Vazio: a pessoa ainda não escolheu
+var direto := false                      # escolheu o modo: a fazenda abre sem passar de novo pela tela de início
+var estreou_modos := false               # a fazenda de antes acaba de ganhar um modo: a tela de início conta a novidade
+var foi_ao_livre := false                # a fazenda da corrida acaba de chegar ao Modo livre
+var _viu_site := false                   # o servidor já disse, desta vez, o que conhece
 var limite := 10.0                       # segundos à espera de uma resposta
 var recarregar := func() -> void: get_tree().reload_current_scene()      # os testes trocam
 var mundo: Node3D
@@ -137,19 +144,25 @@ func agora() -> float:
 ## A fazenda pode andar o tempo em que ninguém jogou? Na corrida do ranking, só depois que o servidor souber conferir isso:
 ## o de antes tiraria a partida do ranking. Até lá o tempo fica guardado, e a fazenda o anda quando puder.
 func pode_ausente() -> bool:
-	return not ligada() or sabe_ausente or Partida.fora != "" or Partida.mudou_versao or Partida.tempo_final > 0.0
+	return not ligada() or sabe_ausente or Partida.fora != "" or Partida.mudou_versao or not Partida.corre()
 
 
 func _ver_versao() -> void:
 	_espera_versao = Dados.VERSAO_S
 	var r := await _pedir("/site")
 	if r.codigo != 200:
-		_espera_versao = Dados.SINAL_S
+		_espera_versao = Dados.SINAL_S if _viu_site else Dados.SINAL_DE_NOVO_S      # a cópia na conta espera por esta resposta
 		return
 	if r.dados.get("ausente", false) and not sabe_ausente:
 		sabe_ausente = true
 		gravar()
 	sem_manutencao = r.dados.get("sem_manutencao", false)
+	_viu_site = true
+	if r.dados.get("modos", false) and not sabe_modos:
+		sabe_modos = true
+		gravar()
+		if not com_modos and not falta_entrar() and is_instance_valid(mundo) and not mundo.visitando and visita.is_empty() and not Partida.jogando and mundo.hud._tela.visible:
+			recarregar.call()      # ainda na tela de início: abre de novo, já com os dois modos
 	var s := str(r.dados.get("site", ""))
 	if s.begins_with("https://"):
 		site = s.trim_suffix("/")
@@ -189,7 +202,7 @@ func parada() -> bool:
 func chegando() -> bool:
 	if not _estreia or not ligada() or not achada.is_empty() or _sem_contas or presa != "":
 		return false
-	return not na_conta() or not (nuvem._viu and nuvem._quem == jogador()) and not nuvem._sem and Time.get_ticks_msec() - _ligou_em < 8000
+	return not na_conta() or not (nuvem._viu and not nuvem._ocupada and nuvem._quem == nuvem.de_agora()) and not nuvem._sem and Time.get_ticks_msec() - _ligou_em < 8000
 
 
 func _ver_conta() -> void:
@@ -208,6 +221,7 @@ func _ver_conta() -> void:
 
 ## Os arquivos de quem entrou. Sem o nome de usuário, valem os comuns, como antes das contas.
 func _abrir_gaveta() -> void:
+	Salvo.arquivo = Salvo.caminho("corrida")
 	if gaveta != "":
 		arquivo = _comum[0]
 		Salvo.arquivo = _comum[1]
@@ -236,10 +250,10 @@ func _ver_guardada() -> void:
 	var de_quem := str(Nuvem.ler_anota(_comum[1] + ".nuvem").get("jogador", ""))
 	if ligado == conta and dela != conta or ligado == "" and dela == conta:
 		_levar()
-	elif FileAccess.file_exists(_comum[1] + "." + conta) and not FileAccess.file_exists(Salvo.arquivo):
+	elif FileAccess.file_exists(_comum[1] + "." + conta) and not FileAccess.file_exists(Salvo.caminho("corrida")):
 		_apagar_o_mundo()
 		for fim: String in ["", ".nuvem"]:
-			_mover(_comum[1] + "." + conta + fim, Salvo.arquivo + fim)
+			_mover(_comum[1] + "." + conta + fim, Salvo.caminho("corrida") + fim)
 		recarregar.call()
 	elif dela != recusou and (ligado == "" or ligado == conta):
 		var p := Nuvem.resumo(Salvo.do_disco(_comum[1])) if de_quem in ["", dela] else {}
@@ -270,7 +284,8 @@ func _levar() -> void:
 		_mover(_comum[0] + fim, arquivo + fim)
 	if str(Nuvem.ler_anota(_comum[1] + ".nuvem").get("jogador", j)) == j:
 		for fim: String in [".copia", ".nuvem", ""]:
-			_mover(_comum[1] + fim, Salvo.arquivo + fim)
+			_mover(_comum[1] + fim, Salvo.caminho("corrida") + fim)
+			_mover(_comum[1].get_basename() + "_livre.save" + fim, Salvo.caminho("livre") + fim)
 	if DirAccess.dir_exists_absolute(_comum[2]):
 		DirAccess.make_dir_recursive_absolute(pasta)
 		for f in DirAccess.get_files_at(_comum[2]):
@@ -376,6 +391,7 @@ func _esquecer_acesso() -> void:
 func deixar_conta() -> void:
 	nuvem._fechando = true
 	await get_tree().process_frame
+	_apagar_o_mundo()
 	await fechar_a_porta()
 	await nuvem._ultima()
 	await esperar_despedida(nuvem.FECHAR_S)
@@ -457,6 +473,92 @@ func assinar(corpo: Dictionary) -> Dictionary:
 	return corpo
 
 
+# ------------------------------------------------------------------ os dois modos (ficha 10)
+
+const MODOS := {"livre": "Modo livre", "corrida": "Speed run"}
+
+## Antes de a fazenda abrir: qual é a do modo jogado por último. A de quem já jogava ganha o modo dela: quem ainda corre até a meta
+## segue no Speed run, com o mesmo cronômetro, e quem já a bateu passa para o Modo livre, com a mesma patente.
+func acertar_modo() -> void:
+	com_modos = sabe_modos and not falta_entrar()
+	if not com_modos:
+		return
+	var de_antes := Nuvem.resumo(Salvo.do_disco(Salvo.caminho("corrida")))
+	var tinha := modo
+	if not de_antes.is_empty() and de_antes.modo == "" and (de_antes.fim or de_antes.fat >= Dados.META) and Salvo.do_disco(Salvo.caminho("livre")).is_empty() and Salvo.levar_ao_livre():
+		if FileAccess.file_exists(nuvem.anota("corrida")):
+			DirAccess.rename_absolute(nuvem.anota("corrida"), nuvem.anota("livre"))      # no servidor ela muda de vaga com o mesmo número
+		modo = "livre"
+	elif modo == "":
+		modo = "corrida" if not de_antes.is_empty() else "livre" if not Salvo.do_disco(Salvo.caminho("livre")).is_empty() else ""
+	Salvo.arquivo = Salvo.caminho(modo)
+	if modo != tinha:
+		estreou_modos = true
+		gravar()
+
+
+## A fazenda de um modo, para mostrar antes de abrir: a que está aberta, a deste computador ou a da conta. Vazio se não há.
+func fazenda_em(m: String) -> Dictionary:
+	if m == modo and is_instance_valid(mundo) and not mundo.visitando and Partida.tempo > 0.0:
+		return {"fat": Partida.faturamento, "tempo": Partida.tempo, "cronometro": Partida.cronometro(), "fim": Partida.tempo_final > 0.0, "fora": Partida.fora != "" or Partida.mudou_versao}
+	var d := Nuvem.resumo(Salvo.do_disco(Salvo.caminho(m)))
+	if not d.is_empty():
+		d.cronometro = d.tempo_final if d.fim else maxf(d.tempo, relogio.call() - d.inicio) if d.inicio > 0.0 else d.tempo
+		return d
+	return nuvem.na_conta.get(m, {}) if na_conta() else {}
+
+
+## Guarda a fazenda aberta e abre a do outro modo. Ela continua trabalhando, como com o jogo fechado. Texto do erro, ou vazio.
+func trocar_modo(m: String) -> String:
+	if Partida.tempo > 0.0 and not mundo._apagada and not mundo.salvar():
+		return "Não consegui salvar a sua fazenda. Veja se há espaço no disco"
+	mundo._apagada = true      # o que vai para a conta é este arquivo: outro, gravado agora, ficaria à frente dela
+	await nuvem._ultima()
+	_abrir_modo(m)
+	return ""
+
+
+func _abrir_modo(m: String) -> void:
+	var responde := nuvem._viu and nuvem._falhou == ""
+	_apagar_o_mundo()
+	mundo.sala.sair()
+	modo = m
+	Salvo.arquivo = Salvo.caminho(m)
+	gravar()
+	if na_conta() and (responde or Salvo.do_disco(Salvo.arquivo).is_empty()):      # a da conta pode ser mais nova, ou a única: espera a resposta
+		_estreia = true
+		_ligou_em = Time.get_ticks_msec()
+	direto = true
+	recarregar.call()
+
+
+## A fazenda da corrida passa para o Modo livre, sem volta. A que estava lá deixa de aparecer. Texto do erro, ou vazio se deu certo.
+func levar_ao_livre() -> String:
+	if not mundo.salvar():
+		return "Não consegui salvar a sua fazenda. Veja se há espaço no disco"
+	await nuvem.desocupar()
+	_apagar_o_mundo()
+	if not Salvo.levar_ao_livre():
+		mundo._apagada = false
+		return "Não consegui levar a fazenda. Veja se há espaço no disco. Ela continua aqui"
+	nuvem.levou()
+	foi_ao_livre = true
+	_abrir_modo("livre")
+	return ""
+
+
+## Apaga a fazenda aberta e começa outra no mesmo modo, ou abre a do outro.
+func apagar_fazenda(depois := modo) -> void:
+	await nuvem.desocupar()
+	_apagar_o_mundo()
+	Salvo.apagar()
+	if com_modos:
+		nuvem.apagou(modo)
+		_abrir_modo(depois)
+	else:
+		recarregar.call()
+
+
 # ------------------------------------------------------------------ jogador
 
 ## O arquivo aberto e quanto ele vale: 2 inteiro, 1 de antes da 0.18 ou cortado depois da chave, 0 perdido.
@@ -484,7 +586,7 @@ func carregar() -> void:
 	var lido := _lido(arquivo)
 	if gaveta != "" and lido[1] == 0:      # conta nova aqui: do computador, só o que é do aparelho
 		var do_computador := _lido(_comum[0])[0] as ConfigFile
-		for k: String in ["aparelho", "volume_voz", "minima", "site", "sabe_ausente"]:
+		for k: String in ["aparelho", "volume_voz", "minima", "site", "sabe_ausente", "sabe_modos"]:
 			if do_computador.has_section_key("jogador", k):
 				(lido[0] as ConfigFile).set_value("jogador", k, do_computador.get_value("jogador", k))
 	perdeu = lido[1] == 0 and (FileAccess.file_exists(arquivo) or FileAccess.file_exists(arquivo + ".copia"))
@@ -514,6 +616,9 @@ func carregar() -> void:
 	minima = c.get_value("jogador", "minima", "")
 	site = c.get_value("jogador", "site", "")
 	sabe_ausente = sabe_ausente or c.get_value("jogador", "sabe_ausente", false)      # é do servidor, e não de quem joga: trocar de conta não apaga
+	sabe_modos = sabe_modos or c.get_value("jogador", "sabe_modos", false)
+	modo = c.get_value("jogador", "modo", "")
+	Salvo.arquivo = Salvo.caminho(modo)
 	if chave.length() != 64:
 		chave = Crypto.new().generate_random_bytes(32).hex_encode()
 	conta = c.get_value("jogador", "conta", "")
@@ -527,7 +632,7 @@ func carregar() -> void:
 
 func gravar() -> void:
 	var c := ConfigFile.new()
-	for k: String in ["chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "sabe_ausente", "conta", "acesso_de", "outro", "recusou"]:
+	for k: String in ["modo", "sabe_modos", "chave", "nome", "metrica", "respondeu", "mapa", "soube_mapa", "tirar_mapa", "mapa_em", "cara", "porta", "senha_porta", "senha_foi", "soube_porta", "voz", "respondeu_voz", "microfone", "volume_voz", "aparelho", "mudos", "compra", "minima", "site", "sabe_ausente", "conta", "acesso_de", "outro", "recusou"]:
 		c.set_value("jogador", k, get(k))
 	c.set_value("jogador", "inteiro", true)      # o último: se falta, o arquivo foi cortado
 	_trocar_arquivo(c.encode_to_text())
@@ -666,7 +771,7 @@ func abriu(m: Node3D, salva: bool) -> void:
 ## Com nome, vale para o ranking. Sem nome, ou em partida de outra versão, só envia algo quem aceitou as métricas.
 func _envia() -> bool:
 	# ao sair de uma visita, a partida na memória ainda é a do vizinho até a minha fazenda abrir: ela não é minha para mandar
-	return ligada() and respondeu and visita.is_empty() and not Partida.visitando and (metrica or (nome != "" and Partida.fora == "" and not Partida.mudou_versao))
+	return ligada() and respondeu and visita.is_empty() and not Partida.visitando and Partida.modo != "livre" and (metrica or (nome != "" and Partida.fora == "" and not Partida.mudou_versao))
 
 
 ## Para o menu.
@@ -919,7 +1024,7 @@ func visitar(quem: String, senha := "") -> String:
 	await mundo.sala.despedir()
 	lembrar_visita()
 	if visita.is_empty():
-		meu_inicio = Partida.inicio if Partida.tempo > 0.0 and Partida.tempo_final <= 0.0 else 0.0
+		meu_inicio = Partida.inicio if Partida.tempo > 0.0 and Partida.corre() else 0.0
 	mundo.sala.sair()
 	visita = com_o_que_vi(d)
 	recarregar.call()

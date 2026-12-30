@@ -85,6 +85,7 @@ NUVEM_BYTES = 250_000        # a maior partida que cabe. Uma de 151 peças tem 3
 NUVEM_POR_DIA = 2000         # cópias por jogador. O jogo manda uma a cada 2 minutos
 NUVEM_ATRASO_MS = 180_000    # o último sinal pode estar isto à frente da última cópia, se o computador desligou sem avisar
 NUVEM_VOLTAS = 5             # quantas vezes cada partida pode usar essa folga
+VAGAS = {"corrida": "NUV", "livre": "NUL"}      # a partida guardada de cada modo (ficha 10). NUV é a única dos jogos de antes da 0.30
 PARTIDA_MORTA_MS = 3_600_000 # a partida de um sinal só que não é a guardada na conta sai depois disto
 LARGADO_MS = 12 * 3_600_000  # o jogador que a conta deixou de usar é apagado por inteiro depois disto
 SEM_DONO_MS = 3_600_000      # a fazenda parada há mais que isto é conferida: ainda tem dono?
@@ -416,6 +417,8 @@ def gravar_partida(jog, partida, antes, depois):
 
 
 def andamento(d, terminar=None):
+    if d.get("modo") == "livre":      # no Modo livre não há corrida: nada dele entra no ranking
+        raise Erro(400, "O Modo livre não vale para o ranking")
     jog, partida, versao = quem(d, True), texto(d, "partida", PARTIDA), texto(d, "versao", VERSAO)
     crono, fat = inteiro(d, "tempo", 0, 10 ** 12), inteiro(d, "fat", 0, 10 ** 9)
     tempo = inteiro(d, "jogo", 0, 10 ** 11) if "jogo" in d else crono      # antes da 0.15 os dois eram o mesmo
@@ -605,7 +608,7 @@ def fazenda(d):
     tudo = {"planta": planta, "vacas": vacas, "skills": sk, **vivo_certo(d, planta, vacas)}
     expira = int(agora()) + 180 * DIA
     ordem = velha["ordem"] if velha and ms - int(velha["ordem"][:13]) < 600_000 else f"{ms:013d}#{jog}"
-    cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira, "porta": porta, **({"trava": trava} if porta == 2 else {})}
+    cartao = {"pk": "JOG#" + jog, "sk": "FAZ", "nome": eu["nome"], "fat": inteiro(d, "fat", 0, 10 ** 12), "missao": inteiro(d, "missao", 0, MISSOES), "v": ms, "ordem": ordem, "expira": expira, "porta": porta, **({"modo": d["modo"]} if d.get("modo") in ("corrida", "livre") else {}), **({"trava": trava} if porta == 2 else {})}
     tabela.put_item(Item={"pk": "JOG#" + jog, "sk": "PLA", "expira": expira, "tudo": zlib.compress(json.dumps(tudo, separators=(",", ":")).encode(), 9)})
     acoes = [("Put", {"Item": cartao, "ConditionExpression": Attr("ordem").eq(velha["ordem"]) if velha else Attr("pk").not_exists()})]
     if not velha or ordem != velha["ordem"]:
@@ -645,13 +648,14 @@ def varrer_jogadores(conta, atual):
 
 
 def varrer_partidas(jog):
-    """Tira as partidas que só deram um sinal, não faturaram e não são a que está guardada na conta. Até a 0.27.1, o jogo
+    """Tira as partidas que só deram um sinal, não faturaram e não são uma das guardadas na conta. Até a 0.27.1, o jogo
     mandava uma assim ao sair de cada visita, com a fazenda do vizinho. Ninguém tem como continuá-las."""
-    nuv, ms = pegar("JOG#" + jog, "NUV"), int(agora() * 1000)
-    if not nuv:
+    ms = int(agora() * 1000)
+    guardadas = {"PAR#" + n["partida"] for n in (pegar("JOG#" + jog, sk) for sk in VAGAS.values()) if n and not n.get("vazia")}
+    if not guardadas:
         return 0
     mortas = [i for i in tudo_de("JOG#" + jog, KeyConditionExpression=Key("pk").eq("JOG#" + jog) & Key("sk").begins_with("PAR#"))
-              if i["sk"] != "PAR#" + nuv["partida"] and int(i.get("vez", 1)) == 1 and not int(i["fat"]) and not i.get("fim") and ms - int(i["visto"]) > PARTIDA_MORTA_MS]
+              if i["sk"] not in guardadas and int(i.get("vez", 1)) == 1 and not int(i["fat"]) and not i.get("fim") and ms - int(i["visto"]) > PARTIDA_MORTA_MS]
     with tabela.batch_writer() as lote:
         for i in mortas:
             lote.delete_item(Key={"pk": i["pk"], "sk": i["sk"]})
@@ -694,7 +698,7 @@ def fazendas(q):
 
 
 def cartao(i, g=None):
-    return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"]), "porta": int(i.get("porta", 0))}
+    return {"jogador": i["pk"][4:], "nome": i["nome"], "fat": int(i["fat"]), "missao": int(i["missao"]), "v": int(i["v"]), "gente": int(g["n"]) if g else 0, "dono": bool(g and g["dono"]), "porta": int(i.get("porta", 0)), "modo": i.get("modo", "")}
 
 
 def ver_fazenda(q):
@@ -1016,7 +1020,7 @@ def apagar(d):
 
 def limpar(jog, tudo):
     fechar(jog)
-    itens = [i for i in tudo_de("JOG#" + jog) if tudo or i["sk"] != "CONTA" and not i["sk"].startswith("NUV")]
+    itens = [i for i in tudo_de("JOG#" + jog) if tudo or i["sk"] != "CONTA" and not i["sk"].startswith(tuple(VAGAS.values()))]
     for i in itens:
         if i["sk"] == "MAPA":
             tirar_mapa(i)
@@ -1040,16 +1044,24 @@ def nuvem(d):
     if "acesso" not in d:
         raise Erro(403, "Só para quem entrou na conta")
     jog = quem(d, True)
-    pk, tem = "JOG#" + jog, pegar("JOG#" + jog, "NUV")
+    pk, sk, modo = "JOG#" + jog, "NUV", d.get("modo")
+    if "modo" in d:      # o jogo de antes da 0.30 tem uma partida só, e não diz o modo
+        if not isinstance(modo, str) or modo not in VAGAS:
+            raise Erro(400, "campo inválido: modo")
+        sk = VAGAS[modo]
+        passar_antiga(jog)
+    tem = pegar(pk, sk)
     vez = int(tem["vez"]) if tem else 0
     if "pegar" in d:
-        copia = pegar(pk, f"NUV#{vez % 3}") if tem and d["pegar"] == vez else None
+        copia = pegar(pk, f"{sk}#{vez % 3}") if tem and not tem.get("vazia") and d["pegar"] == vez else None
         if not copia or copia["vez"] != vez:
             raise Erro(409, "A partida da conta mudou. Tente de novo")
         folga(jog, tem)
         return {"vez": vez, "dados": base64.b64encode(copia["dados"].value).decode()}
+    if d.get("esvaziar") is True and modo:
+        return esvaziar(d, pk, sk, modo, tem, vez)
     if "guardar" not in d:
-        return {"tem": cartao_nuvem(tem)}
+        return {"tem": cartao_nuvem(tem), **({"modo": modo, "outro": cartao_nuvem(pegar(pk, VAGAS["livre" if modo == "corrida" else "corrida"]))} if modo else {})}
     try:
         dados = base64.b64decode(d["guardar"], validate=True)
     except (TypeError, ValueError):
@@ -1066,20 +1078,57 @@ def nuvem(d):
     n = int(tem["n"]) + 1 if tem and tem["dia"] == dia else 1
     if n > NUVEM_POR_DIA:
         raise Erro(429, "Muitas cópias hoje. A partida continua salva no computador")
-    novo = {"pk": pk, "sk": "NUV", "vez": vez + 1, "partida": partida, "tempo": str(t), "fat": inteiro(d, "fat", 0, 10 ** 12), "fim": d.get("fim") is True, "quando": ms, "dia": dia, "n": n}
+    novo = {"pk": pk, "sk": sk, **({"modo": modo} if modo else {}), "vez": vez + 1, "partida": partida, "tempo": str(t), "fat": inteiro(d, "fat", 0, 10 ** 12), "fim": d.get("fim") is True, "quando": ms, "dia": dia, "n": n}
     acoes = [("Put", {"Item": novo, "ConditionExpression": Attr("vez").eq(vez) if tem else Attr("pk").not_exists()}),
-             ("Put", {"Item": {"pk": pk, "sk": f"NUV#{(vez + 1) % 3}", "vez": vez + 1, "dados": dados}})]
-    if tem and (tem["partida"] != partida or d.get("outra") is True):
-        velha = pegar(pk, f"NUV#{vez % 3}")
+             ("Put", {"Item": {"pk": pk, "sk": f"{sk}#{(vez + 1) % 3}", "vez": vez + 1, "dados": dados}})]
+    if tem and not tem.get("vazia") and (tem["partida"] != partida or d.get("outra") is True):
+        velha = pegar(pk, f"{sk}#{vez % 3}")
         if velha:
-            acoes.append(("Put", {"Item": {**velha, "sk": "NUV#antes"}}))
+            acoes.append(("Put", {"Item": {**velha, "sk": sk + "#antes"}}))
     if not juntas(*acoes):
-        raise Erro(409, "A sua conta tem outra partida", tem=cartao_nuvem(pegar(pk, "NUV")))
+        raise Erro(409, "A sua conta tem outra partida", tem=cartao_nuvem(pegar(pk, sk)))
     return {"vez": vez + 1}
 
 
+def vaga_vazia(pk, sk, modo, vez):
+    """Fica no lugar da partida que saiu da vaga: sem ela, outro computador mandaria de volta a cópia velha que ainda tem."""
+    ms = int(agora() * 1000)
+    return {"pk": pk, "sk": sk, "modo": modo, "vazia": True, "vez": vez, "partida": "", "tempo": "0", "fat": 0, "fim": False, "quando": ms, "dia": ms // 86_400_000, "n": 1}
+
+
+def esvaziar(d, pk, sk, modo, tem, vez):
+    """A pessoa apagou a fazenda deste modo ou levou a da corrida para o Modo livre. A última cópia ainda fica à parte."""
+    if inteiro(d, "antes", 0, 10 ** 12) != vez:
+        raise Erro(409, "A sua conta tem outra partida", tem=cartao_nuvem(tem))
+    if not tem or tem.get("vazia"):
+        return {"vez": vez}
+    acoes = [("Put", {"Item": {**vaga_vazia(pk, sk, modo, vez + 1), "dia": tem["dia"], "n": tem["n"]}, "ConditionExpression": Attr("vez").eq(vez)})]
+    velha = pegar(pk, f"{sk}#{vez % 3}")
+    if velha:
+        acoes.append(("Put", {"Item": {**velha, "sk": sk + "#antes"}}))
+    if not juntas(*acoes):
+        raise Erro(409, "A sua conta tem outra partida", tem=cartao_nuvem(pegar(pk, sk)))
+    return {"vez": vez + 1}
+
+
+def passar_antiga(jog):
+    """Antes da 0.30 havia uma partida por conta. A que já tinha batido a meta passa para a vaga do Modo livre, com as cópias.
+    A que ainda corre fica onde está, e é a do Speed run."""
+    pk, tem = "JOG#" + jog, pegar("JOG#" + jog, "NUV")
+    if not tem or "modo" in tem or not (tem["fim"] or int(tem["fat"]) >= META) or pegar(pk, VAGAS["livre"]):
+        return
+    vez, livre = int(tem["vez"]), VAGAS["livre"]
+    acoes = [("Put", {"Item": {**tem, "sk": livre, "modo": "livre"}, "ConditionExpression": Attr("pk").not_exists()}),
+             ("Put", {"Item": vaga_vazia(pk, "NUV", "corrida", vez), "ConditionExpression": Attr("vez").eq(vez) & Attr("modo").not_exists()})]
+    for fim in ("#0", "#1", "#2", "#antes"):
+        copia = pegar(pk, "NUV" + fim)
+        if copia:
+            acoes += [("Put", {"Item": {**copia, "sk": livre + fim}}), ("Delete", {"Key": {"pk": pk, "sk": "NUV" + fim}})]
+    juntas(*acoes)      # se outro pedido passou na frente, foi ele que a levou
+
+
 def cartao_nuvem(tem):
-    return {"vez": int(tem["vez"]), "partida": tem["partida"], "tempo": float(tem["tempo"]), "fat": int(tem["fat"]), "fim": tem["fim"], "quando": int(tem["quando"])} if tem else None
+    return {**({"vazia": True} if tem.get("vazia") else {}), "vez": int(tem["vez"]), "partida": tem["partida"], "tempo": float(tem["tempo"]), "fat": int(tem["fat"]), "fim": tem["fim"], "quando": int(tem["quando"])} if tem else None
 
 
 def folga(jog, tem):
@@ -1176,7 +1225,7 @@ def quantos_mapas():
 
 def site(_q=None):
     i = pegar("SITE", certo=False) or {}
-    return {"site": i.get("url", ""), "versao": i.get("versao", ""), "ausente": True, "sem_manutencao": True}      # ausente: este servidor confere a fazenda que andou com o jogo fechado
+    return {"site": i.get("url", ""), "versao": i.get("versao", ""), "ausente": True, "sem_manutencao": True, "modos": True}      # ausente: este servidor confere a fazenda que andou com o jogo fechado
 
 
 _exigida = {"t": -1e9, "v": ""}

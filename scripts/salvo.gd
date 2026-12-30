@@ -6,7 +6,7 @@ const FORMATO := 2
 # Assinatura: um arquivo alterado por fora não abre. Só atrapalha: quem desmontar o jogo acha a chave.
 const SELO := "4b4fc1669edb040790f885f576f4c51faed7243d4274da3447b5d927356742ec"
 # O que é salvo de cada coisa. O teste "salvamento" acusa qualquer variável que não esteja aqui nem em FORA.
-const PARTIDA := ["saldo", "faturamento", "tempo", "inicio", "tempo_final", "em", "ausente", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "numero", "fora", "missao"]
+const PARTIDA := ["saldo", "faturamento", "tempo", "inicio", "tempo_final", "em", "ausente", "compradas", "metros_gratis", "potes_vendidos", "skills", "pontos_ganhos", "curvas", "_produzidos", "versao", "mudou_versao", "modo", "numero", "fora", "missao"]
 const PECA := ["tipo", "celula", "giro", "estoque", "ciclo", "racao", "lote", "_ativo", "ramos"]
 const PECA_SIMPLES := ["tipo", "celula", "giro", "ramos"]      # esteira e tubo não guardam mais nada
 const VACA := ["raca", "leite", "sem_racao"]
@@ -31,6 +31,35 @@ static var _conhece := PackedByteArray()      # o começo do último arquivo que
 
 
 # ------------------------------------------------------------------ arquivo
+
+## Cada modo tem a sua fazenda (ficha 10). A do Speed run fica no arquivo que já existia.
+static func caminho(modo: String) -> String:
+	return arquivo.get_basename().trim_suffix("_livre") + ("_livre." if modo == "livre" else ".") + arquivo.get_extension()
+
+
+## A fazenda do Speed run passa para o Modo livre. A que estava lá fica guardada à parte. Falso se não deu, e então nada mudou.
+static func levar_ao_livre() -> bool:
+	esperar()
+	var de := caminho("corrida")
+	var para := caminho("livre")
+	var boa := de if not _abrir(de).is_empty() else de + ".copia"
+	if _abrir(boa).is_empty():
+		return false
+	var antiga := do_disco(para)
+	if not antiga.is_empty():
+		var f := FileAccess.open(para + ".antes", FileAccess.WRITE)
+		if not f or not f.store_buffer(antiga):
+			return false
+		f.close()
+	if boa == de and FileAccess.file_exists(de + ".copia"):      # antes: se a luz cair no meio, a fazenda não pode aparecer nos dois modos
+		DirAccess.remove_absolute(de + ".copia")
+	if DirAccess.rename_absolute(boa, para) != OK:
+		return false
+	for resto: String in [para + ".copia", de]:
+		if FileAccess.file_exists(resto):
+			DirAccess.remove_absolute(resto)
+	return true
+
 
 ## agora = false grava em segundo plano, para não dar engasgo na imagem.
 static func guardar(dados: Dictionary, agora: bool) -> void:
@@ -217,6 +246,7 @@ static func restaurar(mundo: Node3D, d: Dictionary) -> Array[String]:
 	var sobraram := _tirar_caixas(d)
 	var versao_atual := Partida.versao
 	_por(Partida, PARTIDA, d.partida)
+	Partida.modo = Rede.modo if Rede.com_modos else ""      # quem manda é o arquivo em que ela está
 	if Partida.inicio <= 0.0:      # partida de quando o cronômetro parava na pausa: segue de onde estava
 		Partida.inicio = Rede.relogio.call() - Partida.tempo
 	if Partida.em <= 0.0 and Partida.tempo > 0.0:      # partida de antes da 0.27, quando a fazenda parava com o jogo fechado: vale desde a última vez em que foi salva

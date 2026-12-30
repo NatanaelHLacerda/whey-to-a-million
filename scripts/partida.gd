@@ -28,6 +28,7 @@ var missao: int                    # quantas missões já foram cumpridas: é ta
 var curvas: int                    # passagens por curva desde a última queda
 var versao: String                 # versão do jogo em que a partida começou
 var mudou_versao: bool             # o jogo foi atualizado no meio: não vale para o ranking
+var modo: String                   # "corrida" é o Speed run e "livre", o Modo livre (ficha 10). Vazio: o servidor ainda não conhece os modos, e a partida é as duas coisas, como antes
 var numero: String                 # identifica a partida no servidor do ranking
 var fora: String                   # motivo por que saiu do ranking, se saiu
 const GASTO_S := 5.0               # os custos são somados em blocos deste tamanho
@@ -59,6 +60,7 @@ func reiniciar() -> void:
 	curvas = 0
 	versao = Dados.REGRAS
 	mudou_versao = false
+	modo = ""
 	numero = Crypto.new().generate_random_bytes(16).hex_encode()
 	fora = ""
 	_produzidos.clear()
@@ -227,21 +229,35 @@ func vender(potes: int) -> void:
 	while pontos_ganhos < Dados.PONTOS_EM.size() and faturamento >= Dados.PONTOS_EM[pontos_ganhos]:
 		pontos_ganhos += 1
 		ganhou_ponto.emit()
-	if antes < Dados.META and faturamento >= Dados.META:
+	if modo != "livre" and antes < Dados.META and faturamento >= Dados.META:
 		tempo_final = cronometro()
 		venceu.emit()
-	for i in range(1, Dados.PATENTES.size()):
+	for i in range(1, Dados.PATENTES.size() if modo != "corrida" else 1):
 		if antes < Dados.PATENTES[i].meta and faturamento >= Dados.PATENTES[i].meta:
 			promovido.emit(i)
 	mudou.emit()
 
 
-## 0 = Bronze. Sai direto do faturamento, então não precisa ser salva.
+## 0 = Bronze. Sai direto do faturamento, então não precisa ser salva. O Speed run não tem patentes: a fazenda fica como no começo.
 func patente() -> int:
+	return patente_de(faturamento) if modo != "corrida" else 0
+
+
+static func patente_de(fat: float) -> int:
 	var n := 0
-	while n + 1 < Dados.PATENTES.size() and faturamento >= Dados.PATENTES[n + 1].meta:
+	while n + 1 < Dados.PATENTES.size() and fat >= Dados.PATENTES[n + 1].meta:
 		n += 1
 	return n
+
+
+## O cronômetro da corrida ainda está valendo?
+func corre() -> bool:
+	return modo != "livre" and tempo_final <= 0.0
+
+
+## O Speed run acaba na meta: a fazenda para, e a pessoa escolhe o que fazer com ela.
+func acabou() -> bool:
+	return modo == "corrida" and tempo_final > 0.0 and not visitando
 
 
 # ------------------------------------------------------------------ skills

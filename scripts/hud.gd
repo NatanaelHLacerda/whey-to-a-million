@@ -43,6 +43,9 @@ var _t_texto: Label
 var _t_crono: Label           # nas telas paradas ele aparece andando: a corrida não para
 var _t_botao: Button
 var _t_nova: Button
+var _t_modo: Button
+var _modos: TelaModos
+var acoes := {}                # numa tela dos modos, o que cada botão faz: "botao", "nova", "visitar", "modo" e "voltar" (o ESC)
 var _t_dados: Button
 var _ranking: TelaRanking
 var _jogador: TelaJogador
@@ -105,9 +108,9 @@ func _ready() -> void:
 	_montar_patentes()
 	_montar_missoes()
 	_fazendas = TelaFazendas.new(self)
-	_ranking = TelaRanking.new(self)
-	add_child(_ranking)
 	_montar_tela()
+	_ranking = TelaRanking.new(self)      # por cima do menu: abre também no fim da corrida
+	add_child(_ranking)
 	_jogador = TelaJogador.new(self)
 	add_child(_jogador)
 	_conta = TelaConta.new(self)
@@ -121,6 +124,7 @@ func _ready() -> void:
 	_aberto = TelaAberto.new(self)
 	add_child(_aberto)
 	Rede.mudou.connect(_pintar_vitoria)
+	Rede.mudou.connect(_modos.pintar_fim)
 	Rede.mudou.connect(func() -> void: _fazendas._pintar_minha())      # ligado à tela, some com ela: direto, a partida fechada seguia sendo pintada
 	mundo.sala.mudou.connect(_pintar_gente)
 	_pintar_gente()
@@ -136,8 +140,16 @@ func _ready() -> void:
 		_viu_skills = false
 		_pintar_skills())
 	Partida.promovido.connect(_promover)
+	Partida.venceu.connect(func() -> void:
+		if Partida.modo == "corrida":
+			_acabou_a_corrida.call_deferred())
 	Partida.missao_feita.connect(_cumprir)
-	if Partida.tempo > 0.0:
+	if Rede.com_modos:
+		mostrar_tela(INICIO, "Como você quer jogar? Cada modo tem a sua fazenda.", "")
+		if Rede.estreou_modos:
+			nota_inicial("Novidade: agora o jogo tem dois modos. A sua fazenda está no %s, do jeito que você deixou." % Rede.MODOS[Rede.modo])
+		Rede.estreou_modos = false
+	elif Partida.tempo > 0.0:
 		mostrar_tela("WHEY TO A MILLION", "Partida salva:  " + _resumo(), "Continuar", true)
 	else:
 		mostrar_tela("WHEY TO A MILLION", "Construa a sua fábrica de whey e fature $ 1.000.000 no menor tempo que puder.\n\nO cronômetro começa agora e não para mais. A fazenda também não: ela continua trabalhando com o jogo fechado.", "Começar")
@@ -152,8 +164,27 @@ func _ready() -> void:
 		Rede.soube_mapa = true
 		Rede.gravar()
 	Rede.voltou = false
+	entrar_direto()
 	if Rede.ligada() and not Rede.respondeu and not _aberto.visible and not _entre.visible and Rede.achada.is_empty() and not Rede._falta_conta():
 		_jogador.abrir()
+
+
+## A pessoa acabou de escolher o modo: a fazenda abre sem outra pergunta. Se esta já vai dar lugar à que veio da conta, quem entra é a outra.
+func entrar_direto() -> void:
+	if not Rede.direto or mundo._apagada or Rede.ligada() and not Rede.respondeu or _entre.visible or _conta.visible or _jogador.visible or _aberto.visible or _atualize.visible:
+		return
+	Rede.direto = false
+	continuar()
+	if Partida.acabou():
+		return
+	if Rede.foi_ao_livre:
+		avisar("A sua fazenda chegou ao Modo livre, com a patente %s" % Dados.PATENTES[Partida.patente()].nome)
+	Rede.foi_ao_livre = false
+
+
+func _acabou_a_corrida() -> void:
+	_modos.fim()
+	mundo.salvar()
 
 
 func _montar_em_dia() -> void:
@@ -200,7 +231,7 @@ func nota_inicial(t: String) -> void:
 
 
 func _resumo() -> String:
-	return "faturamento " + Dados.dinheiro(Partida.faturamento) + ("\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
+	return "faturamento " + Dados.dinheiro(Partida.faturamento) + ("" if Partida.modo == "livre" else "\nO jogo foi atualizado desde o começo desta partida. O tempo dela não valerá para o ranking." if Partida.mudou_versao else "\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "") if Partida.fora != "" and Rede.nome != "" else "")
 
 
 const TECLAS := [["W A S D", "Andar"], ["ESPAÇO", "Pular"], ["Botão esquerdo", "Segurar, usar, colocar"], ["Botão direito", "Lançar ou cancelar"], ["RODA", "Trocar ferramenta, afastar"], ["R", "Girar a peça"], ["E", "Interagir"], ["1  2", "Ferramentas"], ["B", "Loja"], ["K", "Skills"], ["M", "Missões"], ["P", "Patentes"], ["V", "Visitar fazendas"], ["F5", "Ver o personagem"], ["C", "Falas prontas"], ["N", "Ligar ou desligar o microfone"], ["O", "Preferências"], ["Q", "Repetir a compra"], ["G", "Vender o que está na mão"], ["TAB", "Ranking"], ["ESC", "Menu"]]
@@ -284,7 +315,7 @@ func _montar_jogo() -> void:
 	_crono_t = _rotulo(e, "", 13, CLARO, HORIZONTAL_ALIGNMENT_CENTER)
 	_crono = _rotulo(e, "", 30, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER)
 	_crono.add_theme_font_override("font", Estilo.forte())
-	_crono_t.visible = not mundo.visitando or Rede.meu_inicio > 0.0
+	_crono_t.visible = Rede.meu_inicio > 0.0 if mundo.visitando else Partida.modo != "livre"
 	_crono.visible = _crono_t.visible
 	_dia = _rotulo(e, "", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	_montar_feita()
@@ -423,7 +454,8 @@ func _pintar_voz() -> void:
 ## O dono continua vendendo durante a visita.
 func _pintar_visita() -> void:
 	_visita_m.n = Partida.patente()
-	_visita_t.text = "Patente %s   •   %s" % [Dados.PATENTES[Partida.patente()].nome, Dados.dinheiro(Partida.faturamento)]
+	_visita_m.visible = Partida.modo != "corrida"
+	_visita_t.text = "%s   •   %s" % ["Patente " + Dados.PATENTES[Partida.patente()].nome if _visita_m.visible else "Speed run", Dados.dinheiro(Partida.faturamento)]
 
 
 func trocar_microfone() -> void:
@@ -908,9 +940,13 @@ func _montar_tela() -> void:
 	var vao := Control.new()
 	vao.custom_minimum_size.y = 6
 	v.add_child(vao)
+	_modos = TelaModos.new(self)
+	v.add_child(_modos)
 	_t_botao = _botao_grande(v, Estilo.VERDE)
 	_t_botao.pressed.connect(func() -> void:
-		if _t_titulo.text == "FIM DA VISITA":
+		if _agir("botao"):
+			pass
+		elif _t_titulo.text == "FIM DA VISITA":
 			Rede.voltar()
 		elif _premio > 0 and _antes.is_empty():
 			_passear()
@@ -920,7 +956,9 @@ func _montar_tela() -> void:
 			_voltar())
 	_t_nova = _botao_grande(v, Color("2f4c5a"))
 	_t_nova.pressed.connect(func() -> void:
-		if _t_titulo.text == SAIR:      # vale também na fazenda de um vizinho
+		if _agir("nova"):
+			pass
+		elif _t_titulo.text == SAIR:      # vale também na fazenda de um vizinho
 			_sair_da_conta()
 		elif mundo.visitando:
 			Rede.voltar()
@@ -928,9 +966,15 @@ func _montar_tela() -> void:
 			_confirmar_nova()
 		else:
 			mundo.nova_partida())
+	_t_modo = _botao_grande(v, Color("2f4c5a"))
+	_t_modo.pressed.connect(func() -> void:
+		if not _agir("modo"):
+			_modos.trocar())
 	_t_visitar = _botao_grande(v, Estilo.AZUL)
 	_t_visitar.text = "Visitar fazendas"
 	_t_visitar.pressed.connect(func() -> void:
+		if _agir("visitar"):
+			return
 		continuar()
 		abrir_fazendas(true))
 	_t_dados = _botao_grande(v, Color("2f4c5a"))
@@ -980,6 +1024,16 @@ func _montar_ajuda(pai: Control) -> void:
 	_ajuda = p
 
 
+## Nas telas dos modos, é a tela que diz o que cada botão faz.
+func _agir(botao: String) -> bool:
+	if _modos.ocupada():
+		return true
+	if acoes.has(botao):
+		(acoes[botao] as Callable).call()
+		return true
+	return false
+
+
 func _botao_grande(pai: Control, cor: Color) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(240, 56)
@@ -992,18 +1046,27 @@ func _botao_grande(pai: Control, cor: Color) -> Button:
 
 func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := false) -> void:
 	_antes = []
+	acoes = {}
 	_t_nova.text = "Nova partida"
-	_t_nova.visible = com_nova
+	_t_nova.visible = com_nova and not (Rede.com_modos and titulo == INICIO)      # apagar uma fazenda, só de dentro dela
+	_modos.visible = Rede.com_modos and titulo in [INICIO, TelaModos.TROCAR]
+	_modos.pintar()
+	_t_botao.visible = not (_modos.visible and titulo == INICIO)
+	_t_modo.text = "Trocar de modo"
+	_t_modo.visible = Rede.com_modos and titulo == "MENU"
+	_t_visitar.text = "Visitar fazendas"
 	_t_dados.visible = Rede.ligada()
 	_t_visitar.visible = Rede.ligada() and titulo in ["MENU", "VISITA", "WHEY TO A MILLION"]
 	_t_prefs.visible = _t_visitar.visible
+	if _modos.visible and (Rede.modo == "" or Partida.acabou()):      # visitar começa pela minha fazenda
+		_t_visitar.visible = false
 	_t_sair.visible = Rede.na_conta() and titulo in ["MENU", "VISITA", "WHEY TO A MILLION"]
 	_prefs.fundo.visible = false
 	_na_vitoria = false
 	_t_medalha.visible = titulo.begins_with("PATENTE")
 	_parar_passeio()
 	_avisos.clear()
-	if titulo in ["WHEY TO A MILLION", "FIM DA VISITA"]:      # o jogo é ao vivo: as outras telas não param a fábrica
+	if titulo in ["WHEY TO A MILLION", "FIM DA VISITA"] or Partida.acabou():      # o jogo é ao vivo: as outras telas não param a fábrica
 		Partida.jogando = false
 		get_tree().paused = true
 	elif Partida.jogando:
@@ -1017,7 +1080,7 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_falas.visible = false
 	_ranking.visible = false
 	_ajuda.visible = titulo in ["MENU", "WHEY TO A MILLION"]
-	_t_crono.visible = titulo in ["MENU", "WHEY TO A MILLION", "NOVA PARTIDA?"] and Partida.tempo > 0.0
+	_t_crono.visible = titulo in ["MENU", "WHEY TO A MILLION", "NOVA PARTIDA?"] and Partida.tempo > 0.0 and Partida.modo != "livre" and not _modos.visible
 	_pintar_crono()
 	_t_titulo.text = titulo
 	_t_texto.text = texto
@@ -1031,12 +1094,13 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 ## Nova partida apaga a atual, então pede um segundo clique.
 func _confirmar_nova() -> void:
 	var volta := [_t_titulo.text, _t_texto.text, _t_botao.text, true]
-	mostrar_tela("NOVA PARTIDA?", "Isto apaga a partida atual:  %s\n\nNão dá para desfazer." % _resumo(), "Voltar", true)
+	mostrar_tela("NOVA PARTIDA?", "Isto apaga a %s:  %s\n\n%sNão dá para desfazer." % ["sua fazenda do " + Rede.MODOS[Rede.modo] if Rede.com_modos else "partida atual", _resumo(), "A do outro modo não muda. " if Rede.com_modos else ""], "Voltar", true)
 	_t_nova.text = "Apagar e começar"
 	_t_dados.visible = false
 	_antes = volta
 
 
+const INICIO := "WHEY TO A MILLION"
 const SAIR := "SAIR DA CONTA?"
 
 func _confirmar_saida() -> void:
@@ -1089,7 +1153,12 @@ func _potes_min() -> String:
 
 
 func continuar() -> void:
-	if _saindo or _entre.visible or _atualize.visible or _aberto.visible or _conta.visible:
+	if _saindo or _entre.visible or _atualize.visible or _aberto.visible or _conta.visible or _modos.ocupada():
+		return
+	if Rede.com_modos and Rede.modo == "" and not mundo.visitando:      # falta escolher o modo
+		return
+	if Partida.acabou():
+		_modos.fim()
 		return
 	_premio = 0
 	_parar_passeio()
@@ -1114,13 +1183,13 @@ func _pintar_vitoria() -> void:
 	if not _na_vitoria or not _antes.is_empty() or _premio == 0:
 		return
 	var x: Dictionary = Dados.PATENTES[_premio]
-	var t := "Você faturou %s%s!\nPrêmio: %s." % [Dados.dinheiro(x.meta), " em " + Dados.relogio(Partida.tempo_final) if _premio == 1 else "", x.premio]
-	if _premio == 1:      # só o primeiro milhão conta para o ranking
+	var t := "Você faturou %s%s!\nPrêmio: %s." % [Dados.dinheiro(x.meta), " em " + Dados.relogio(Partida.tempo_final) if _premio == 1 and Partida.modo != "livre" else "", x.premio]
+	if _premio == 1 and Partida.modo != "livre":      # só o primeiro milhão conta para o ranking
 		if Partida.fora != "" and Rede.nome != "":
 			t += "\n\nEsta partida está fora do ranking: %s." % Rede.MOTIVOS.get(Partida.fora, "")
 		elif Rede.resultado != "":
 			t += "\n\n" + Rede.resultado
-	if _premio == 1:
+	if _premio == 1 and Partida.modo != "livre":
 		t += "\n\nA corrida acabou, a fazenda não: continue jogando à vontade."
 	elif _premio + 1 < Dados.PATENTES.size():
 		t += "\n\nPróxima patente: %s, com %s." % [Dados.PATENTES[_premio + 1].nome, Dados.dinheiro(Dados.PATENTES[_premio + 1].meta)]
@@ -1182,7 +1251,7 @@ func _abrir(painel: Control, abrir: bool) -> void:
 	_prefs.fundo.visible = abrir and painel == _prefs.fundo
 	_falas.visible = false
 	_ranking.visible = abrir and painel == _ranking
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if abrir else Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if abrir or _tela.visible else Input.MOUSE_MODE_CAPTURED
 
 
 func _input(e: InputEvent) -> void:
@@ -1238,7 +1307,7 @@ func _input(e: InputEvent) -> void:
 		if e.physical_keycode == KEY_ESCAPE and Rede.respondeu:
 			_jogador.fechar()
 		return
-	if e.physical_keycode == KEY_TAB and not _tela.visible:
+	if e.physical_keycode == KEY_TAB and (not _tela.visible or _ranking.visible or _t_titulo.text == TelaModos.FIM and not _modos.ocupada()):
 		abrir_ranking(not _ranking.visible)
 		get_viewport().set_input_as_handled()
 	elif e.physical_keycode == KEY_V and not _tela.visible:
@@ -1258,6 +1327,8 @@ func _input(e: InputEvent) -> void:
 			abrir_loja(true)
 	elif e.physical_keycode == KEY_K and not _tela.visible:
 		abrir_skills(not _skills.visible)
+	elif e.physical_keycode == KEY_P and not _tela.visible and Partida.modo == "corrida":
+		avisar("As patentes são do Modo livre. No Speed run, o que vale é o tempo")
 	elif e.physical_keycode == KEY_P and not _tela.visible:
 		abrir_patentes(not _patentes.visible)
 	elif e.physical_keycode == KEY_M and not _tela.visible:
@@ -1265,6 +1336,10 @@ func _input(e: InputEvent) -> void:
 	elif e.physical_keycode == KEY_ESCAPE:
 		if _janela_aberta():
 			abrir_loja(false)
+		elif _modos.ocupada():
+			pass
+		elif acoes.has("voltar"):
+			(acoes.voltar as Callable).call()
 		elif not _antes.is_empty():
 			_voltar()
 		elif _tela.visible and Partida.tempo > 0.0:
@@ -1366,14 +1441,15 @@ func _process(dt: float) -> void:
 	_fat.text = Dados.dinheiro(Partida.faturamento)
 	var n := Partida.patente()
 	_medalha.n = n
-	_patente.text = "PATENTE " + Dados.PATENTES[n].nome.to_upper()
+	_medalha.visible = Partida.modo != "corrida"
+	_patente.text = "PATENTE " + Dados.PATENTES[n].nome.to_upper() if _medalha.visible else "SPEED RUN"
 	var de: float = Dados.PATENTES[n].meta
 	var ate: float = Dados.PATENTES[mini(n + 1, Dados.PATENTES.size() - 1)].meta
 	_barra.max_value = maxf(1.0, ate - de)
 	_barra.value = Partida.faturamento - de if ate > de else 1.0
 	_saldo.text = Dados.dinheiro(Partida.saldo)
 	_saldo.add_theme_color_override("font_color", Color("ff9c8f") if Partida.saldo < 0 else Color.WHITE)
-	_de_quanto.text = "Meta: " + Dados.dinheiro(ate) if n == 0 else "%s com %s" % [Dados.PATENTES[n + 1].nome, Dados.dinheiro(ate)] if ate > de else "Patente máxima"
+	_de_quanto.text = "Meta: " + Dados.dinheiro(ate) if n == 0 and Partida.modo != "livre" else "%s com %s" % [Dados.PATENTES[n + 1].nome, Dados.dinheiro(ate)] if ate > de else "Patente máxima"
 	for c: String in ["Ordenha", "Ração"]:
 		_custos[c].text = "−%s por min" % Dados.dinheiro(Partida.custo_min(c))
 	_custos["No caminhão"].text = "+%s" % Dados.dinheiro(mundo.caminhoes.reduce(func(n: float, c: Caminhao) -> float: return n + c.rende(), 0.0))

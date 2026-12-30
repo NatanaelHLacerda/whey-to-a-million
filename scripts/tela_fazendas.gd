@@ -239,12 +239,13 @@ func atualizar() -> void:
 		if f.jogador == Rede.jogador() and Rede.visita.is_empty():      # a minha, como está agora
 			f.fat = Partida.faturamento
 			f.missao = Partida.missao
+			f.modo = Partida.modo
 	_pintar()
 
 
 ## A minha corrida até a meta ainda está valendo?
 func _corre() -> bool:
-	return Rede.meu_inicio > 0.0 if not Rede.visita.is_empty() else Partida.tempo_final <= 0.0
+	return Rede.meu_inicio > 0.0 if not Rede.visita.is_empty() else Partida.corre()
 
 
 func _pintar() -> void:
@@ -271,10 +272,9 @@ func _linha(f: Dictionary) -> void:
 	var n := Estilo.etiqueta(h, "%d/12" % int(f.gente), 17, Estilo.VERDE if f.gente > 0 else Estilo.CINZA)
 	n.custom_minimum_size.x = 66
 	n.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pat := 0
-	while pat + 1 < Dados.PATENTES.size() and f.fat >= Dados.PATENTES[pat + 1].meta:
-		pat += 1
-	Medalha.criar(h, 38, pat)
+	var modo := str(f.get("modo", ""))
+	var pat := Partida.patente_de(f.fat)
+	Medalha.criar(h, 38, pat).modulate.a = 0.0 if modo == "corrida" else 1.0      # o Speed run não tem patente, mas a linha fica alinhada
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 0)
@@ -286,7 +286,9 @@ func _linha(f: Dictionary) -> void:
 	var tranca := int(f.get("porta", 0))
 	if tranca > 0:
 		Estilo.etiqueta(nome, ["", "CAMPAINHA", "SENHA"][tranca], 13, Color("b87708"))
-	Estilo.texto(v, "%s   •   faturou %s   •   %d de %d missões%s" % [Dados.PATENTES[pat].nome, Dados.dinheiro(f.fat), int(f.missao), Missoes.LISTA.size(), "   •   o dono está lá" if f.dono and not minha else ""], 14, Estilo.TINTA_2)
+	if Rede.MODOS.has(modo):
+		Estilo.etiqueta(nome, Rede.MODOS[modo].to_upper(), 13, Estilo.VERDE if modo == "livre" else Color("8a4b10"))
+	Estilo.texto(v, "%sfaturou %s   •   %d de %d missões%s" % [Dados.PATENTES[pat].nome + "   •   " if modo != "corrida" else "", Dados.dinheiro(f.fat), int(f.missao), Missoes.LISTA.size(), "   •   o dono está lá" if f.dono and not minha else ""], 14, Estilo.TINTA_2)
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(130, 44)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER

@@ -80,6 +80,7 @@ func _process(dt: float) -> void:
 	set_process(false)
 	if Rede.achada.is_empty():
 		perguntar_nome()
+	hud.entrar_direto()
 
 
 ## A primeira pergunta de quem é novo. Espera a conta: quem já tem jogador não a vê.
