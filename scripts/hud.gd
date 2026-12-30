@@ -954,7 +954,11 @@ func _montar_tela() -> void:
 			continuar()
 		else:
 			_voltar())
-	_t_nova = _botao_grande(v, Color("2f4c5a"))
+	var lado := HBoxContainer.new()
+	lado.add_theme_constant_override("separation", 14)
+	v.add_child(lado)
+	_t_nova = _botao_grande(lado, Color("2f4c5a"))
+	_t_nova.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_t_nova.pressed.connect(func() -> void:
 		if _agir("nova"):
 			pass
@@ -966,7 +970,8 @@ func _montar_tela() -> void:
 			_confirmar_nova()
 		else:
 			mundo.nova_partida())
-	_t_modo = _botao_grande(v, Color("2f4c5a"))
+	_t_modo = _botao_grande(lado, Color("2f4c5a"))
+	_t_modo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_t_modo.pressed.connect(func() -> void:
 		if not _agir("modo"):
 			_modos.trocar())
@@ -1054,6 +1059,8 @@ func mostrar_tela(titulo: String, texto: String, botao: String, com_nova := fals
 	_t_botao.visible = not (_modos.visible and titulo == INICIO)
 	_t_modo.text = "Trocar de modo"
 	_t_modo.visible = Rede.com_modos and titulo == "MENU"
+	_t_nova.custom_minimum_size.x = 0      # os dois dividem a linha
+	_t_modo.custom_minimum_size.x = 0
 	_t_visitar.text = "Visitar fazendas"
 	_t_dados.visible = Rede.ligada()
 	_t_visitar.visible = Rede.ligada() and titulo in ["MENU", "VISITA", "WHEY TO A MILLION"]

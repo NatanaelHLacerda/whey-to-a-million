@@ -6,8 +6,8 @@ extends VBoxContainer
 const TROCAR := "MODO DE JOGO"
 const FIM := "META BATIDA!"
 const TEXTOS := {
-	"livre": "Sem cronômetro e sem fim. Suba de patente e veja a fazenda crescer.",
-	"corrida": "Fature $ 1 milhão no menor tempo. O cronômetro nunca para, e o tempo vai para o ranking mundial.",
+	"livre": "Sem cronômetro e sem fim. Suba de patente no seu ritmo.",
+	"corrida": "Fature $ 1 milhão no menor tempo. Vale para o ranking.",
 }
 
 var hud: Hud
@@ -25,7 +25,7 @@ func _ready() -> void:
 	for m: String in Rede.MODOS:
 		var cor: Color = Estilo.VERDE if m == "livre" else Color("8a4b10")
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(480, 116)
+		b.custom_minimum_size = Vector2(480, 112)
 		Estilo.botao(b, cor, 21, 12)
 		b.pressed.connect(escolher.bind(m))
 		add_child(b)
@@ -41,7 +41,7 @@ func _ready() -> void:
 		Estilo.texto(h, Rede.MODOS[m].to_upper(), 23, Color.WHITE, true).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if m == "livre":
 			_tag = Estilo.etiqueta(h, "BOM PARA COMEÇAR", 13, Estilo.OURO, Estilo.TINTA)
-		Estilo.texto(v, TEXTOS[m], 14, Color("f3ecd9"), false, true)
+		Estilo.texto(v, TEXTOS[m], 15, Color("f3ecd9"), false, true)
 		_status[m] = Estilo.texto(v, "", 16, Color("ffe9a8"), true)
 	Rede.mudou.connect(pintar)
 
@@ -53,7 +53,7 @@ func pintar() -> void:
 	for m: String in _status:
 		var f := Rede.fazenda_em(m)
 		tem = tem or not f.is_empty()
-		_status[m].text = "Começar" if f.is_empty() else "Continuar:  " + resumo(m, f)
+		_status[m].text = "Começar" if f.is_empty() else ("Ver o resultado:  " if m == "corrida" and f.get("fim", false) else "Continuar:  ") + resumo(m, f)
 	_tag.visible = not tem
 
 

@@ -17,7 +17,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 
 ## Primeiros passos no jogo
 
-1. A primeira vaca já está na plataforma de ordenha, e o cronômetro já está correndo.
+1. Escolha o modo: Modo livre ou Speed run. A primeira vaca já está na plataforma de ordenha.
 2. O leite vai sozinho pelo tubo até a embaladora. O primeiro pote sai em menos de 1 minuto.
 3. Segure o pote com o botão esquerdo e solte sobre o caminhão.
 4. Aperte **E** no caminhão para vender.
@@ -48,12 +48,13 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 - As 5 raças, os preços do GDD e o aumento de 5% por unidade
 - Construção livre em grade de 1 m; cada máquina tem 1 ENTRADA e 1 SAÍDA e só opera ligada, encostada ou por tubo; cada máquina de whey atende até 2 receptores e até 2 embaladoras; com a peça Cruzamento, um tubo passa por cima de outro sem misturar; esteiras com física
 - Saldo negativo, frete e cocho. As máquinas não quebram. A tela mostra quanto a ordenha e a ração custam por minuto
-- Cronômetro até $ 1 milhão. Ele não para nem com o jogo fechado: vale o relógio do servidor, e é ele que ordena o ranking. Depois da meta, a partida continua
+- Dois modos de jogo, cada um com a sua fazenda, que continua trabalhando enquanto se joga no outro. Modo livre: sem cronômetro e sem fim, com patentes. Speed run: até $ 1 milhão no menor tempo, sem patentes, valendo para o ranking. A corrida acaba na meta, e a fazenda pode ir para o Modo livre. Com um servidor que ainda não conhece os modos, o jogo tem uma fazenda só, como na 0.29
+- Cronômetro do Speed run. Ele não para nem com o jogo fechado: vale o relógio do servidor, e é ele que ordena o ranking
 - A vaca é comprada junto com a plataforma dela, pela soma dos dois preços
 - Terreno de 100 × 100 m cercado, paisagem, dia e noite (1 minuto real = 1 hora)
 - Postos ligados às mesmas vacas dividem o leite por igual; aviso de ração acabando
 - 16 missões (tecla M), uma por vez. Ensinam o jogo, e cada uma põe um enfeite na fazenda. Não dão dinheiro
-- Patentes (tecla P): Bronze, Prata com $ 1 milhão, Ouro com $ 3 milhões e Diamante com $ 10 milhões. Cada uma muda a fazenda, e a partida continua
+- Patentes (tecla P), só no Modo livre: Bronze, Prata com $ 1 milhão, Ouro com $ 3 milhões e Diamante com $ 10 milhões. Cada uma muda a fazenda, e a partida continua
 - Loja em cartões, com foto, abas e quanto falta para comprar
 - Árvore de skills: 8 pontos para 12 skills, com aviso grande a cada ponto; a próxima aparece na tecla K
 - 1 em cada 20 potes cai nas curvas, mesmo cercadas de peças
@@ -75,7 +76,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 ## O que ainda falta
 
 - Rádio do Hermes, etapas 2 e 3 da ficha 08, já aprovada, com uma sessão por partida: `docs/fichas/08_radio_do_hermes.html`
-- Dois modos de jogo, Speed run e Modo livre, com reputação. A ficha 10 espera aprovação: `docs/fichas/10_dois_modos.html`
+- Reputação no Modo livre, etapa 2 da ficha 10, já aprovada: `docs/fichas/10_dois_modos.html`
 - As etapas 2 a 5 da ficha 06, já aprovada: `docs/fichas/06_fazenda_que_cresce.html`
 - Níveis 2 e 3 do manuseio
 - Troca de raça direto na plataforma
@@ -99,7 +100,7 @@ O jogo pronto é vendido no site. Isto é para quem programa.
 | `ferramentas/simulador/` | Simulador de balanceamento, em Python, com as regras da versão 0.7 |
 | `ferramentas/caca/` | Experimentos da caça às brechas (ficha 04) |
 
-Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, das visitas, da porta, do código e da voz sobem um servidor local e precisam de Python com `boto3`, `moto` e `websockets` (variável `PYTHON`)
+Testes: `GODOT=/caminho/do/godot sh testes/rodar.sh`. Os grupos do ranking, dos modos na conta, das visitas, da porta, do código e da voz sobem um servidor local e precisam de Python com `boto3`, `moto` e `websockets` (variável `PYTHON`)
 
 Salvamento: o que cada coisa guarda está nas listas do começo de `scripts/salvo.gd`. Ao publicar uma atualização, mude `config/version` em `project.godot`: é isso que avisa o site que há versão nova. Se a mudança mexe no tempo até a meta (preços, produção), mude também `REGRAS` em `scripts/dados.gd`: começa um ranking novo, e as partidas antigas ficam fora dele.
 
