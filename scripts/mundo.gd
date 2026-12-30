@@ -36,6 +36,7 @@ var sala: Sala
 var voz: Voz
 var ausente: Ausente         # a fazenda que anda sem ninguém olhando
 var chegada := ""            # na visita com o dono fora: o que a fazenda dele fez desde que ele saiu
+var _marca_viva := 0
 var _avisou_espera := false  # já disse que o servidor antigo segura o tempo de quem ficou fora
 var _abriu_em := -1.0        # o tempo da fazenda quando o jogador começou a jogar desta vez
 
@@ -230,6 +231,18 @@ func aplicar_fazenda(d: Dictionary) -> void:
 		chegada = ausente.resumo_visita(str(d.get("nome", "O dono")), idade)
 	if jogador and not novas.is_empty():
 		_soltar_visita()
+
+
+## A mesma fazenda, direto do dono, duas vezes por segundo. Se só a produção andou, não refaz as ligações.
+func aplicar_ao_vivo(d: Dictionary) -> void:
+	var marca := hash([d.planta, d.vacas, d.skills, d.missao, Partida.patente()])
+	var ordem := _pecas_da_planta(d.planta) if marca == _marca_viva else []
+	if marca != _marca_viva or null in ordem:
+		aplicar_fazenda(d.merged({"vivo_em": Rede.agora()}))
+		_marca_viva = hash([d.planta, d.vacas, d.skills, d.missao, Partida.patente()])
+		return
+	Partida.faturamento = d.fat
+	Vivo.aplicar(self, d.vivo, ordem, _vacas_da_lista(d.vacas, ordem))
 
 
 ## As vacas que já estão na plataforma certa ficam, com o leite delas.

@@ -16,6 +16,15 @@ Parameters:
     Default: ''
     AllowedPattern: '|[0-9a-f]{32}'
     Description: Parte secreta do endereco das metricas. O criar.sh sorteia outra a cada vez. Vazio, usa o numero da pilha.
+  AoVivo:
+    Type: String
+    Default: ''
+    Description: Endereco do servidor do movimento ao vivo, com a porta. O ao_vivo.sh preenche. Vazio, o jogo usa o caminho de sempre.
+  SegredoAoVivo:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Assina as fichas do movimento ao vivo. O ao_vivo.sh sorteia.
 Conditions:
   TemCodigo: !Not [!Equals [!Ref Codigo, '']]
   TemEmail: !Not [!Equals [!Ref Email, '']]
@@ -75,6 +84,8 @@ Resources:
         Variables:
           TABELA: !Ref Tabela
           VOZ: !Sub '${PortaVoz.ApiEndpoint}/voz'
+          AOVIVO: !Ref AoVivo
+          AOVIVO_SEGREDO: !Ref SegredoAoVivo
           CODIGO: !If [TemCodigo, !Ref Codigo, !Select [2, !Split ['/', !Ref 'AWS::StackId']]]
       Code:
         ZipFile: |

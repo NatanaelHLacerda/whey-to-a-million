@@ -15,6 +15,7 @@ var caiu := false
 var tocando: Array = []        # quem está na campainha: [{jogador, nome}]
 var endereco_voz := ""         # vazio enquanto não há com quem falar
 var _linha := Linha.new()
+var _ao_vivo := AoVivo.new()
 var _sino := AudioStreamPlayer.new()
 var _visita: bool
 var _dono: String
@@ -32,6 +33,8 @@ var _ida := INF
 var _v := 0                    # versão da fazenda que os outros veem, ou que eu estou vendo
 var _marca := 0
 var _atualizando := false
+var _manda_fazenda := 0
+var _fazenda_em := -10_000    # quando a fazenda chegou direto do dono pela última vez
 var _fala := 0
 var _vez := 0
 var _falas: Array[int] = []    # esperam a anterior chegar a todos
@@ -48,6 +51,11 @@ func _init(m: Node3D) -> void:
 
 func _ready() -> void:
 	add_child(_linha)
+	add_child(_ao_vivo)
+	_ao_vivo.andou.connect(func(j: String, l: Array) -> void:
+		if gente.has(j):
+			gente[j].ao_vivo(l, Time.get_ticks_msec()))
+	_ao_vivo.fazenda.connect(_do_dono)
 	_sino.stream = _ding_dong()
 	add_child(_sino)
 	_visita = mundo.visitando
@@ -102,8 +110,13 @@ func _process(_dt: float) -> void:
 		caiu = true
 		_esvaziar()
 		mundo.hud.avisar("Sem internet: os outros não veem você agora")
+	if dentro:
+		_ao_vivo.passo(t, mundo.jogador.global_position, mundo.jogador.rotation.y)
+		if not _visita and gente and t >= _manda_fazenda and _ao_vivo.ligado():
+			_manda_fazenda = t + int(Dados.AO_VIVO_S * 1000.0)
+			_ao_vivo.mandar_fazenda(Vivo.embalar(_agora().merged({"fat": roundi(Partida.faturamento)})))
 	for v: Visitante in gente.values():
-		v.andar(t + _desvio)
+		v.andar(t + _desvio, t)
 
 
 # ------------------------------------------------------------------ a minha fazenda no ar
@@ -208,6 +221,8 @@ func _trocar() -> void:
 		dentro = true
 		caiu = false
 		endereco_voz = r.dados.get("voz", "")
+		var ao: Dictionary = r.dados.get("ao_vivo", {})
+		_ao_vivo.usar(str(ao.get("onde", "")), str(ao.get("ficha", "")))
 		_ouviu = fim
 		_proxima = maxi(t + int(float(r.dados.espera) * 1000.0), fim + 50)
 		_receber(r.dados.gente, fim + _desvio)
@@ -218,7 +233,10 @@ func _trocar() -> void:
 				Rede.gravar()
 				mundo.hud.avisar("A sua fazenda está aberta para visitas. Para pôr campainha ou senha: tecla V")
 		if _visita and int(r.dados.v) > _v:
-			_atualizar()
+			if fim - _fazenda_em < 3000:      # a que veio direto do dono é mais nova que a guardada no servidor
+				_v = int(r.dados.v)
+			else:
+				_atualizar()
 	elif r.codigo in [403, 404, 409] and _visita:
 		mundo.hud.fim_da_visita(r.dados.get("erro", "A visita acabou"))
 		_proxima = fim + 3_600_000
@@ -266,6 +284,16 @@ func _atualizar() -> void:
 	if d.has("planta"):
 		_v = d.v
 		mundo.aplicar_fazenda(d)
+
+
+func _do_dono(d: Dictionary) -> void:
+	if not _visita or not dentro:
+		return
+	var certa := Vivo.desembalar(d)
+	if certa.is_empty():
+		return
+	_fazenda_em = Time.get_ticks_msec()
+	mundo.aplicar_ao_vivo(certa)
 
 
 func _campainha(lista: Array) -> void:
@@ -332,6 +360,7 @@ func falar(n: int) -> void:
 
 
 func sair() -> void:
+	_ao_vivo.fechar()
 	if dentro:
 		Rede._pedir("/sala", {"chave": Rede.chave, "dono": _dono, "sair": true})
 	dentro = false

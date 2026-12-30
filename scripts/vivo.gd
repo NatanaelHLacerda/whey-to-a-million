@@ -9,6 +9,7 @@ const COLADO := 0.34           # mais perto que isto, um pote empurraria o outro
 # O 1 era a máquina quebrada, que saiu na 0.29. Versões antigas ainda mandam: não use de novo.
 const SEM_RACAO := 2
 const COM_RACAO := 4           # desde a 0.27: os segundos de ração que restam vêm junto, do 4º bit em diante
+const LISTAS := {"pecas": [5, 100_000], "leite": [1, 40_000], "potes": [5, 3000], "soltas": [5, 1000], "caminhoes": [3, 60_000]}      # de quantos em quantos, e até quantos
 const CAIU := 1
 const DEITADO := 2
 
@@ -46,6 +47,55 @@ static func _cm(v: Vector3) -> Array:
 
 static func _caminhao(c: Caminhao) -> Array:
 	return [c.potes, int(c.fora), roundi(c.relogio * 10.0)]
+
+
+# ------------------------------------------------------------------ direto do dono
+
+## Só números, para ocupar pouco na rede.
+static func embalar(d: Dictionary) -> Dictionary:
+	var v: Dictionary = d.vivo.duplicate()
+	for k: String in LISTAS:
+		v[k] = PackedInt32Array(v[k])
+	return d.merged({"planta": PackedInt32Array(d.planta), "vacas": PackedInt32Array(d.vacas), "vivo": v}, true)
+
+
+## O que chega veio do computador de outra pessoa, sem passar pela conferência do servidor (vivo_certo, em funcao.py).
+## Repete aqui a mesma conferência. Devolve {} se algo não fecha.
+static func desembalar(d: Dictionary) -> Dictionary:
+	if not (d.get("planta") is PackedInt32Array and d.get("vacas") is PackedInt32Array and d.get("vivo") is Dictionary and d.get("skills") is Array and d.get("fat") is int and d.get("missao") is int):
+		return {}
+	var p: PackedInt32Array = d.planta
+	var n := p.size() / 4
+	if n == 0 or p.size() > 80_000 or p.size() % 4 or d.fat < 0 or d.missao < 0 or d.missao > Missoes.LISTA.size():
+		return {}
+	for i in range(0, p.size(), 4):
+		if p[i] < 0 or p[i] >= Dados.PLANTA.size() or absi(p[i + 1]) > 50 or absi(p[i + 2]) > 50 or p[i + 3] < 0 or p[i + 3] > 7:
+			return {}
+	var vacas: PackedInt32Array = d.vacas
+	if vacas.size() % 2:
+		return {}
+	for i in range(0, vacas.size(), 2):
+		if vacas[i] < 0 or vacas[i] >= n or p[vacas[i] * 4] != 0 or not _raca(vacas[i + 1]):
+			return {}
+	var v: Dictionary = d.vivo
+	if not (v.get("tempo") is int and v.get("curvas") is int):
+		return {}
+	var r := {"tempo": v.tempo, "curvas": v.curvas}
+	for k: String in LISTAS:
+		if not v.get(k) is PackedInt32Array or v[k].size() % LISTAS[k][0] or v[k].size() > LISTAS[k][1]:
+			return {}
+		r[k] = Array(v[k])
+	for i in range(0, r.pecas.size(), 5):
+		if r.pecas[i] < 0 or r.pecas[i] >= n:
+			return {}
+	for i in range(0, r.soltas.size(), 5):
+		if not _raca(r.soltas[i]):
+			return {}
+	return {"planta": Array(p), "vacas": Array(vacas), "vivo": r, "skills": d.skills.filter(func(s: Variant) -> bool: return s is String and Dados.SKILLS.has(s)), "fat": d.fat, "missao": d.missao}
+
+
+static func _raca(i: int) -> bool:
+	return i >= 0 and i < Dados.RACAS.size()
 
 
 # ------------------------------------------------------------------ a visita

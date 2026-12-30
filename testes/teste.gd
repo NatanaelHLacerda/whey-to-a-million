@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "registro": _registro}
+	var grupos := {"economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "registro": _registro, "aovivo": _ao_vivo}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -4978,3 +4978,125 @@ func _codigo_com_servidor() -> void:
 	ok(m.visitando and m.hud._crono.is_visible_in_tree() and m.hud._crono.text.begins_with("1:00:"), "na visita, o cronômetro da minha partida continua à vista (%s)" % m.hud._crono.text)
 	m.hud.abrir_menu()
 	ok("continua trabalhando" in m.hud._t_texto.text and "o cronômetro da corrida também" in m.hud._t_texto.text, "e o menu lembra disso")
+
+
+# ------------------------------------------------------------------ a fazenda direto do dono, pelo repetidor
+
+func _ficha(segredo: String, dono: String, jogador: String) -> String:
+	var b := dono.hex_decode() + jogador.hex_decode()
+	b.resize(28)
+	var ate := int(Time.get_unix_time_from_system()) + 45
+	for i in 4:
+		b[24 + i] = ate >> (24 - i * 8) & 255
+	return (b + Crypto.new().hmac_digest(HashingContext.HASH_SHA256, segredo.to_utf8_buffer(), b).slice(0, 16)).hex_encode()
+
+
+func _ao_vivo() -> void:
+	print("Fazenda ao vivo")
+	await novo_mundo()
+	for i in 90:
+		m.colocar("esteira", Vector2i(-45 + i, 40), 0)
+	for i in 600:
+		m.criar_produto(Vector3(-44.5 + i % 88, 0.3, -30.5 + i / 88))
+	await passos(0.2)
+	var foto := func() -> Dictionary: return m.sala._agora().merged({"fat": roundi(Partida.faturamento)})
+	var t := Time.get_ticks_usec()
+	var d: Dictionary = foto.call()
+	var p := Vivo.embalar(d)
+	var bytes := var_to_bytes(p).compress(FileAccess.COMPRESSION_DEFLATE).size()
+	t = Time.get_ticks_usec() - t
+	ok(t < 12_000 and bytes < AoVivo.PEDACO * 12, "fotografar uma fazenda com 600 potes: %.1f ms, %d bytes" % [t / 1000.0, bytes])
+	var volta := Vivo.desembalar(p)
+	ok(volta.planta == d.planta and volta.vacas == d.vacas and volta.vivo.potes == d.vivo.potes and volta.vivo.leite == d.vivo.leite and volta.skills == d.skills, "o que chega é igual ao que saiu")
+
+	var tortas := [{}, p.merged({"planta": [1, 2, 3, 4]}, true), p.merged({"planta": PackedInt32Array([99, 0, 0, 0])}, true), p.merged({"planta": PackedInt32Array([0, 900, 0, 0])}, true), p.merged({"vacas": PackedInt32Array([500, 0])}, true),
+			p.merged({"vacas": PackedInt32Array([0, 77])}, true), p.merged({"fat": "muito"}, true), p.merged({"missao": 999}, true), p.merged({"vivo": {}}, true), p.merged({"vivo": p.vivo.merged({"pecas": PackedInt32Array([5000, 0, 0, 0, 0])}, true)}, true),
+			p.merged({"vivo": p.vivo.merged({"soltas": PackedInt32Array([50, 0, 0, 0, 0])}, true)}, true), p.merged({"vivo": p.vivo.merged({"potes": PackedInt32Array([1])}, true)}, true)]
+	ok(tortas.all(func(x: Dictionary) -> bool: return Vivo.desembalar(x).is_empty()), "fazenda torta, de um jogo mexido, é recusada")
+
+	# uma visita que já está montada: só a produção anda
+	m.visitando = true
+	m.aplicar_ao_vivo(volta)
+	var antes: Array = m.pecas.duplicate()
+	t = Time.get_ticks_usec()
+	m.aplicar_ao_vivo(volta)
+	t = Time.get_ticks_usec() - t
+	ok(m.pecas == antes and m.produtos.size() == 600 and t < 16_000, "montar de novo a mesma fazenda não troca nada, em %.1f ms" % (t / 1000.0))
+	var outra := volta.duplicate(true)
+	outra.vivo.potes = outra.vivo.potes.slice(5)
+	outra.fat = 77_000
+	m.aplicar_ao_vivo(outra)
+	ok(m.produtos.size() == 599 and Partida.faturamento == 77_000.0, "o pote que o dono pegou some, e o faturamento acompanha")
+	outra.planta = outra.planta + [1, 20, 25, 0]
+	m.aplicar_ao_vivo(outra)
+	ok(m.pecas.size() == antes.size() + 1 and m.chao[Vector2i(20, 25)].tipo == "alimentador", "a peça que o dono pôs aparece")
+	outra.planta = volta.planta
+	m.aplicar_ao_vivo(outra)
+	ok(m.pecas.size() == antes.size() and not m.chao.has(Vector2i(20, 25)), "e a que ele tirou some")
+
+	m.visitando = false
+
+	# de verdade, pela rede deste computador
+	var livre := TCPServer.new()
+	livre.listen(0, "127.0.0.1")
+	var porta := livre.get_local_port()
+	livre.stop()
+	OS.set_environment("AOVIVO_SEGREDO", "teste")
+	var pid := OS.create_process(OS.get_environment("PYTHON") if OS.has_environment("PYTHON") else "python3", [ProjectSettings.globalize_path("res://servidor/ao_vivo.py"), str(porta)])
+	await _seg(0.6)
+	var dono := "d".repeat(24)
+	var dona := AoVivo.new()
+	var visita := AoVivo.new()
+	add_child(dona)
+	add_child(visita)
+	var chegaram := []
+	visita.fazenda.connect(func(x: Dictionary) -> void: chegaram.append(x))
+	dona.usar("127.0.0.1:%d" % porta, _ficha("teste", dono, dono))
+	visita.usar("127.0.0.1:%d" % porta, _ficha("teste", dono, "a".repeat(24)))
+	var os_dois := func() -> void:
+		for a: AoVivo in [dona, visita]:
+			a.passo(Time.get_ticks_msec(), Vector3.ZERO, 0.0)
+	var fim := Time.get_ticks_msec() + 5000
+	while not (dona.ligado() and visita.ligado()) and Time.get_ticks_msec() < fim:
+		os_dois.call()
+		await get_tree().process_frame
+	ok(dona.ligado() and visita.ligado(), "os dois entram no repetidor")
+	dona.mandar_fazenda(p)
+	fim = Time.get_ticks_msec() + 2000
+	while chegaram.is_empty() and Time.get_ticks_msec() < fim:
+		os_dois.call()
+		await get_tree().process_frame
+	ok(chegaram.size() == 1 and Vivo.desembalar(chegaram[0]).vivo.potes == d.vivo.potes, "a fazenda de 600 potes chega inteira, em pedaços")
+	visita.mandar_fazenda(p)
+	await _seg(0.2)
+	dona._ouvir()
+	ok(dona._vista == -1, "visita não consegue mandar uma fazenda para o dono")
+	# pedaços fora de ordem, repetidos ou faltando
+	chegaram.clear()
+	var b := var_to_bytes(p).compress(FileAccess.COMPRESSION_DEFLATE)
+	var pedaco := func(q: int, i: int) -> PackedByteArray:
+		var c := PackedByteArray([70, 0, 0, i, ceili(b.size() / float(AoVivo.PEDACO))])
+		c.encode_u16(1, q)
+		return c + b.slice(i * AoVivo.PEDACO, (i + 1) * AoVivo.PEDACO)
+	var n := ceili(b.size() / float(AoVivo.PEDACO))
+	for i in range(1, n):
+		visita._juntar(pedaco.call(50, i))
+	ok(n > 1 and chegaram.is_empty(), "com um pedaço perdido, espera a próxima")
+	for i in range(n - 1, -1, -1):
+		visita._juntar(pedaco.call(51, i))
+		visita._juntar(pedaco.call(51, i))
+	ok(chegaram.size() == 1, "fora de ordem e repetidos, monta uma vez só")
+	visita._juntar(pedaco.call(50, 0))
+	for i in n:
+		visita._juntar(pedaco.call(49, i))
+	visita._juntar(PackedByteArray([70, 1, 1, 0, 1, 9, 9, 9, 9, 9, 9, 9, 9, 9]))
+	ok(chegaram.size() == 1, "a antiga e a estragada são ignoradas")
+	dona.fechar()
+	visita.fechar()
+	dona.queue_free()
+	visita.queue_free()
+	OS.kill(pid)
+
+
+func _seg(s: float) -> void:
+	await get_tree().create_timer(s, true, false, true).timeout
