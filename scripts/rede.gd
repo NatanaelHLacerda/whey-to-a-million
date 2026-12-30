@@ -76,6 +76,8 @@ var foi_ao_livre := false                # a fazenda da corrida acaba de chegar 
 var _viu_site := false                   # o servidor já disse, desta vez, o que conhece
 var limite := 10.0                       # segundos à espera de uma resposta
 var recarregar := func() -> void: get_tree().reload_current_scene()      # os testes trocam
+var abrir_cena := func(c: String) -> void: get_tree().change_scene_to_file(c)      # os testes trocam
+var no_prototipo := false                # o protótipo dos 15 minutos está aberto: ele não usa a internet, e a rede fica parada
 var mundo: Node3D
 var nuvem := Nuvem.new()                 # a partida guardada na conta
 
@@ -117,7 +119,7 @@ func _exit_tree() -> void:
 
 
 func ligada() -> bool:
-	return servidor != ""
+	return servidor != "" and not no_prototipo
 
 
 # ------------------------------------------------------------------ versão
@@ -546,6 +548,27 @@ func _abrir_modo(m: String) -> void:
 		_ligou_em = Time.get_ticks_msec()
 	direto = true
 	recarregar.call()
+
+
+## Guarda a fazenda aberta e abre o protótipo dos 15 minutos (pasta prototipo). Ela continua trabalhando, como com o jogo fechado.
+## Texto do erro, ou vazio.
+func abrir_prototipo() -> String:
+	if Partida.tempo > 0.0 and not mundo._apagada and not mundo.salvar():
+		return "Não consegui salvar a sua fazenda. Veja se há espaço no disco"
+	mundo._apagada = true
+	await nuvem._ultima()
+	_apagar_o_mundo()
+	mundo.sala.sair()
+	no_prototipo = true
+	abrir_cena.call("res://prototipo/jogo.tscn")
+	return ""
+
+
+## De volta do protótipo: a fazenda abre do arquivo, direto, e anda o tempo que passou.
+func fechar_prototipo() -> void:
+	no_prototipo = false
+	direto = true
+	abrir_cena.call("res://principal.tscn")
 
 
 ## A fazenda da corrida passa para o Modo livre, sem volta. A que estava lá deixa de aparecer. Texto do erro, ou vazio se deu certo.

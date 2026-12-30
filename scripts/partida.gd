@@ -112,9 +112,12 @@ func dia() -> int:
 	return 1 + floori(t / Dados.DIA_S) - floori((t - tempo) / Dados.DIA_S)
 
 
+var hora_do_teste := -1.0      # o protótipo dos 15 minutos tem o dia dele. Menor que zero: vale o do servidor
+
+
 ## O sol é o mesmo para todos os jogadores: sai do relógio do servidor, e não da partida de cada um.
 func hora() -> float:
-	return fmod(Rede.agora() / Dados.SEGUNDOS_POR_HORA, 24.0)
+	return hora_do_teste if hora_do_teste >= 0.0 else fmod(Rede.agora() / Dados.SEGUNDOS_POR_HORA, 24.0)
 
 
 func preco(tipo: String, depois := 0) -> float:

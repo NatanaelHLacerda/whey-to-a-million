@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca}
+	var grupos := {"prototipo": _prototipo, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -5557,3 +5557,42 @@ func _ao_vivo() -> void:
 
 func _seg(s: float) -> void:
 	await get_tree().create_timer(s, true, false, true).timeout
+
+
+## O protótipo dos 15 minutos (pasta prototipo) abre pelo menu dos modos e não toca na fazenda, no relógio nem no dinheiro do jogo.
+func _prototipo() -> void:
+	print("Protótipo dos 15 minutos")
+	await novo_mundo()
+	var cenas := []
+	var de_antes := Rede.abrir_cena
+	var relogio := Rede.relogio
+	Rede.abrir_cena = func(c: String) -> void: cenas.append(c)
+	m.hud.continuar()
+	await passos(1)
+	var saldo := Partida.saldo
+	m.hud.abrir_menu()
+	m.hud._t_modo.pressed.emit()
+	var b := m.hud._modos.get_child(2) as Button
+	ok(b != null and "15 MINUTOS" in b.text and "TESTE" in b.text, "o menu dos modos tem o botão do teste, depois dos dois modos")
+	b.pressed.emit()
+	ok(await _ate(func() -> bool: return not cenas.is_empty(), 5.0) and cenas == ["res://prototipo/jogo.tscn"], "o botão abre o protótipo")
+	ok(Rede.no_prototipo and not Rede.ligada() and m._apagada and FileAccess.file_exists(Salvo.arquivo), "com a fazenda guardada, sem gravar por cima, e a rede parada")
+	m.free()
+	var p := Prototipo.new()
+	p.robo = true
+	add_child(p)
+	await passos(0.2)
+	ok(Rede.relogio == relogio, "o protótipo não mexe no relógio do jogo")
+	perto(Partida.hora(), 8.5, 0.1, "o dia do teste começa de manhã, seja qual for a hora da fazenda")
+	p.leite = 5.0
+	p.alvo = "venda"
+	p.usar()
+	ok(p.dinheiro == 5.0 and p.vendido == 5.0 and Partida.saldo == saldo and Partida.faturamento == 0.0, "o dinheiro do teste não é o da fazenda")
+	ok(not Partida.jogando, "e a fazenda não anda nem manda sinal enquanto o teste está aberto")
+	p.sair()
+	ok(cenas == ["res://prototipo/jogo.tscn", "res://principal.tscn"] and not Rede.no_prototipo and Rede.direto, "sair volta para a fazenda, sem passar pela tela de início")
+	p.free()
+	await get_tree().process_frame
+	ok(Partida.hora_do_teste < 0.0, "e o sol volta a ser o do servidor")
+	Rede.abrir_cena = de_antes
+	Rede.direto = false
