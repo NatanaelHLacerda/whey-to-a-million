@@ -768,12 +768,12 @@ func _mini_mapa() -> void:
 	p.robo = true
 	add_child(p)
 	await passos(0.2)
-	mapa = p.telas._mapa
-	ok(mapa.is_visible_in_tree() and not mapa.get_global_rect().intersects(p.telas._rodape.get_global_rect()), "no começo do jogo ele também aparece, sem cobrir o rodapé")
-	ok(mapa.quem == p.jogador and mapa.norte().y > MiniMapa.RAIO * 0.99, "quem sai de casa está de costas para o norte")
-	ok(mapa.marcas.call().map(func(i: Dictionary) -> String: return i.icone) == ["vaca", "venda"] and mapa.alvo.call() == p.destino(), "com a vaca, a venda e o destino da vez")
+	var b: Bussola = p.telas._bussola      # no começo, o mini mapa deu lugar à bússola do Pedro
+	ok(b.is_visible_in_tree() and b.quem == p.jogador and b.alvo.call() == p.destino(), "no começo do jogo há uma bússola, com o destino da vez")
+	perto(b.angulo(p.jogador.position - p.jogador.global_basis.z * 5.0), 0.0, 0.01, "o que está em frente fica no meio dela")
+	ok(b.marcas.call().map(func(i: Dictionary) -> String: return i.icone) == ["venda", "vaca"], "com a vaca e a venda")
 	p.tem["panela"] = true
-	ok(mapa.marcas.call().size() == 3, "e a cozinha, depois da panela")
+	ok(b.marcas.call().size() == 3, "e a cozinha, depois da panela")
 	p.free()
 
 
@@ -5912,6 +5912,70 @@ func _seg(s: float) -> void:
 
 
 ## O protótipo dos 15 minutos (pasta prototipo) abre pelo menu dos modos e não toca na fazenda, no relógio nem no dinheiro do jogo.
+## A fábrica inteira do começo do jogo, nas 5 partidas prontas: fecha, abre e continua igual.
+func _comeco_fabrica() -> void:
+	for de: String in Prototipo.PARTIDAS:
+		var p := Prototipo.new()
+		add_child(p)
+		p.partir_de(de)
+		p.telas.fechar()
+		await passos(3.0)
+		if de == "ordenhadeira":      # comprado e ainda sem lugar
+			p.dinheiro = 5000.0
+			p.comprar("galinheiro")
+		if de == "envasadora":
+			p.e2._partir()
+			await passos(1.0)
+		if de == "exporta":
+			p.dinheiro = 400000.0
+			p.direto = true
+			ok(p.comprar("conteiner") and p.comprar("doca2"), "compra os dois contêineres")
+			await passos(0.1)
+			ok(p.linhas.ligar("esteira", "envasadora", "conteiner") == "" and p.exporta.aceitar(0), "liga a esteira e aceita uma encomenda")
+			await passos(4.0)
+		var antes := p.linhas.linhas.map(func(l: Dictionary) -> Array: return l.trilho)
+		p.telas._abrir("pausa", "Parado", 100)
+		await passos(0.1)
+		var foto := Guardado.fotografar(p)
+		p.free()
+		var t0 := Time.get_ticks_msec()
+		p = Prototipo.new()
+		add_child(p)
+		var abriu := Time.get_ticks_msec() - t0
+		var volta := Guardado.fotografar(p)
+		var difere := foto.keys().filter(func(k: String) -> bool: return str(foto[k]) != str(volta[k]))
+		ok(difere.is_empty(), "salva e volta igual: %s, em %d ms %s" % [de, abriu, difere])
+		for k: String in difere:
+			print("      ", k, "\n      ", str(foto[k]).left(600), "\n      ", str(volta[k]).left(600))
+		ok(str(antes) == str(p.linhas.linhas.map(func(l: Dictionary) -> Array: return l.trilho)), "com %d ligações no mesmo caminho" % antes.size())
+		var tinha := p.potes_feitos
+		await passos(25.0 if antes else 0.5)
+		ok(antes.is_empty() or p.potes_feitos > tinha, "e a fábrica continua fazendo potes (%d)" % (p.potes_feitos - tinha))
+		p._pronto = false
+		p.free()
+		Guardado.apagar()
+	ok(is_equal_approx(get_window().content_scale_factor, 1.0), "ao sair, o tamanho da tela volta ao da fábrica")
+
+	# quem vem da 0.38.0
+	DirAccess.remove_absolute(Guardado.arquivo() + ".antes")
+	var velho := {"formato": 1, "diario": [], "lugar": Vector3(4, 0.1, -30), "giro": 0.5, "vaca": Transform3D(Basis(), Vector3(10, 0, -20)), "dinheiro": 321.0, "vendido": 2000.0,
+		"cargas": {"balde": 3.0, "carrinho": 12.0}, "potes": 2, "potes_balcao": 1, "ferramenta": "caixa", "na_panela": 0.0, "mexido": 0.0, "tanque": 9.0,
+		"tem": {"mao": true, "balde": true, "carrinho": true, "banco": true, "panela": true, "panelao": true, "ordenhadeira": true}, "loja_aberta": true, "tempo": 700.0,
+		"diamantes": 0, "ingrediente": "ovo", "fim": true, "apertadas": 10, "viagens": 3, "metros": 50.0, "potes_feitos": 9, "renda": [[10.0, 5.0]], "sensibilidade": 1.25}
+	var f := FileAccess.open(Guardado.arquivo_antigo(), FileAccess.WRITE)
+	f.store_buffer(Salvo.selar(velho))
+	f.close()
+	var original := FileAccess.get_file_as_bytes(Guardado.arquivo_antigo())
+	var p := Prototipo.new()
+	add_child(p)
+	ok(p.dinheiro == 321.0 and p.potes == 2 and p.potes_balcao == 1 and p.valor_na_mao() == 100.0 and p._maquina != null and not p.fim, "o progresso da 0.38.0 continua, com os potes e a ordenhadeira")
+	ok(p.telas._qual == "" and p.vaca_em().is_equal_approx(Vector3(10, 0, -20)) and p.proxima().get("id") == "galinheiro", "e a próxima compra é o galinheiro")
+	p.free()
+	ok(FileAccess.get_file_as_bytes(Guardado.arquivo_antigo()) == original and FileAccess.file_exists(Guardado.arquivo()), "o arquivo da 0.38.0 fica como estava")
+	Guardado.apagar()
+	ok(Guardado.ler().is_empty(), "e recomeçar não traz ele de volta")
+
+
 func _prototipo() -> void:
 	print("Protótipo dos 15 minutos")
 	await novo_mundo()
@@ -5974,8 +6038,8 @@ func _prototipo() -> void:
 	p.vendido = 300.0
 	p.tempo = 321.0
 	p.cargas = {"balde": 3.0, "carrinho": 12.0}
-	p.potes = 2
-	p.potes_balcao = 1
+	p.na_caixa.assign(p.e2.potes_de(2, 1, 0.1, false))
+	p.no_balcao.assign(p.e2.potes_de(1, 0, 0.0, false))
 	p.na_panela = 10.0
 	p.jogador.position = Vector3(4, 0.1, -30)
 	p._curral.position = Vector3(10, 0, -20)
@@ -5996,8 +6060,13 @@ func _prototipo() -> void:
 	var esquecidas := []
 	for v: Dictionary in p.get_script().get_script_property_list():
 		if v.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and v.type in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_DICTIONARY, TYPE_ARRAY] \
-				and not str(v.name).begins_with("_") and not v.name in Guardado.CAMPOS + ["diario", "leite", "parado", "robo", "alvo", "ritmo", "movendo", "cabe_aqui", "quer_correr"]:
+				and not str(v.name).begins_with("_") and not v.name in Guardado.CAMPOS + ["tem", "leite", "potes", "potes_balcao", "parado", "robo", "alvo", "ritmo", "movendo", "levando", "pondo", "segurando", "cabe_aqui", "quer_correr", "pega_ja", "preparando", "direto"]:
 			esquecidas.append(v.name)
+	for parte: String in Guardado.PARTES:
+		for v: Dictionary in p.get(parte).get_script().get_script_property_list():
+			if v.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and v.type in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_DICTIONARY, TYPE_ARRAY] \
+					and not str(v.name).begins_with("_") and not v.name in Guardado.PARTES[parte] + ["pecas", "corpos", "linhas", "vacas", "rota", "moendo", "prensando", "carregando"]:
+				esquecidas.append(parte + "." + v.name)
 	ok(esquecidas.is_empty(), "nenhuma variável do começo ficou fora do salvamento %s" % str(esquecidas))
 	p.dinheiro = 5000.0
 	p.tem.panelao = true
@@ -6005,15 +6074,17 @@ func _prototipo() -> void:
 	p.free()
 	p = Prototipo.new()
 	add_child(p)
-	ok(p.fim and p.telas._qual == "ingrediente" and p._maquina != null, "quem fechou antes de escolher o ingrediente volta para a escolha")
-	p.escolher("peixe")
+	ok(p.telas._qual == "ingrediente" and p._maquina != null, "quem fechou antes de escolher o ingrediente volta para a escolha")
+	p.escolher("ovo")
 	p.free()
 	var arq := FileAccess.open(Guardado.arquivo(), FileAccess.WRITE)
 	arq.store_string("estragado")
 	arq.close()
-	ok(Guardado.ler().get("fim", false), "com o arquivo estragado, vale a cópia")
+	ok("ordenhadeira" in Guardado.ler().get("tem", []), "com o arquivo estragado, vale a cópia")
 	Guardado.apagar()
 	ok(Guardado.ler().is_empty() and FileAccess.file_exists(Guardado.arquivo() + ".antes"), "recomeçar guarda o de antes à parte")
+
+	await _comeco_fabrica()
 
 	# onde o jogo abre
 	await novo_mundo()

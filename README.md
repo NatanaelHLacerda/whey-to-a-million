@@ -8,7 +8,7 @@ Este texto descreve a versão 0.38.0. O jogo ainda está em desenvolvimento, e t
 
 | Parte | O que é | Onde fica |
 |---|---|---|
-| **O começo** | A ordenha à mão, até a primeira ordenhadeira. É onde o jogo abre desde a 0.36.0 | `prototipo/`, explicado em `prototipo/LEIA-ME.md` |
+| **O começo** | Da ordenha à mão até a fábrica que exporta. É onde o jogo abre desde a 0.36.0 | `prototipo/`, explicado em `prototipo/LEIA-ME.md` |
 | **A fábrica** | Vacas, máquinas, tubos, esteiras e caminhão, no Speed run e no Modo livre | `scripts/` |
 
 As duas ainda não se ligam: o dinheiro e as compras do começo não passam para a fábrica.
@@ -42,7 +42,7 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 2. Leve o balde cheio até a venda e aperte **E**.
 3. Com $ 20 vendidos, a venda abre a loja, com **B**: mão firme, baldes, carrinho, banquinho e panelas.
 4. Com a panela, o leite vira whey na cozinha. A caixa, na tecla **2**, leva os potes.
-5. A última compra é a ordenhadeira. Depois dela, ainda não há mais nada para comprar.
+5. Depois da ordenhadeira vêm o galinheiro, a caminhonete, os canos e as esteiras, o milho e as encomendas do contêiner.
 
 | Comando | Função |
 |---|---|
@@ -92,6 +92,8 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 ### No começo
 
 - Ordenha e panela por ritmo, 7 compras até a ordenhadeira e a escolha do primeiro ingrediente
+- Etapa 2: ovos, envasadora, caminhonete, currais, canos e esteiras ligados à mão, lavoura de milho e encomendas com prazo
+- Bússola no alto, no lugar do mini mapa. A fábrica do Speed run continua com o mini mapa
 - Salvamento automático: a cada 5 segundos, em cada compra, na pausa e ao fechar. Um arquivo por jogador, **só no computador em que ele joga**: ainda não vai para a conta
 - O jogo para com a pausa aberta, e a vaca não produz com o jogo fechado
 - Não usa a internet: não entra no ranking, nas visitas nem no registro de ações
@@ -131,7 +133,6 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 
 ## O que ainda falta
 
-- A continuação do começo, depois da ordenhadeira
 - Guardar o progresso do começo na conta, para continuar em outro computador. Pede mudança no servidor
 - Acertar os preços do começo: a panela pequena rende menos que vender leite cru
 - Testar o movimento ao vivo com duas pessoas em casas diferentes
@@ -142,7 +143,7 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 - Troca de raça direto na plataforma
 - Peças em alturas diferentes
 - Pilha de 20 potes contando como 1 objeto
-- Treino, sons e modelos finais
+- Treino e modelos finais
 
 ## Pastas
 
