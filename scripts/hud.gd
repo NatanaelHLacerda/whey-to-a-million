@@ -1560,7 +1560,9 @@ func _process(dt: float) -> void:
 	_barra.max_value = maxf(1.0, ate - de)
 	_barra.value = Partida.faturamento - de if ate > de else 1.0
 	_saldo.text = Dados.dinheiro(Partida.saldo)
-	_saldo.add_theme_color_override("font_color", Color("ff9c8f") if Partida.saldo < 0 else Color.WHITE)
+	var cor_saldo := Color("ff9c8f") if Partida.saldo < 0 else Color.WHITE
+	if _saldo.get_theme_color("font_color") != cor_saldo:      # trocar a cor refaz o letreiro, mesmo que seja pela mesma
+		_saldo.add_theme_color_override("font_color", cor_saldo)
 	_de_quanto.text = "Meta: " + Dados.dinheiro(ate) if n == 0 and Partida.modo != "livre" else "%s com %s" % [Dados.PATENTES[n + 1].nome, Dados.dinheiro(ate)] if ate > de else "Patente máxima"
 	for c: String in ["Ordenha", "Ração"]:
 		_custos[c].text = "−%s por min" % Dados.dinheiro(Partida.custo_min(c))
