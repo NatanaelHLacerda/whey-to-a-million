@@ -34,6 +34,7 @@ O script confere só parte do que é nosso. Depois de juntar, veja se continuam:
 | `sair()` com `Rede.fechar_prototipo()` | Abre o menu, em vez de fechar o jogo |
 | `guardar()`, `recomecar()` e `_por_compra()` | Salvar, recomeçar e pôr as compras de volta no lugar |
 | `continuar()`, em `telas.gd` | Quem volta cai direto no jogo |
+| `_montar_mapa()`, em `telas.gd` | O mini mapa, com a vaca, a venda e a cozinha |
 | `_vigiar()` só em versão de desenvolvimento | Não grava um arquivo a cada 2 segundos |
 
 Variável nova que faz parte do progresso entra em `CAMPOS`, de `guardado.gd`. O teste acusa a que ficar de fora.

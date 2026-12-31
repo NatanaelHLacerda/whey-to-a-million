@@ -82,6 +82,10 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 
 ## O que já funciona
 
+### Nas duas partes
+
+- Mini mapa redondo no canto de baixo, à direita: o jogador fica no centro, o mapa gira com ele e o N na borda mostra o norte, que é o lado da casa. O que está longe fica preso na borda, na direção certa. O código é `scripts/mini_mapa.gd`
+
 ### No começo
 
 - Ordenha e panela por ritmo, 7 compras até a ordenhadeira e a escolha do primeiro ingrediente

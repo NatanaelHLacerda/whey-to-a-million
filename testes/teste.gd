@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"prototipo": _prototipo, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca}
+	var grupos := {"prototipo": _prototipo, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -466,6 +466,49 @@ func _mira() -> void:
 
 
 ## A casa fica na cerca, com 30% para dentro, e a loja só abre perto dela.
+func _mini_mapa() -> void:
+	print("Mini mapa")
+	await novo_mundo(true)
+	await passos(0.1)
+	var j: Jogador = m.jogador
+	var mapa: MiniMapa = m.hud._mapa
+	var tela := mapa.get_viewport_rect().size
+	var q := mapa.get_global_rect()
+	ok(mapa.is_visible_in_tree() and q.end.x <= tela.x and q.end.y <= tela.y and q.position.x > tela.x * 0.75 and q.position.y > tela.y * 0.6, "fica inteiro no canto de baixo, à direita")
+	ok(not q.intersects(m.hud._barra_f.get_global_rect()), "sem cobrir as ferramentas")
+	j.global_position = Vector3(0, 0.1, 10)
+	# para onde se olha -> onde o N aparece na borda
+	for c: Array in [["norte", 0.0, Vector2.UP], ["oeste", 90.0, Vector2.RIGHT], ["sul", 180.0, Vector2.DOWN], ["leste", -90.0, Vector2.LEFT]]:
+		j.rotation.y = deg_to_rad(c[1])
+		ok((mapa.norte() / MiniMapa.RAIO).is_equal_approx(c[2]), "olhando para o %s, o N vai para o lado certo" % c[0])
+		ok((mapa.no_mapa(j.global_position - j.global_basis.z * 10.0) / MiniMapa.ESCALA).distance_to(Vector2(0, -10)) < 0.01, "e o que está 10 m à frente fica para cima")
+		ok((mapa.no_mapa(j.global_position + j.global_basis.x * 10.0) / MiniMapa.ESCALA).distance_to(Vector2(10, 0)) < 0.01, "e o que está à direita, à direita")
+	j.rotation.y = 0.7
+	mapa._process(0.0)
+	var ponto := Vector3(7, 0, -3)
+	ok((mapa._chao.transform * Vector2(ponto.x, ponto.z)).distance_to(mapa._meio() + mapa.no_mapa(ponto)) < 0.01, "o chão e as marcas giram juntos")
+	var marcas: Array = mapa.marcas.call()
+	ok(marcas.map(func(i: Dictionary) -> String: return i.icone) == ["loja", "caminhao"], "mostra a loja e o caminhão")
+	m.caminhao.fora = true
+	ok(mapa.marcas.call().size() == 1, "e o caminhão some enquanto está na estrada")
+	m.caminhao.fora = false
+	ok(mapa.pecas.call().size() == m.pecas.size() and not m.pecas.is_empty(), "mostra as peças da fazenda")
+	m.hud.abrir_menu()
+	ok(not mapa.is_visible_in_tree(), "e some com o menu aberto")
+	m.free()
+	var p := Prototipo.new()
+	p.robo = true
+	add_child(p)
+	await passos(0.2)
+	mapa = p.telas._mapa
+	ok(mapa.is_visible_in_tree() and not mapa.get_global_rect().intersects(p.telas._rodape.get_global_rect()), "no começo do jogo ele também aparece, sem cobrir o rodapé")
+	ok(mapa.quem == p.jogador and mapa.norte().y > MiniMapa.RAIO * 0.99, "quem sai de casa está de costas para o norte")
+	ok(mapa.marcas.call().map(func(i: Dictionary) -> String: return i.icone) == ["vaca", "venda"] and mapa.alvo.call() == p.destino(), "com a vaca, a venda e o destino da vez")
+	p.tem["panela"] = true
+	ok(mapa.marcas.call().size() == 3, "e a cozinha, depois da panela")
+	p.free()
+
+
 func _casa_na_cerca() -> void:
 	print("Casa na cerca e loja")
 	await novo_mundo(true)
