@@ -36,6 +36,7 @@ if grep -E "SCRIPT ERROR|Parse Error|Failed loading" "$T/log" || ! grep -q "lanc
 # os instaladores: o do Windows (.exe) e o do Ubuntu (.deb)
 mkdir "$T/s/lancador/licencas" "$T/s/inst"
 cp "$R/ferramentas/exportar/LICENCAS.txt" "$T/s/lancador/licencas/godot.txt"      # a licença do Godot manda o aviso ir junto
+cp "$R/prototipo/fontes/OFL.txt" "$T/s/lancador/licencas/bricolage-grotesque.txt"
 for f in bowlby-one instrument-sans; do cp "$R/site/estatico/fontes/LICENCA-$f.txt" "$T/s/lancador/licencas/$f.txt"; done
 makensis -V2 -WX -INPUTCHARSET UTF8 "-DVERSAO=$V" "-DDE=$T/s/lancador" "-DRAIZ=$R" "-DSAIDA=$T/s/inst/WheyToAMillion-Instalador.exe" "$R/ferramentas/instalador/windows.nsi" > "$T/nsis" 2>&1 & WIN=$!
 bash "$R/ferramentas/instalador/ubuntu.sh" "$V" "$T/s/lancador" "$T/s/inst/WheyToAMillion-Instalador.deb" || { kill $WIN; exit 1; }
