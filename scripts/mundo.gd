@@ -51,7 +51,7 @@ func _ready() -> void:
 	_apagada = visitando       # a fazenda do outro nunca passa por cima da minha partida
 	ausente = Ausente.new(self)
 	add_child(ausente)
-	ceu = Ceu.new()
+	ceu = CeuMelhorado.new()
 	add_child(ceu)
 	_montar_terreno()
 	paisagem = Paisagem.new()

@@ -89,7 +89,7 @@ var jogador := CharacterBody3D.new()
 var camera := Camera3D.new()
 var paisagem := Paisagem.new()
 var telas: TelasProto
-var ceu := Ceu.new()
+var ceu := CeuMelhorado.new()
 var alvo := ""                # vaca, venda, fogao ou nada
 var robo := false
 var _ultimo_botao := -1

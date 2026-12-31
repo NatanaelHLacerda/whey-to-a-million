@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"prototipo": _prototipo, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa, "porta_casa": _por_dentro_da_casa, "praca": _pracinha}
+	var grupos := {"prototipo": _prototipo, "ceu": _ceu_novo, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa, "porta_casa": _por_dentro_da_casa, "praca": _pracinha}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -616,6 +616,27 @@ func _pracinha() -> void:
 	p.paisagem.praca.conferir()
 	ok(not p.paisagem.praca.enfeites[0].visible, "e abre espaço para a vaca")
 	p.free()
+
+
+func _ceu_novo() -> void:
+	print("Céu")
+	await novo_mundo(true)
+	var c := m.ceu as CeuMelhorado
+	ok(c != null and c._amb.sky.sky_material == c._mat, "a fábrica usa o céu com nuvens")
+	var v := func(nome: String) -> Variant: return c._mat.get_shader_parameter(nome)
+	for h: float in [0.0, 6.0, 9.0, 12.0, 17.5, 18.0, 21.0]:
+		c.atualizar(h)
+		ok(v.call("dir_sol").dot(c._sol.global_basis.z) > 0.999, "%sh: o sol aparece de onde vem a luz dele" % h)
+		ok(v.call("nuvem").get_luminance() > v.call("nuvem_sombra").get_luminance(), "e a nuvem é mais clara do lado do sol")
+	c.atualizar(17.5)
+	ok(v.call("cor_sol").get_luminance() > 0.5 and v.call("brilho") > 0.3, "no fim da tarde o sol é claro e brilha")
+	c.atualizar(12.0)
+	ok(v.call("brilho") == 0.0, "e ao meio-dia o brilho do horizonte some")
+	c.atualizar(0.0)
+	var cedo: Vector2 = v.call("vento")
+	c.atualizar(24.0)
+	var volta: Vector2 = v.call("vento") - cedo
+	ok(volta.is_equal_approx(volta.round()), "as nuvens não pulam à meia-noite")
 
 
 func _mini_mapa() -> void:
@@ -5815,6 +5836,7 @@ func _prototipo() -> void:
 	ok(Rede.no_prototipo and not Rede.ligada() and m._apagada and FileAccess.file_exists(Salvo.arquivo), "com a fazenda guardada, sem gravar por cima, e a rede parada")
 	m.free()
 	var p := Prototipo.new()
+	ok(p.ceu is CeuMelhorado, "o começo do jogo usa o mesmo céu da fábrica")
 	p.robo = true
 	add_child(p)
 	await passos(0.2)

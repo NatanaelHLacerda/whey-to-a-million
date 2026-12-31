@@ -5,7 +5,7 @@ const OLHO := [[Vector3(38, 3.6, -2), Vector3(50, 1.4, -10)], [Vector3(39, 3.4, 
 
 
 func _ready() -> void:
-	var ceu := Ceu.new()
+	var ceu := CeuMelhorado.new()
 	add_child(ceu)
 	ceu.atualizar(10.0)
 	var p := Paisagem.new()
