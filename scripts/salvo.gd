@@ -228,7 +228,7 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 		d.vacas.append(_campos(v, VACA).merged(_corpo(v)).merged({"na_mao": v.segurado and v.cercado == null}))
 	d.pecas = []
 	for p: Peca in mundo.pecas + ([j.movendo] if j.movendo else []):
-		var q := _campos(p, PECA_SIMPLES if p.tipo in Dados.POR_METRO else PECA)
+		var q: Dictionary = {"tipo": p.tipo, "celula": p.celula, "giro": p.giro, "ramos": p.ramos} if p.tipo in Dados.POR_METRO else _campos(p, PECA)      # os de PECA_SIMPLES, na mesma ordem: são milhares
 		if p == j.movendo:       # na mão do jogador: volta para onde estava
 			q.celula = j._orig[0]
 			q.giro = j._orig[1]
