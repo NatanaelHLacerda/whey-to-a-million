@@ -403,8 +403,16 @@ static func coluna(t: String) -> float:
 	return -0.5 if Dados.PECAS[t].tam.x == 2 else 0.0
 
 
-## Cada bocal, no mapa: a célula da máquina, a célula de fora, o que passa e se sai ou entra.
+var _bocais: Array[Dictionary] = []
+var _bocais_em := Vector3i.MAX      # a célula e o giro em que eles foram calculados
+
+
+## Cada bocal, no mapa: a célula da máquina, a célula de fora, o que passa e se sai ou entra. Quem recebe só lê.
 func encaixes() -> Array[Dictionary]:
+	var aqui := Vector3i(celula.x, celula.y, giro)
+	if aqui == _bocais_em:
+		return _bocais
+	_bocais_em = aqui
 	var l: Array[Dictionary] = []
 	var t: Vector2i = Dados.PECAS[tipo].tam
 	var f := Vector2(0, -1).rotated(giro * PI / 2.0)
@@ -412,6 +420,7 @@ func encaixes() -> Array[Dictionary]:
 	for lado: String in Dados.ENCAIXES.get(tipo, {}):
 		var s := -1.0 if lado == "entra" else 1.0
 		l.append({"dentro": Vector2i((p + f * s * (t.y / 2.0 - 0.5)).floor()), "fora": Vector2i((p + f * s * (t.y / 2.0 + 0.5)).floor()), "sai": lado == "sai", "passa": Dados.ENCAIXES[tipo][lado]})
+	_bocais = l
 	return l
 
 
