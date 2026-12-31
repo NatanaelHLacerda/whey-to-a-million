@@ -13,6 +13,7 @@ const PATIO := Color("b5764f")      # a terra batida da fazenda
 const TERRA := Color("dcc096")
 const MILHO := Color("b9a03c")
 const CERCA := Color("f3e6c8")
+const PRACA := Color("a9a294")
 const TELHADO := Color("9c4a34")
 const ESCURO := Color("1d2a30")
 const CORES := {"cercado": Color("d9c08a"), "alimentador": Color("b98a4a"), "esteira": Color("4b565c"), "rapida": Color("35596b"),
@@ -94,11 +95,15 @@ func _pintar_chao() -> void:
 	_chao.draw_rect(Rect2(-126, -43, 65, 85), MILHO)
 	_chao.draw_rect(Rect2(-c, -c, c * 2.0, c * 2.0), PATIO)
 	_chao.draw_rect(Rect2(-4, -11, 236, 4), TERRA)
+	var qual: int = patente.call() if patente.is_valid() else 0
+	var praca := _no_plano(Praca.CENTRO)
+	_chao.draw_circle(praca, Praca.RAIOS[qual], PRACA)
+	_chao.draw_arc(praca, Praca.RAIOS[qual], 0, TAU, 32, PRACA.lightened(0.4), 0.5)
 	for p: Array in pecas.call():
 		_chao.draw_rect(p[0], p[1])
 	# a cerca, com o vão do portão na estrada
 	_chao.draw_polyline(PackedVector2Array([Vector2(c, -14), Vector2(c, -c), Vector2(-c, -c), Vector2(-c, c), Vector2(c, c), Vector2(c, -4)]), CERCA, 0.8)
-	var casa := Paisagem.casa_em(patente.call() if patente.is_valid() else 0)
+	var casa := Paisagem.casa_em(qual)
 	_chao.draw_rect(casa, TELHADO)
 	_chao.draw_line(Vector2(casa.position.x, casa.get_center().y), Vector2(casa.end.x, casa.get_center().y), TELHADO.lightened(0.25), 0.6)
 
@@ -109,7 +114,7 @@ func _pintar_cima() -> void:
 	var m := _meio()
 	_cima.draw_arc(m, RAIO, 0, TAU, 72, ESCURO, 7.0, true)
 	_cima.draw_arc(m, RAIO - 3.5, 0, TAU, 72, Color(1, 1, 1, 0.35), 1.0, true)
-	for i: Dictionary in marcas.call():
+	for i: Dictionary in [{"pos": Praca.CENTRO, "icone": "praca", "cor": Color("3f8f6a"), "preso": true}] + marcas.call():
 		var p := no_mapa(i.pos)
 		if p.length() > BEIRA:
 			if not i.preso:
@@ -151,6 +156,11 @@ func _icone(p: Vector2, qual: String, cor: Color) -> void:
 			_cima.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -7), p + Vector2(7, -1), p + Vector2(-7, -1)]), b)
 			_cima.draw_rect(Rect2(p + Vector2(-5, -1), Vector2(10, 6)), b)
 			_cima.draw_rect(Rect2(p + Vector2(-1.5, 1), Vector2(3, 4)), cor)
+		"praca":      # uma fonte
+			_cima.draw_line(p + Vector2(0, 4), p + Vector2(0, -5), b, 2.0)
+			_cima.draw_arc(p + Vector2(-3, -2), 3.0, PI, TAU, 8, b, 1.6, true)
+			_cima.draw_arc(p + Vector2(3, -2), 3.0, PI, TAU, 8, b, 1.6, true)
+			_cima.draw_rect(Rect2(p + Vector2(-6, 3), Vector2(12, 3)), b)
 		"venda":
 			_letra(p, "$", 15, b)
 		"vaca":

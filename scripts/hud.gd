@@ -1544,7 +1544,9 @@ func _process(dt: float) -> void:
 		_pintar_dia()
 		_pintar_visita()
 		_passar_avisos(dt)
-		_dica.visible = false
+		_dica.visible = mundo.jogador.na_porta() and not _janela_aberta()
+		if _dica.visible:
+			_dica.text = mundo.jogador.dica()
 		_chama.visible = false
 		_feita.visible = false
 		return

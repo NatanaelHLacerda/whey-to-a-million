@@ -85,6 +85,8 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 ### Nas duas partes
 
 - Mini mapa redondo no canto de baixo, à direita: o jogador fica no centro, o mapa gira com ele e o N na borda mostra o norte, que é o lado da casa. O que está longe fica preso na borda, na direção certa. O código é `scripts/mini_mapa.gd`
+- A casa por dentro: de frente para a porta, **E** entra e sai. Quarto, sala e cozinha, uma versão por patente, com o nome da fazenda na parede. Fica em `scripts/interior.gd`
+- Pracinha no meio da fazenda, que muda com a patente. Não ocupa lugar na grade: o enfeite embaixo de uma peça some até ela sair. Fica em `scripts/praca.gd`, ao lado do centro exato, onde nasce a fábrica do começo
 
 ### No começo
 

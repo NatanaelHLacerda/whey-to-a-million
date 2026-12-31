@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"prototipo": _prototipo, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa}
+	var grupos := {"prototipo": _prototipo, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa, "porta_casa": _por_dentro_da_casa, "praca": _pracinha}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -466,6 +466,158 @@ func _mira() -> void:
 
 
 ## A casa fica na cerca, com 30% para dentro, e a loja só abre perto dela.
+## Anda em linha reta, com as colisões, por tantos segundos.
+func _andar_reto(quem: CharacterBody3D, dir: Vector3, seg: float) -> void:
+	for i in roundi(seg * 60.0):
+		quem.velocity = dir * 5.0 + Vector3(0, -2, 0)
+		quem.move_and_slide()
+
+
+func _por_dentro_da_casa() -> void:
+	print("A casa por dentro")
+	await novo_mundo(true)
+	var j: Jogador = m.jogador
+	var ps: Paisagem = m.paisagem
+	for n in 4:
+		ps.promover(n)
+		j.set_physics_process(false)
+		j.global_position = ps.porta() + Vector3(0, 0.1, 1.2)
+		j.rotation.y = PI
+		ok(not j.na_porta(), "patente %d: de costas para a porta, nada" % n)
+		j.rotation.y = 0.0
+		j.alvo = null
+		ok(j.na_porta() and "Entrar em casa" in j.dica(), "de frente, a dica aparece")
+		j.interagir()
+		var corpo: Rect2 = Interior.CORPO[n]
+		var sala := Rect2(corpo.position + Vector2(ps._casa.position.x, ps._casa.position.z), corpo.size)
+		var onde := func() -> Vector2: return Vector2(j.global_position.x, j.global_position.z)
+		ok(ps.dentro and sala.has_point(onde.call()) and not ps._casa.get_child(0).visible, "o E entra, e o modelo de fora sai da frente")
+		await passos(0.1)
+		var fugiu := []
+		var de := j.global_position
+		for a in 12:
+			j.global_position = de
+			_andar_reto(j, Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 12.0), 6.0)
+			_andar_reto(j, Vector3.FORWARD.rotated(Vector3.UP, a * TAU / 12.0 + 1.9), 6.0)
+			if not sala.has_point(onde.call()) or absf(j.global_position.y - Interior.PISO[n]) > 0.15:
+				fugiu.append([a, j.global_position])
+		ok(fugiu.is_empty(), "ninguém atravessa as paredes, o piso nem sobe nos móveis %s" % [fugiu])
+		# dá para chegar aos três cômodos
+		var x_quarto: float = Interior.DIVISAS[n][0] + ps._casa.position.x - 0.8
+		j.global_position = de
+		_andar_reto(j, Vector3.LEFT, 4.0)
+		var quarto: bool = j.global_position.x < x_quarto
+		j.global_position = de
+		_andar_reto(j, Vector3.RIGHT, 4.0)
+		ok(quarto and j.global_position.x > Interior.COZINHA[n] + ps._casa.position.x + 0.3, "o quarto e a cozinha têm passagem")
+		ok(m.na_loja(), "a loja abre de dentro de casa")
+		j.global_position = de
+		j.rotation.y = 0.0
+		ok(not j.na_porta(), "olhando para a sala, o E não sai")
+		j.rotation.y = PI
+		ok("Sair de casa" in j.dica(), "de frente para a porta, a dica é sair")
+		j.interagir()
+		ok(not ps.dentro and ps._interior == null and ps._casa.get_child(0).visible and not Paisagem.casa_em(n).has_point(onde.call()) and j.global_position.z < Paisagem.casa_em(n).end.y + 1.5, "o E sai na frente da porta, e a casa volta a ser a de fora")
+		await passos(0.05)
+	# de mãos ocupadas
+	j.rotation.y = 0.0
+	j.construindo = "maquina"
+	ok(not j.na_porta(), "com uma peça na mão, o E não entra")
+	j.construindo = ""
+	# a casa cresce com o jogador dentro
+	await novo_mundo(true)
+	j = m.jogador
+	ps = m.paisagem
+	ps.passar_porta(j, "Ana")
+	ok("Fazenda de\nAna" in ps._interior.find_children("*", "Label3D", true, false).map(func(l: Label3D) -> String: return l.text), "o quadro da sala tem o nome do dono")
+	ps.promover(2)
+	m._sair_da_casa()
+	ok(not ps.dentro and not Paisagem.casa_em(2).has_point(Vector2(j.position.x, j.position.z)), "se a casa muda de patente, quem está dentro vai para a frente dela")
+	# salvar lá dentro
+	await novo_mundo(true)
+	m.paisagem.passar_porta(m.jogador)
+	m.salvar()
+	m.free()
+	_abrir_jogo()
+	m.hud.continuar()
+	await passos(0.1)
+	ok(not m.paisagem.dentro and not Paisagem.casa_em(0).has_point(Vector2(m.jogador.position.x, m.jogador.position.z)), "quem salva dentro de casa volta na frente da porta")
+	m.free()
+	# no começo do jogo
+	var p := Prototipo.new()
+	p.robo = true
+	add_child(p)
+	await passos(0.1)
+	p.jogador.global_position = p.paisagem.porta() + Vector3(0, 0.1, 1.0)
+	p.jogador.rotation.y = 0.0
+	p._mirar()
+	ok(p.alvo == "porta" and p.telas._comandos() == [["E", "Entrar em casa"]], "no começo do jogo, a porta também abre")
+	p.usar()
+	p._mirar()
+	ok(p.paisagem.dentro and p.alvo == "", "e o E entra")
+	var salvo := Guardado.fotografar(p)
+	p.jogador.rotation.y = PI
+	p._mirar()
+	ok(p.telas._comandos() == [["E", "Sair de casa"]], "e sai")
+	p.usar()
+	ok(not p.paisagem.dentro, "pela mesma porta")
+	Guardado.por(p, salvo)
+	ok(not Paisagem.casa_em(0).has_point(Vector2(p.jogador.position.x, p.jogador.position.z)), "quem salvou lá dentro volta do lado de fora")
+	p.jogador.global_position = Vector3(0, 0.1, -42)
+	_andar_reto(p.jogador, Vector3.FORWARD, 5.0)
+	ok(p.jogador.global_position.z > Paisagem.casa_em(0).end.y - 0.1, "e ninguém atravessa a casa por fora")
+	p.free()
+
+
+func _pracinha() -> void:
+	print("Pracinha")
+	await novo_mundo(true)
+	var ps: Paisagem = m.paisagem
+	var j: Jogador = m.jogador
+	var viu := []
+	for n in 4:
+		ps.promover(n)
+		var pr := ps.praca
+		pr.conferir()
+		viu.append([pr.enfeites.size(), pr.find_children("*", "MeshInstance3D", true, false).size()])
+		ok(pr.patente == n and pr.enfeites.all(func(e: StaticBody3D) -> bool: return e.visible), "patente %d: a praça muda e aparece inteira com a fábrica do começo" % n)
+		ok(m.pecas.all(func(p: Peca) -> bool: return Rect2(p.area()).get_center().distance_to(Vector2(Praca.CENTRO.x, Praca.CENTRO.z)) > Praca.RAIOS[n]), "sem encostar nas máquinas")
+		await passos(0.05)
+		j.global_position = Praca.CENTRO + Vector3(0, 0.1, Praca.RAIOS[n] * 0.62)
+		_andar_reto(j, Vector3.FORWARD, 3.0)
+		ok(absf(j.global_position.z) > 0.4 or absf(j.global_position.x - Praca.CENTRO.x) > 0.4, "e o jogador não atravessa o meio dela")
+	ok(viu[0][1] < viu[1][1] and viu[1][1] < viu[2][1] and viu[2][1] < viu[3][1], "cada patente tem mais que a anterior %s" % [viu])
+	# construir em cima
+	j.global_position = Vector3(20, 0.1, 20)
+	Partida.saldo = 1e6
+	var cel := Vector2i(roundi(Praca.CENTRO.x) - 1, -1)
+	ok(m.pode_colocar("maquina", cel, 0), "dá para construir em cima da praça")
+	var antes: int = m.pecas.size()
+	var maq: Peca = m.colocar("maquina", cel, 0)
+	ps.praca.conferir()
+	var some := ps.praca.enfeites.filter(func(e: StaticBody3D) -> bool: return not e.visible)
+	ok(m.pecas.size() == antes + 1 and some == [ps.praca.enfeites[0]] and some[0].collision_layer == 0, "a fonte sai da frente da máquina, e o resto fica")
+	m.demolir(maq) if m.has_method("demolir") else m._tirar_do_mapa(maq)
+	j.global_position = Praca.CENTRO + Vector3(0, 0.1, 0)
+	ps.praca.conferir()
+	ok(not some[0].visible, "sem a máquina, a fonte não volta em cima do jogador")
+	j.global_position = Vector3(20, 0.1, 20)
+	ps.praca.conferir()
+	ok(some[0].visible and some[0].collision_layer == Praca.CAMADA, "e volta quando ele sai")
+	ok(Produto.BATE & Praca.CAMADA == 0 and m.vacas[0].collision_mask & Praca.CAMADA == 0, "os potes e as vacas passam por ela")
+	m.free()
+	var p := Prototipo.new()
+	p.robo = true
+	add_child(p)
+	await passos(0.1)
+	p.paisagem.praca.conferir()
+	ok(p.paisagem.praca.patente == 0 and p.paisagem.praca.enfeites.all(func(e: StaticBody3D) -> bool: return e.visible), "no começo do jogo, ela é a mais simples")
+	p._curral.position = Praca.CENTRO
+	p.paisagem.praca.conferir()
+	ok(not p.paisagem.praca.enfeites[0].visible, "e abre espaço para a vaca")
+	p.free()
+
+
 func _mini_mapa() -> void:
 	print("Mini mapa")
 	await novo_mundo(true)

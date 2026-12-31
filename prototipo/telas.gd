@@ -243,6 +243,8 @@ func _comandos() -> Array:
 	var f := jogo.ferramenta
 	var cs := []
 	match jogo.alvo:
+		"porta":
+			return [["E", "Sair de casa" if jogo.paisagem.dentro else "Entrar em casa"]]
 		"vaca":
 			if f == "corda":
 				return [["E", "Levar a vaca para outro lugar"], ["1", "Balde"]]

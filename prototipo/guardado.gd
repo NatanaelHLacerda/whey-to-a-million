@@ -64,6 +64,6 @@ static func por(j: Prototipo, d: Dictionary) -> void:
 		if d.has(c):
 			j.set(c, d[c].duplicate(true) if d[c] is Dictionary or d[c] is Array else d[c])
 	j.diario.assign(d.get("diario", []))
-	j.jogador.position = d.lugar
+	j.jogador.position = Paisagem.fora_da_casa(d.lugar)
 	j.jogador.rotation.y = d.giro
 	j._curral.transform = d.vaca
