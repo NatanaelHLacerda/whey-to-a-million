@@ -13,6 +13,7 @@ A ordenha à mão, da primeira vaca até a primeira ordenhadeira. Nasceu como o 
 | `robo.gd`, `robo.tscn` | Joga sozinho, para medir o tempo |
 | `fotos.gd`, `olhar.gd` | Ferramentas do Pedro para fotografar e olhar a cena |
 | `ceu_melhorado.gd`, `ceu_melhorado.gdshader` | As nuvens e o pôr do sol. A fábrica usa os mesmos arquivos |
+| `../scripts/som.gd`, `../sons/` | Os sons, com o alcance de cada um. O volume fica na pausa. Do nosso lado: o protótipo do Pedro ainda não tem som |
 | `ORIGEM.txt` | O commit do Pedro que está aqui. O script dele lê e atualiza |
 
 ## Trazer uma versão nova do Pedro

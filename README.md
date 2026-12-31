@@ -77,7 +77,7 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 | Z, X | Abrir ou não a porta para quem tocou a campainha |
 | C | Falas prontas para quem está na mesma fazenda |
 | N | Ligar ou desligar o microfone |
-| O | Preferências: voz geral, microfone, volume e quem silenciar |
+| O | Preferências: sons do jogo, voz geral, microfone, volume e quem silenciar |
 | Esc | Menu, e salva a partida. Mostra a produção e o gargalo, e sai da conta |
 
 ## O que já funciona
@@ -121,6 +121,7 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 - Sem pausa: a fábrica continua com o menu aberto (Esc), nas telas de prêmio e com o jogo minimizado
 - Visitas (tecla V): lista das fazendas, com quem está em cada uma. Os jogadores se veem como personagens, ao vivo, e conversam por falas prontas. Toda fazenda de quem tem nome recebe visitas; o dono pode pôr campainha ou senha, de 5 a 20 letras. A visita só anda e olha
 - Movimento ao vivo nas visitas, 30 vezes por segundo, por uma máquina própria. Ao lado do nome de cada pessoa aparece o atraso com que ela é vista. Se a máquina cair, o jogo volta a uma vez por segundo
+- Sons: cada um sai do lugar da coisa que o faz e some com a distância (vaca 22 m, leite 8 m, esteira 9 m, caminhão 30 m). No máximo 8 sons curtos ao mesmo tempo, uma vaca e uma esteira por vez, e tudo baixa quando alguém fala. Os alcances, volumes e limites ficam na tabela no alto de `scripts/som.gd`; a origem e a licença de cada arquivo, em `sons/ORIGEM.md`
 - Voz nas visitas: microfone aberto para quem está a até 10 metros, saindo de onde o personagem está. Na primeira vez o jogo pergunta a idade; menor de idade começa com a voz desligada
 - Site que vende o jogo por Pix (R$ 19,90) e dá um cupom, que também pode ser presente. O instalador para Windows e para Ubuntu põe o lançador, que baixa, atualiza e desinstala o jogo. O download pede o cupom, e o jogo pede a conta: veja `site/LEIA-ME.md`
 - Atualização obrigatória: quando a versão nova está no ar, o servidor recusa as antigas. O jogo salva, para e pede para atualizar; o botão Atualizar agora baixa a versão nova, troca os arquivos e abre de novo, com ou sem o lançador

@@ -424,6 +424,16 @@ func pausa() -> void:
 		_botao(h, m[0], Estilo.AZUL, func() -> void:
 			jogo.sensibilidade = clampf(jogo.sensibilidade + m[1], 0.25, 4.0)
 			t.text = "Mouse: %d%%" % roundi(jogo.sensibilidade * 100.0))
+	var hs := HBoxContainer.new()
+	hs.add_theme_constant_override("separation", 12)
+	v.add_child(hs)
+	var s := Estilo.texto(hs, "Sons: %d%%" % roundi(Rede.volume_sons * 100.0), 20, Estilo.TINTA, true)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for m: Array in [["  -  ", -0.2], ["  +  ", 0.2]]:
+		_botao(hs, m[0], Estilo.AZUL, func() -> void:
+			Rede.volume_sons = clampf(Rede.volume_sons + m[1], 0.0, 1.0)
+			Rede.gravar()
+			s.text = "Sons: %d%%" % roundi(Rede.volume_sons * 100.0))
 	_botao(v, "Speed run, ranking e conta", Estilo.AZUL, jogo.sair)
 	_botao(v, "Recomeçar do zero", Color("8a5a00"), confirmar)
 	jogo.guardar()

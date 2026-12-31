@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos das regras do GDD.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- economia
-## Grupos: registro, casa, semquebra, quadrados, mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, modos, modosnuvem, voz
+## Grupos: som, registro, casa, semquebra, quadrados, mira, leite, ausente, economia, manual, linha, terreno, falhas, cronometro, compra, curvas, skills, quedas, docas, salvamento, reabrir, alimentador, rapida, caminhoes, brechas, duplas, missoes, ranking, visitas, vizinha, consertos, janelas, codigo, conta, contas, nuvem, modos, modosnuvem, voz
 ## Os grupos registro, ranking, visitas, vizinha, codigo, conta, contas, nuvem, modosnuvem e voz sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"prototipo": _prototipo, "ceu": _ceu_novo, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa, "porta_casa": _por_dentro_da_casa, "praca": _pracinha}
+	var grupos := {"prototipo": _prototipo, "ceu": _ceu_novo, "som": _som, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa, "porta_casa": _por_dentro_da_casa, "praca": _pracinha}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -616,6 +616,101 @@ func _pracinha() -> void:
 	p.paisagem.praca.conferir()
 	ok(not p.paisagem.praca.enfeites[0].visible, "e abre espaço para a vaca")
 	p.free()
+
+
+## Cada som sai do lugar dele, some com a distância e nunca passa do limite.
+func _som() -> void:
+	print("Sons")
+	await novo_mundo(true)
+	var s := Som.eu()
+	await passos(0.3)
+	for n: String in Som.SONS:
+		ok(Som.SONS[n].arquivos.all(func(a: String) -> bool: return s._abrir(a) != null), "os arquivos de \"%s\" existem" % n)
+	ok(Som.FUNDO.keys().all(func(n: String) -> bool: return s._abrir(n + ".ogg").loop), "os sons de fundo repetem")
+	var calar := func() -> void:
+		for t in s._vozes:
+			t.stop()
+		s._ultimo.clear()
+	var o := s._ouvido()
+	for n: String in ["vaca", "jato", "moeda", "partida"]:
+		var a: float = Som.SONS[n].alcance
+		calar.call()
+		var longe := Som.aqui(n, o + Vector3(a + 0.5, 0, 0))
+		var perto := Som.aqui(n, o + Vector3(a - 0.5, 0, 0))
+		ok(not longe and perto, "\"%s\" só toca a menos de %d m" % [n, a])
+	ok(s._vozes.all(func(t: AudioStreamPlayer3D) -> bool: return not t.playing or t.max_distance > 0.0), "todo som do mundo tem um alcance")
+	calar.call()
+	for i in 50:
+		s._ultimo.clear()
+		for n: String in ["jato", "por", "tirar", "vaca", "passo", "moeda", "despejar", "partida"]:
+			Som.aqui(n, o)
+	var t := s.tocando()
+	ok(t.size() <= Som.VOZES and t.count("vaca") == 1 and t.count("jato") <= 2, "400 pedidos de uma vez: %d sons, uma vaca só" % t.size())
+	ok("moeda" in t, "com tudo ocupado, o som importante entra no lugar do passo")
+	calar.call()
+	ok(Som.aqui("vaca", o) and not Som.aqui("vaca", o), "a mesma coisa não repete colada")
+	# a volta contínua: 200 esteiras são um som só, o da mais perto
+	calar.call()
+	var fila: Array[Node3D] = []
+	for i in 200:
+		var e := Node3D.new()
+		m.add_child(e)
+		e.global_position = o + Vector3(4.0 + i, 0, 0)
+		fila.append(e)
+		Som.fonte(e, "esteira")
+	await passos(0.6)
+	ok(s.tocando().count("esteira") == 1 and s._voltas.esteira[0][1] == fila[0], "200 esteiras: um som, na mais perto")
+	var t0 := Time.get_ticks_usec()
+	for i in 20:
+		s._escolher()
+	var ms := (Time.get_ticks_usec() - t0) / 20000.0
+	ok(ms < 1.0, "escolher entre 200 esteiras leva %.2f ms, 5 vezes por segundo" % ms)
+	for e in fila:
+		e.global_position.x += 30.0
+	await passos(1.2)
+	ok(s.tocando().count("esteira") == 0, "longe de todas, a esteira para")
+	for e in fila:
+		e.free()
+	await passos(0.4)
+	ok(s._fontes.esteira.all(func(f: Array) -> bool: return is_instance_valid(f[0])), "o que foi demolido sai da lista")
+	# o caminhão
+	m.caminhao.potes = 10
+	m.jogador.position = m.caminhao.position + Vector3(0, 0.1, 6)
+	await passos(0.3)
+	calar.call()
+	m.caminhao.despachar()
+	await passos(0.6)
+	ok("partida" in s.tocando() and "motor" in s.tocando(), "o caminhão que sai liga o motor")
+	await passos(6.0)
+	ok(not "motor" in s.tocando(), "e some na estrada")
+	# o fundo
+	Som.ambiente(12.0)
+	s._passar_fundo(5.0)
+	ok(s._fundo.passaros.volume_linear > 0.0 and s._fundo.grilos.volume_linear == 0.0, "de dia, pássaros")
+	Som.ambiente(0.0)
+	s._passar_fundo(5.0)
+	ok(s._fundo.passaros.volume_linear == 0.0 and s._fundo.grilos.volume_linear > 0.0, "de noite, grilos")
+	var fora: float = s._fundo.vento.volume_linear
+	Som.ambiente(0.0, true)
+	s._passar_fundo(5.0)
+	ok(s._fundo.vento.volume_linear < fora * 0.5, "dentro de casa, o fundo fica baixo")
+	# o volume
+	var antes: float = Rede.volume_sons
+	Rede.volume_sons = 0.0
+	s._volumes(0.1)
+	ok(AudioServer.is_bus_mute(AudioServer.get_bus_index("Sons")), "com o volume em zero, nada soa")
+	Rede.volume_sons = 0.35
+	Rede.gravar()
+	Rede.volume_sons = 1.0
+	Rede.carregar()
+	ok(is_equal_approx(Rede.volume_sons, 0.35), "o volume escolhido fica salvo")
+	Rede.volume_sons = antes
+	Rede.gravar()
+	var b := Button.new()
+	for i in 3:
+		Estilo.botao(b, Color.RED)
+	ok(b.pressed.get_connections().size() == 1, "o botão repintado clica uma vez só")
+	b.free()
 
 
 func _ceu_novo() -> void:
