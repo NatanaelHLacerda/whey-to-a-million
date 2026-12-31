@@ -18,7 +18,7 @@ const FORA := {
 	"partida": ["jogando", "visitando", "pondo_em_dia", "hora_do_teste", "_gastos", "_gasto_t"],
 	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "nivel", "_modelo", "_niveis", "_volante", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta", "_bocais", "_bocais_em", "_frente", "_frente_giro"],
 	"vaca": ["cercado", "segurado", "postos", "_anima", "_ritmo"],
-	"produto": ["segurado", "espera", "trilho", "onde"],
+	"produto": ["segurado", "espera", "trilho", "onde", "anda"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
 	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "_na_marreta", "_realce", "_quadros", "_quadros_de", "_golpes", "_derrubou", "vista", "corpo", "_fora"],
 }

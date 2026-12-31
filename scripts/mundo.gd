@@ -6,6 +6,7 @@ const EMPURRA := 0.25                       # m/s por passo, só na emenda das c
 const NO_TRILHO := 0.81                    # altura do meio do pote em pé na esteira
 const ATRAS_DA_FILA := 0.44                # mais perto que isto de um pote parado, para também
 const NO_VAO := 0.4                        # o vão que o pote no trilho guarda do que anda na frente
+const DECIDE_A_CADA := 3                   # passos entre uma decisão e outra do pote no trilho e do que espera na fila
 const ALTURA_PULO := 3.2                    # o produto que cai cercado de peças passa por cima delas
 const VIA := Rect2i(-4, -11, 54, 4)        # rua do caminhão: não dá para construir
 const CASA := Rect2i(-17, -50, 34, 5)      # o lugar da casa na maior patente, guardado desde o começo
@@ -360,7 +361,8 @@ func _physics_process(dt: float) -> void:
 		c.passo(dt)
 	for e: Peca in docas:
 		e.travar_ponta(docas[e].fora)
-	_recolher_perdidos()
+	if _passo_esteira == 0:
+		_recolher_perdidos()
 	if not visitando:
 		_avisar_racao(dt)
 		_ver_missao(dt)
@@ -439,26 +441,37 @@ func planta() -> Array:
 
 # ------------------------------------------------------------------ esteiras e perdidos
 
+var _passo_esteira := 0
+
 ## A esteira puxa o produto para o meio dela. Nas curvas, 1 em cada 20 escorrega e cai.
 ## No meio do caminho o pote anda no trilho, sem física. Ela vale na ponta, na queda, na mão e no pote deitado.
 func _centralizar_na_esteira(dt := 1.0 / 60.0) -> void:
+	_passo_esteira = (_passo_esteira + 1) % DECIDE_A_CADA
+	var decide := _passo_esteira == 0
 	var fora := 0
 	var fila := {}      # célula -> potes parados nela. Cresce do caminhão para trás, um pote por passo
 	var em := {}        # célula -> todos os potes nela, na altura da esteira
-	for p in produtos:
-		p.onde = p.global_position
+	for p: Produto in produtos if decide else []:
+		if not p.trilho or not p.freeze:
+			p.onde = p.global_position
 		if p.onde.y >= 0.65 and p.onde.y <= 1.1 and not p.segurado:
 			var c := Vector2i(floori(p.onde.x), floori(p.onde.z))
 			em.get_or_add(c, []).append(p)
 			if p.espera:
 				fila.get_or_add(c, []).append(p)
 	for p in produtos:
-		var pos := p.onde
 		if p.trilho:
+			if p.freeze and not decide:
+				p.onde += p.anda
+				p.global_position = p.onde
+				continue
 			if p.freeze and _no_trilho(p, em, dt):
 				continue
 			p.trilho = false
-			pos = p.global_position
+		elif p.espera and p.freeze and not decide:
+			continue
+		var pos := p.global_position
+		p.onde = pos
 		if p.espera and not _espera(p, fila):
 			p.espera = false
 			p.freeze = false
@@ -489,12 +502,14 @@ func _centralizar_na_esteira(dt := 1.0 / 60.0) -> void:
 			p.angular_velocity = Vector3.ZERO
 			p.freeze = true
 			continue
-		if _cabe_no_trilho(p, e):
+		if decide and _cabe_no_trilho(p, e):
 			p.trilho = true
 			p.freeze = true
 			p.global_transform = Transform3D(Basis(Vector3.UP, p.global_rotation.y), Vector3(pos.x, NO_TRILHO, pos.z))
 			p.onde = p.global_position
-			continue
+			if _no_trilho(p, em, dt):      # já anda neste passo: um passo perdido por pote tirava 6% da esteira rápida
+				continue
+			p.trilho = false
 		if p.sleeping:
 			continue
 		_ver_curva(p, e)
@@ -559,6 +574,8 @@ func _no_trilho(p: Produto, em: Dictionary, dt: float) -> bool:
 		p.freeze = false
 		p.linear_velocity = f * vel
 		return false
+	var avanca := vel * dt
+	p.anda = Vector3.ZERO
 	for c: Vector2i in [cel, cel + Vector2i(roundi(f.x), roundi(f.z))]:
 		for q: Produto in em.get(c, []):
 			if q == p or q.caindo:
@@ -566,20 +583,23 @@ func _no_trilho(p: Produto, em: Dictionary, dt: float) -> bool:
 			var dx := q.onde.x - pos.x
 			var dz := q.onde.z - pos.z
 			var perto := dx * dx + dz * dz
-			if perto >= ATRAS_DA_FILA * ATRAS_DA_FILA:
+			if perto >= 0.36:
 				continue
 			var adiante := dx * f.x + dz * f.z
-			if q.espera and adiante > 0.05:      # entra na fila
-				p.espera = true
-				p.trilho = false
-				return true
+			if q.espera and adiante > 0.05:
+				if perto < ATRAS_DA_FILA * ATRAS_DA_FILA:      # entra na fila
+					p.espera = true
+					p.trilho = false
+					return true
+				avanca = minf(avanca, (sqrt(perto) - ATRAS_DA_FILA + 0.01) / DECIDE_A_CADA)      # chega sem passar do ponto
+				continue
 			if perto < NO_VAO * NO_VAO and (adiante > 0.0 or adiante == 0.0 and q.get_instance_id() < p.get_instance_id()):
 				return true      # espera o da frente andar
 	var lado := f.cross(Vector3.UP)
 	var falta := (e.position - pos).dot(lado)
-	pos += f * vel * dt + lado * clampf(falta * 5.0, -1.2, 1.2) * dt
-	p.onde = pos
-	p.global_position = pos
+	p.anda = f * avanca + lado * clampf(falta * 5.0, -1.2, 1.2) * dt
+	p.onde = pos + p.anda
+	p.global_position = p.onde
 	return true
 
 
