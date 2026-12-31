@@ -4,7 +4,7 @@ Jogo de fazenda e fábrica em primeira pessoa. Comece com uma vaca, um balde e u
 
 ![A fábrica](docs/imagens/fabrica.jpg)
 
-Este texto descreve a versão 0.37.0. O jogo ainda está em desenvolvimento, e tem duas partes:
+Este texto descreve a versão 0.38.0. O jogo ainda está em desenvolvimento, e tem duas partes:
 
 | Parte | O que é | Onde fica |
 |---|---|---|
