@@ -65,8 +65,14 @@ func area() -> Rect2i:
 	return Rect2i(celula, tamanho(tipo, giro))
 
 
+var _frente := Vector3.ZERO
+var _frente_giro := 1 << 30      # o giro para o qual ela foi calculada
+
 func frente() -> Vector3:
-	return Vector3(0, 0, -1).rotated(Vector3.UP, -giro * PI / 2.0)
+	if giro != _frente_giro:
+		_frente_giro = giro
+		_frente = Vector3(0, 0, -1).rotated(Vector3.UP, -giro * PI / 2.0)
+	return _frente
 
 
 func posicionar(cel: Vector2i, g: int) -> void:

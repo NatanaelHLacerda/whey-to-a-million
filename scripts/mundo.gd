@@ -520,6 +520,8 @@ func _espera(p: Produto, fila: Dictionary) -> bool:
 	var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z)))
 	if not e or not e.tipo in Dados.ESTEIRAS or pos.y < 0.65 or pos.y > 1.1:
 		return false
+	if fila.is_empty() and not docas.has(e):
+		return false
 	var f := e.frente()
 	if docas.has(e) and docas[e].fora and (pos - e.position).dot(f) > 0.2:
 		return true
