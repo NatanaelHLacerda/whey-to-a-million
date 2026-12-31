@@ -5411,6 +5411,47 @@ func _modos_com_servidor() -> void:
 	m.hud._fazendas._linha(f.merged({"modo": "corrida"}, true))
 	linha = m.hud._fazendas._lista.get_child(-1)
 	ok("SPEED RUN" in _textos(linha) and not "Ouro" in _textos(linha), "a do Speed run aparece sem patente")
+	await _entrada_com_servidor()
+
+
+## O jogo abre sem passar pelo menu, com a conta e o servidor respondendo.
+func _entrada_com_servidor() -> void:
+	var cenas := []
+	var de_antes := Rede.abrir_cena
+	Rede.abrir_cena = func(c: String) -> void: cenas.append(c)
+	_computador("d")
+	await Rede.escolher("Ivo", false)
+	await _entrar_na_conta("ivo", "7".repeat(64))
+	await _abrir_entrando("d", cenas)
+	ok(cenas == ["res://prototipo/jogo.tscn"] and Rede.na_conta() and Rede.comeco_de == Rede.jogador(), "conta sem fazenda: o jogo abre no começo")
+	Rede.no_prototipo = false
+	cenas.clear()
+	await _no_computador("d")
+	await _escolher("livre")
+	await _jogar(300, 9_000.0)
+	ok((await _conta_tem("livre")).fat > 0.0, "preparo: a conta passa a ter uma fazenda")
+	var numero := Partida.numero
+	_computador("e", false)
+	await _entrar_na_conta("ivo", "8".repeat(64))
+	await _abrir_entrando("e", cenas)
+	ok(cenas.is_empty() and Partida.jogando and Partida.modo == "livre" and Partida.numero == numero and not m.hud._entrada.visible, "em outro computador, quem tem fazenda na conta cai nela")
+	Rede.abrir_cena = de_antes
+
+
+func _abrir_entrando(qual: String, cenas: Array) -> void:
+	_computador(qual, false)
+	Rede.entrada = true
+	_recarregou = false
+	_abrir_jogo()
+	m.hud._entrada.visible = true
+	var ate := Time.get_ticks_msec() + 20_000
+	while Time.get_ticks_msec() < ate and cenas.is_empty() and not Partida.jogando:
+		if _recarregou:
+			_recarregou = false
+			m.free()
+			_abrir_jogo()
+			m.hud._entrada.visible = Rede.entrada
+		await get_tree().process_frame
 
 
 # ------------------------------------------------------------------ a fazenda direto do dono, pelo repetidor

@@ -198,7 +198,7 @@ func entrar_direto() -> void:
 
 const ENTRADA_S := 6.0         # sem resposta do servidor até aqui, abre com o que há neste computador
 var _entrada: ColorRect
-var _entrada_t := 0.0
+var _entrada_ms := 0           # desde quando espera, no relógio de verdade
 
 
 ## Cobre o menu enquanto o jogo descobre onde a pessoa parou. As perguntas da conta ficam por cima.
@@ -215,14 +215,16 @@ func _montar_entrada() -> void:
 
 
 ## O jogo acabou de abrir: a pessoa cai direto onde parou. Se algo dá errado, aparece o menu, com o motivo.
-func _passar_entrada(dt: float) -> void:
+func _passar_entrada() -> void:
 	if not Rede.entrada:
 		_entrada.visible = false
 		return
 	if mundo._apagada or _entre.visible or _conta.visible or _jogador.visible or _aberto.visible or _atualize.visible or _passos.visible or _modos.ocupada():
+		_entrada_ms = 0
 		return
-	_entrada_t += dt
-	if _entrada_t < ENTRADA_S and not Rede.sabe_destino():
+	if _entrada_ms == 0:
+		_entrada_ms = Time.get_ticks_msec()
+	if Time.get_ticks_msec() - _entrada_ms < ENTRADA_S * 1000.0 and not Rede.sabe_destino():
 		return
 	Rede.entrada = false
 	var d := Rede.destino()
@@ -1502,7 +1504,7 @@ func _passar_avisos(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	if _entrada.visible:
-		_passar_entrada.call_deferred(dt)      # pode trocar de cena: depois deste passo
+		_passar_entrada.call_deferred()      # pode trocar de cena: depois deste passo
 	_prefs.passar()
 	_pintar_crono()
 	get_viewport().disable_3d = _tela.visible and Partida.jogando      # o menu cobre tudo: sobra força para a fábrica

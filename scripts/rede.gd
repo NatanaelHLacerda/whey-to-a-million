@@ -568,7 +568,11 @@ func destino() -> String:
 
 ## Já dá para saber o destino? Espera o servidor dizer a versão e o que há na conta.
 func sabe_destino() -> bool:
-	return not ligada() or _viu_site and (not nuvem.vale() or nuvem._viu and not nuvem._ocupada)
+	if not ligada():
+		return true
+	if not _viu_site or _ligando or acesso != "" and not na_conta() and not _sem_contas:      # ainda não se sabe de quem é a conta
+		return false
+	return not nuvem.vale() or nuvem._viu and not nuvem._ocupada and nuvem._quem == nuvem.de_agora()
 
 
 ## Guarda a fazenda aberta e abre o começo do jogo (pasta prototipo). Ela continua trabalhando, como com o jogo fechado.
