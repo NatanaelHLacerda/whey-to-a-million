@@ -753,7 +753,8 @@ func _agrupado() -> void:
 	await get_tree().process_frame
 	ok(juntas.call() == partes.call() and m.pecas.all(func(p: Peca) -> bool: return p.fixas.all(func(x: MeshInstance3D) -> bool: return not x.visible)), "cada parte parada é desenhada uma vez só (%d)" % juntas.call())
 	for i in 20:
-		m.por_peca("esteira", Vector2i(20 + i, 30), 1)
+		for z in [28, 29, 30]:
+			m.por_peca("esteira", Vector2i(20 + i, z), 1)
 	for i in 6:
 		m.por_peca("tubo", Vector2i(20 + i, 34), 1)
 	m.recalcular()
@@ -763,12 +764,14 @@ func _agrupado() -> void:
 	var e: Peca = m.chao[Vector2i(25, 30)]
 	var onde := e.fixas[0].global_position
 	ok(g.get_children().any(func(c: MultiMeshInstance3D) -> bool: return c.multimesh.mesh == e.fixas[0].mesh and c.custom_aabb.has_point(onde + Vector3(0, 0.1, 0))), "no lugar dela")
+	m.jogador.process_mode = Node.PROCESS_MODE_DISABLED      # senão a mira dele troca o destaque
 	m.jogador._realcar(e)
 	await get_tree().process_frame
 	ok(e.fixas[0].visible and juntas.call() == partes.call() - e.fixas.size(), "a peça na mira se desenha sozinha, para acender")
 	m.jogador._realcar(null)
 	await get_tree().process_frame
 	ok(not e.fixas[0].visible and juntas.call() == partes.call(), "e volta para o grupo")
+	m.jogador.process_mode = Node.PROCESS_MODE_INHERIT
 	m.retirar(e)
 	await get_tree().process_frame
 	ok(juntas.call() == partes.call(), "a peça na mão sai do desenho")
