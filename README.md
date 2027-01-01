@@ -4,7 +4,7 @@ Jogo de fazenda e fábrica em primeira pessoa. Comece com uma vaca, um balde e u
 
 ![A fábrica](docs/imagens/fabrica.jpg)
 
-Este texto descreve a versão 0.39.0. O jogo ainda está em desenvolvimento, e tem duas partes:
+Este texto descreve a versão 0.40.0. O jogo ainda está em desenvolvimento, e tem duas partes:
 
 | Parte | O que é | Onde fica |
 |---|---|---|
@@ -41,13 +41,13 @@ O menu fica no Esc: Jogar (o começo), Speed run, visitas, ranking, preferência
 1. Ande até a vaca e alterne os botões do mouse: quanto mais rápido, mais leite.
 2. Leve o balde cheio até a venda e aperte **E**.
 3. Com $ 20 vendidos, a venda abre a loja, com **B**: mão firme, baldes, carrinho, banquinho e panelas.
-4. Com a panela, o leite vira whey na cozinha. A caixa, na tecla **2**, leva os potes.
+4. Com a panela, o leite vira whey na cozinha. A caixa, na tecla **3**, leva os potes.
 5. Depois da ordenhadeira vêm o galinheiro, a caminhonete, os canos e as esteiras, o milho e as encomendas do contêiner.
 
 | Comando | Função |
 |---|---|
 | W A S D ou setas, Shift, espaço | Andar, correr e pular |
-| 1, 2, 3, 4 ou a roda | Balde, caixa de whey, carrinho e corda. Cada um guarda a sua carga |
+| 1 a 8 ou a roda | Mão livre, leite, potes, ovos, corda, cano, esteira e martelo. Cada um guarda a sua carga |
 | Botões do mouse, alternando | Ordenhar e mexer a panela |
 | E | Vender, abrir a loja, pôr leite na panela, pegar os potes e mudar a vaca de lugar com a corda |
 | R | Girar a vaca, com ela na corda |

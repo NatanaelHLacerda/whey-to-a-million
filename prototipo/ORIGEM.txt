@@ -1,3 +1,3 @@
 De onde veio esta pasta. O producao/levar_para_o_jogo.py do protótipo lê e atualiza este arquivo.
 repositorio: https://github.com/pedromberg-crypto/whey-prototipo-15-minutos
-commit: ff923d84940a8bfcf6cd0e809291b1c4fa22c0cc
+commit: 9dca8387f8a7a3aaf0380aeb3737adf8691c9ae5

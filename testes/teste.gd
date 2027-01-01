@@ -5975,6 +5975,36 @@ func _comeco_fabrica() -> void:
 	Guardado.apagar()
 	ok(Guardado.ler().is_empty(), "e recomeçar não traz ele de volta")
 
+	# quem vem da 0.39.0: arquivos gravados por ela (testes/partidas_039), um de cada altura do começo
+	for de: String in ["ordenhadeira", "envasadora", "fabrica", "cento", "exporta", "na_venda"]:
+		for fim: String in ["", ".copia", ".antes"]:
+			DirAccess.remove_absolute(Guardado.arquivo() + fim)
+		var bytes := FileAccess.get_file_as_bytes("res://testes/partidas_039/%s.save" % de)
+		f = FileAccess.open(Guardado.arquivo_da_039(), FileAccess.WRITE)
+		f.store_buffer(bytes)
+		f.close()
+		var d := Salvo.abrir_selo(bytes)
+		var leite: float = d.cargas.balde + d.cargas.carrinho
+		p = Prototipo.new()
+		add_child(p)
+		ok(p.dinheiro == d.dinheiro and p.tem.keys().all(func(k: String) -> bool: return k in d.tem) and p.tem.size() == d.tem.size() and p.cargas.leite == minf(leite, p.cabe_em("leite")), "0.39.0, %s: o dinheiro, as compras e o leite continuam" % de)
+		ok(p.linhas.linhas.size() == d.ligacoes.size() and p.potes == d.na_caixa.size() and p.e2.carga.size() == d.e2.carga.size(), "com as %d ligações, os potes e a carga" % d.ligacoes.size())
+		if p.telas._qual != "":
+			p.telas.fechar()
+		await passos(1.0)
+		ok(not p.preparando and not p.movendo and p.linhas.linhas.size() == d.ligacoes.size(), "nada fica na mão nem se desliga ao abrir")
+		var venda := Rect2(Prototipo.VENDA.x - 2.5, Prototipo.VENDA.z - 1.5, 5.0, 2.9)
+		ok(p.linhas.pecas.values().all(func(n: Node3D) -> bool: return not venda.has_point(Vector2(n.position.x, n.position.z))) and (p.sem_vaca or not venda.has_point(Vector2(p._curral.position.x, p._curral.position.z))), "nada fica dentro da venda, que mudou de lugar")
+		var feitos := p.potes_feitos
+		await passos(30.0 if "fabrica" in d.tem else 0.2)
+		ok(not "fabrica" in d.tem or p.potes_feitos > feitos, "a fábrica continua fazendo potes (%d)" % (p.potes_feitos - feitos))
+		p.tempo += 1.0
+		p.free()
+		ok(FileAccess.get_file_as_bytes(Guardado.arquivo_da_039()) == bytes and FileAccess.file_exists(Guardado.arquivo()) and Guardado.ler().dinheiro >= 0.0, "o arquivo da 0.39.0 fica como estava, e o novo foi gravado")
+	DirAccess.remove_absolute(Guardado.arquivo_da_039())
+	for fim: String in ["", ".copia", ".antes"]:
+		DirAccess.remove_absolute(Guardado.arquivo() + fim)
+
 
 func _prototipo() -> void:
 	print("Protótipo dos 15 minutos")
@@ -6037,7 +6067,7 @@ func _prototipo() -> void:
 	p.dinheiro = 77.5
 	p.vendido = 300.0
 	p.tempo = 321.0
-	p.cargas = {"balde": 3.0, "carrinho": 12.0}
+	p.cargas = {"leite": 12.0}
 	p.na_caixa.assign(p.e2.potes_de(2, 1, 0.1, false))
 	p.no_balcao.assign(p.e2.potes_de(1, 0, 0.0, false))
 	p.na_panela = 10.0
@@ -6060,12 +6090,12 @@ func _prototipo() -> void:
 	var esquecidas := []
 	for v: Dictionary in p.get_script().get_script_property_list():
 		if v.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and v.type in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_DICTIONARY, TYPE_ARRAY] \
-				and not str(v.name).begins_with("_") and not v.name in Guardado.CAMPOS + ["tem", "leite", "potes", "potes_balcao", "parado", "robo", "alvo", "ritmo", "movendo", "levando", "pondo", "segurando", "cabe_aqui", "quer_correr", "pega_ja", "preparando", "direto"]:
+				and not str(v.name).begins_with("_") and not v.name in Guardado.CAMPOS + ["tem", "leite", "potes", "potes_balcao", "parado", "robo", "alvo", "ritmo", "movendo", "levando", "pondo", "segurando", "cabe_aqui", "quer_correr", "pega_ja", "preparando", "direto", "livre", "cego"]:
 			esquecidas.append(v.name)
 	for parte: String in Guardado.PARTES:
 		for v: Dictionary in p.get(parte).get_script().get_script_property_list():
 			if v.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and v.type in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_DICTIONARY, TYPE_ARRAY] \
-					and not str(v.name).begins_with("_") and not v.name in Guardado.PARTES[parte] + ["pecas", "corpos", "linhas", "vacas", "rota", "moendo", "prensando", "carregando"]:
+					and not str(v.name).begins_with("_") and not v.name in Guardado.PARTES[parte] + ["pecas", "corpos", "linhas", "vacas", "rota", "moendo", "prensando", "carregando", "mudancas", "custo_da_mudanca"]:
 				esquecidas.append(parte + "." + v.name)
 	ok(esquecidas.is_empty(), "nenhuma variável do começo ficou fora do salvamento %s" % str(esquecidas))
 	p.dinheiro = 5000.0
