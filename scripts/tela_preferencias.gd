@@ -1,6 +1,6 @@
 class_name TelaPreferencias
 extends RefCounted
-## Tecla O, ou pelo menu: a voz geral, os volumes, o microfone, quem silenciar e o mapa para o mentor.
+## Tecla O, ou pelo menu: a imagem, a voz geral, os volumes, o microfone, quem silenciar e o mapa para o mentor.
 
 var hud: Hud
 var fundo: Control
@@ -14,6 +14,9 @@ var _aparelho := OptionButton.new()
 var _nivel := ProgressBar.new()
 var _teste: Label
 var _lista: VBoxContainer
+var _qualidade := OptionButton.new()
+var _limite := OptionButton.new()
+var _cheia := Button.new()
 var _feita := []
 
 
@@ -28,6 +31,31 @@ func _init(h: Hud) -> void:
 	esq.custom_minimum_size = Vector2(500, 430)
 	esq.add_theme_constant_override("separation", 12)
 	c.add_child(esq)
+	Estilo.texto(esq, "IMAGEM", 18, Estilo.TINTA, true)
+	var im := HBoxContainer.new()
+	im.add_theme_constant_override("separation", 10)
+	esq.add_child(im)
+	for n: String in Qualidade.NOMES:
+		_qualidade.add_item("Qualidade " + n.to_lower())
+	for n: int in Qualidade.LIMITES:
+		_limite.add_item("FPS: até %d" % n if n else "FPS sem limite")
+	for b: Button in [_qualidade, _limite, _cheia]:
+		Estilo.botao(b, Color("a07a4c"), 15)
+		b.custom_minimum_size = Vector2(160, 40)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		im.add_child(b)
+	_cheia.tooltip_text = "Tecla F11"
+	_qualidade.item_selected.connect(func(i: int) -> void:
+		Rede.qualidade = i
+		Rede.gravar()
+		Qualidade.aplicar(hud.mundo))
+	_limite.item_selected.connect(func(i: int) -> void:
+		Rede.limite_fps = Qualidade.LIMITES[i]
+		Rede.gravar()
+		Qualidade.aplicar_tela())
+	_cheia.pressed.connect(func() -> void:
+		Qualidade.definir_tela_cheia(not Rede.tela_cheia)
+		pintar_imagem())
 	Estilo.texto(esq, "CONVERSA POR VOZ", 18, Estilo.TINTA, true)
 	_voz = _chave(esq, "Voz geral", "Ouvir e falar com quem está a até 10 metros", func() -> void: Rede.definir_voz(not Rede.voz))
 	_mic = _chave(esq, "Meu microfone", "Desligado, você só ouve. Tecla N", func() -> void: hud.trocar_microfone())
@@ -126,7 +154,14 @@ func abrir() -> void:
 		if a == Rede.aparelho or (a == "Default" and Rede.aparelho == ""):
 			_aparelho.select(_aparelho.item_count - 1)
 	_feita = []
+	pintar_imagem()
 	_pintar()
+
+
+func pintar_imagem() -> void:
+	_qualidade.select(Rede.qualidade)
+	_limite.select(Qualidade.LIMITES.find(Rede.limite_fps))
+	_cheia.text = "Sair da tela cheia" if Rede.tela_cheia else "Tela cheia (F11)"
 
 
 func passar() -> void:

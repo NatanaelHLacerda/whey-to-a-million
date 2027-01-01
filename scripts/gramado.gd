@@ -26,6 +26,8 @@ var _materiais := {}
 var _voltas := {}           # construção -> as plantas em volta dela, ou null
 var _antes := {}            # o que estava no chão na conferida passada
 var _espera := 0.0
+var _some := SOME
+var _cheio := CHEIO
 var _blocos := []           # [as plantas, o canto do bloco]: longe, só uma parte é desenhada
 
 
@@ -56,8 +58,8 @@ func _process(dt: float) -> void:
 
 
 ## A parte das plantas que aparece a esta distância. É a conta de planta.gdshader ao contrário, com folga para quem corre.
-static func parte(metros: float) -> float:
-	return pow(clampf((SOME - metros + 3.0) / (SOME - CHEIO), 0.0, 1.0), 1.0 / RALA)
+static func parte(metros: float, some := SOME, cheio := CHEIO) -> float:
+	return pow(clampf((some - metros + 3.0) / (some - cheio), 0.0, 1.0), 1.0 / RALA)
 
 
 ## Nos blocos longe, o que o shader já encolheu até sumir nem vai para a placa de vídeo.
@@ -68,10 +70,31 @@ func _rarear() -> void:
 	var p := Vector2(c.global_position.x, c.global_position.z)
 	for b: Array in _blocos:
 		var mm: MultiMesh = b[0].multimesh
-		var n := ceili(mm.instance_count * parte(p.distance_to(p.clamp(b[1], b[1] + Vector2.ONE * 10.0))))
+		var n := ceili(mm.instance_count * parte(p.distance_to(p.clamp(b[1], b[1] + Vector2.ONE * 10.0)), _some, _cheio))
 		b[0].visible = n > 0
 		if n > 0 and mm.visible_instance_count != n:
 			mm.visible_instance_count = n
+
+
+## Até onde vão todas as plantas, e até onde vai a última.
+func alcancar(cheio: float, some: float) -> void:
+	if cheio == _cheio and some == _some:
+		return
+	_cheio = cheio
+	_some = some
+	var prontos := _materiais      # os mesmos materiais, com as medidas novas
+	_materiais = {}
+	for k: String in prontos:
+		var m: ShaderMaterial = prontos[k]
+		if k.begins_with("planta"):
+			m.set_shader_parameter("some", some)
+			m.set_shader_parameter("cheio", cheio)
+			_materiais["planta" + str({"some": some, "cheio": cheio, "rala": RALA, "dura": m.get_shader_parameter("dura")})] = m
+		else:
+			_materiais[k] = m
+	for n: GeometryInstance3D in find_children("*", "MultiMeshInstance3D", true, false):
+		n.visibility_range_end = some + 8.0
+	_rarear()
 
 
 func _lista() -> Dictionary:
@@ -174,9 +197,9 @@ func _plantas(pai: Node3D, planta: String, ts: Array[Transform3D]) -> MultiMeshI
 		mm.set_instance_custom_data(i, Color(float(i) / ts.size(), 0, 0))      # a vez de sumir: as últimas somem mais perto
 	var n := MultiMeshInstance3D.new()
 	n.multimesh = mm
-	n.material_override = material("planta", {"some": SOME, "cheio": CHEIO, "rala": RALA, "dura": planta in ["torrao", "pedra"]})
+	n.material_override = material("planta", {"some": _some, "cheio": _cheio, "rala": RALA, "dura": planta in ["torrao", "pedra"]})
 	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	n.visibility_range_end = SOME + 8.0
+	n.visibility_range_end = _some + 8.0
 	pai.add_child(n)
 	return n
 

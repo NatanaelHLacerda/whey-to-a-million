@@ -114,6 +114,8 @@ func _ready() -> void:
 	if prontas > 0:
 		hud.avisar("%d %s já cumprida%s. Aperte M para ver" % [prontas, "missão" if prontas == 1 else "missões", "" if prontas == 1 else "s"])
 	ceu.atualizar(Partida.hora())
+	Qualidade.aplicar(self)
+	Qualidade.aplicar_tela()
 	Rede.abriu(self, not salvo.is_empty())
 
 
@@ -444,6 +446,7 @@ func planta() -> Array:
 # ------------------------------------------------------------------ esteiras e perdidos
 
 var _passo_esteira := 0
+const SOAM := {"posto": "ordenha", "maquina": "maquina", "embaladora": "embaladora"}      # as máquinas que fazem barulho trabalhando
 var agrupado: Agrupado      # o desenho das peças paradas
 
 ## A esteira puxa o produto para o meio dela. Nas curvas, 1 em cada 20 escorrega e cai.
@@ -918,6 +921,8 @@ func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
 		_com_passo.append(p)
 	if tipo in Dados.ESTEIRAS:
 		Som.fonte(p, "esteira", func() -> bool: return p.visible and not produtos.is_empty())
+	if tipo in SOAM:
+		Som.fonte(p, SOAM[tipo], func() -> bool: return p.visible and p._ativo > 0.0)
 	if tipo == "vaga":
 		p.caminhao = Caminhao.new()
 		p.caminhao.mundo = self
