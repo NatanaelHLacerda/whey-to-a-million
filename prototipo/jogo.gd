@@ -1,8 +1,7 @@
 class_name Prototipo
 extends Node3D
 ## Protótipo do começo: do balde à primeira ordenhadeira. O que vem depois está em etapa2.gd.
-## Não usa o dinheiro, o ranking nem a partida do jogo de verdade.
-## Dentro do jogo, abre pelo menu dos modos (Rede.abrir_prototipo) e volta por sair(). Feito por Pedro, em whey-prototipo-15-minutos.
+## Dentro do jogo, abre sozinho (Rede.abrir_prototipo) e volta ao menu por sair(). Feito por Pedro, em whey-prototipo-15-minutos.
 
 const VACA := Vector3(3, 0, -16)
 const UBERE := Vector3(0.0, 0.52, 0.42)      # a partir da vaca, que pode mudar de lugar
@@ -328,7 +327,7 @@ func recomecar() -> void:
 	get_tree().reload_current_scene()
 
 
-## Abre o menu do jogo: Speed run, visitas, ranking e conta.
+## Abre o menu do jogo: preferências e conta.
 func sair() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Rede.fechar_prototipo()

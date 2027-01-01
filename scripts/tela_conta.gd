@@ -1,12 +1,11 @@
 class_name TelaConta
 extends ColorRect
-## A conta já tem um jogador e este computador, outro; ou os dois têm partidas diferentes. A pessoa escolhe: nada é juntado sozinho.
+## A conta já tem um jogador e este computador, outro; ou havia aqui uma fazenda de antes das contas. A pessoa escolhe: nada é juntado sozinho.
 ## O jogador que a conta deixa de usar sai do servidor 12 horas depois (LARGADO_MS, em servidor/funcao.py).
 
-const PARTIDA := "QUAL PARTIDA CONTINUAR?"
 const ACHADA := "ESTA FAZENDA É SUA?"
 
-var hud: Hud
+var ini: Inicio
 var _titulo: Label
 var _texto: Label
 var _erro: Label
@@ -14,12 +13,12 @@ var _da_conta: Button
 var _daqui: Button
 
 
-func _init(h: Hud) -> void:
-	hud = h
+func _init(i: Inicio) -> void:
+	ini = i
 
 
 func _ready() -> void:
-	color = Hud.NAVY
+	color = Inicio.NAVY
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var c := CenterContainer.new()
 	add_child(c)
@@ -28,37 +27,32 @@ func _ready() -> void:
 	v.custom_minimum_size.x = 760
 	v.add_theme_constant_override("separation", 22)
 	c.add_child(v)
-	_titulo = hud._rotulo(v, "", 40, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER)
-	_titulo.add_theme_font_override("font", Estilo.forte())
-	_texto = hud._rotulo(v, "", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_titulo = ini._titulo(v, "")
+	_texto = ini._rotulo(v, "", 20)
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 18)
 	v.add_child(h)
-	_da_conta = hud._botao_grande(h, Hud.TEAL)
+	_da_conta = ini._botao_grande(h, Inicio.TEAL)
 	_da_conta.pressed.connect(_escolher.bind(false))
-	_daqui = hud._botao_grande(h, Color("2f4c5a"))
+	_daqui = ini._botao_grande(h, Color("2f4c5a"))
 	_daqui.pressed.connect(_escolher.bind(true))
-	_erro = hud._rotulo(v, "", 18, Color("ffc46b"), HORIZONTAL_ALIGNMENT_CENTER)
+	_erro = ini._rotulo(v, "", 18, Color("ffc46b"))
 	visible = false
 	Rede.mudou.connect(ver)
 	ver.call_deferred()
 
 
-## Só aparece por cima do menu: nunca no meio do trabalho.
 func ver() -> void:
-	if not Rede.achada.is_empty() and hud._tela.visible and not hud.mundo.visitando:
+	if not Rede.achada.is_empty():
 		if not visible or _titulo.text != ACHADA:
 			_mostrar_achada()
-	elif Rede.outro == "" and Rede.nuvem.da_conta.is_empty():
+	elif Rede.outro == "":
 		visible = false
-	elif Rede.outro == "" and hud._tela.visible and not hud.mundo.visitando:
-		if not visible or _titulo.text != PARTIDA:
-			_mostrar_partidas()
-	elif not visible and hud._tela.visible and not hud.mundo.visitando:
+	elif not visible:
 		_titulo.text = "COM QUAL JOGADOR?"
 		var da_conta := Rede.nome if Rede.nome != "" else "jogador ainda sem nome"
-		_texto.text = "A sua conta já joga como %s.\nNeste computador, você jogava como %s.\n\nSe você trocar, o nome, a fazenda e os tempos do jogador da conta são apagados do servidor em 12 horas.\nA partida salva neste computador não muda." % [da_conta, Rede.outro]
+		_texto.text = "A sua conta já joga como %s.\nNeste computador, você jogava como %s.\n\nSe você trocar, o nome e os dados do jogador da conta são apagados do servidor em 12 horas.\nCada jogador tem a sua fazenda neste computador, e nenhuma é apagada." % [da_conta, Rede.outro]
 		_da_conta.text = "Usar " + (Rede.nome if Rede.nome != "" else "o da conta")
 		_daqui.text = "Usar " + Rede.outro
 		_erro.text = ""
@@ -78,30 +72,8 @@ func _mostrar_achada() -> void:
 	visible = true
 
 
-func _mostrar_partidas() -> void:
-	var c: Dictionary = Rede.nuvem.da_conta
-	var a := Nuvem.resumo(Salvo.bytes())
-	if a.is_empty():      # aqui ainda não há partida gravada
-		a = {"partida": Partida.numero, "tempo": Partida.tempo, "fat": Partida.faturamento, "fim": false}
-	_titulo.text = PARTIDA
-	_texto.text = ("" if not Rede.com_modos else Rede.MODOS[Rede.modo] + "\n\n") + "A sua conta tem uma partida, e este computador tem outra.\n\nNa conta:  %s, salva %s\nNeste computador:  %s, salva %s\n\nA que você não escolher deixa de aparecer no jogo." % [_resumo(c), _quando(float(c.quando) / 1000.0), _resumo(a), _quando(FileAccess.get_modified_time(Salvo.arquivo))]
-	if c.partida == a.partida and Partida.corre() and not a.fim and absf(float(a.tempo) - float(c.tempo)) > 30.0:
-		_texto.text += "\nÉ a mesma corrida: continuar pela mais atrasada tira o tempo dela do ranking."
-	_da_conta.text = "Usar a da conta"
-	_daqui.text = "Usar a deste computador"
-	_erro.text = ""
-	visible = true
-
-
 func _resumo(p: Dictionary) -> String:
 	return "%s faturados em %s de jogo" % [Dados.dinheiro(float(p.fat)), Dados.relogio(float(p.tempo))]
-
-
-func _quando(unix: float) -> String:
-	if unix <= 0.0:
-		return "agora"
-	var t := Time.get_datetime_dict_from_unix_time(int(unix) + int(Time.get_time_zone_from_system().bias) * 60)
-	return "em %02d/%02d às %02d:%02d" % [t.day, t.month, t.hour, t.minute]
 
 
 func _escolher(este: bool) -> void:
@@ -110,12 +82,10 @@ func _escolher(este: bool) -> void:
 	_daqui.disabled = true
 	_da_conta.disabled = true
 	_erro.text = "Um momento..."
-	var e: String = await Rede.responder(not este) if _titulo.text == ACHADA else await Rede.ficar_com(este) if _titulo.text != PARTIDA else await Rede.nuvem.ficar_com(not este)
-	if not is_inside_tree():      # a partida escolhida já abriu no lugar desta
+	var e: String = await Rede.responder(not este) if _titulo.text == ACHADA else await Rede.ficar_com(este)
+	if not is_inside_tree():      # o jogo abriu de novo, com os arquivos certos
 		return
 	_erro.text = e
 	_daqui.disabled = false
 	_da_conta.disabled = false
 	ver()
-	if not visible:
-		hud._entre.perguntar_nome()

@@ -2,9 +2,9 @@ class_name TelaEntrar
 extends ColorRect
 ## Só joga quem entrou na conta, e é o lançador que faz a entrada. Sem o acesso que ele deixa, o jogo para aqui, antes de começar.
 ## Quem já entrou joga sem internet. Na Steam, basta Rede.exige_conta = false.
-## Na primeira vez da conta neste computador, espera aqui a resposta de quem é o jogador e se há uma partida na conta.
+## Na primeira vez da conta neste computador, espera aqui a resposta de quem é o jogador e se ele já tinha uma fazenda aqui.
 
-var hud: Hud
+var ini: Inicio
 var _texto: Label
 var _erro: Label
 var _ir: Button
@@ -14,12 +14,12 @@ var _esperando := false
 var _espera := 0.0
 
 
-func _init(h: Hud) -> void:
-	hud = h
+func _init(i: Inicio) -> void:
+	ini = i
 
 
 func _ready() -> void:
-	color = Hud.NAVY
+	color = Inicio.NAVY
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var c := CenterContainer.new()
 	add_child(c)
@@ -28,29 +28,25 @@ func _ready() -> void:
 	v.custom_minimum_size.x = 820
 	v.add_theme_constant_override("separation", 22)
 	c.add_child(v)
-	_titulo = hud._rotulo(v, "ENTRE NA SUA CONTA", 40, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER)
-	_titulo.add_theme_font_override("font", Estilo.forte())
-	_texto = hud._rotulo(v, "", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_titulo = ini._titulo(v, "ENTRE NA SUA CONTA")
+	_texto = ini._rotulo(v, "", 20)
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 18)
 	v.add_child(h)
-	_ir = hud._botao_grande(h, Estilo.VERDE)
+	_ir = ini._botao_grande(h, Estilo.VERDE)
 	_ir.pressed.connect(_abrir_lancador)
-	_criar = hud._botao_grande(h, Hud.TEAL)
+	_criar = ini._botao_grande(h, Inicio.TEAL)
 	_criar.text = "Criar conta"
 	_criar.pressed.connect(_no_site.bind("/criar-conta"))
-	var sair := hud._botao_grande(h, Color("2f4c5a"))
+	var sair := ini._botao_grande(h, Color("2f4c5a"))
 	sair.text = "Sair"
 	sair.pressed.connect(func() -> void: get_tree().quit())
-	_erro = hud._rotulo(v, "", 18, Color("ffc46b"), HORIZONTAL_ALIGNMENT_CENTER)
+	_erro = ini._rotulo(v, "", 18, Color("ffc46b"))
 	_esperando = Rede.chegando()
 	visible = _esperando or Rede.falta_entrar()
 	if not visible:
 		return
-	hud.mundo._apagada = not _esperando      # sem conta, nada é gravado
-	Partida.jogando = false
-	get_tree().paused = true
 	if _esperando:
 		_titulo.text = "ENTRANDO COMO " + Rede.usuario().to_upper()
 		_texto.text = "Procurando a sua fazenda..."
@@ -60,8 +56,7 @@ func _ready() -> void:
 	var tem := Rede.lancador() != ""
 	_ir.text = "Entrar" if tem else "Baixar o lançador"
 	_texto.text = "Para jogar, entre com o seu usuário e a sua senha%s." % (" no lançador" if tem else ". Quem faz isso é o lançador, o programa que abre e atualiza o jogo")
-	if Partida.tempo > 0.0:
-		_texto.text += "\n\nA partida deste computador está guardada e não se perde."
+	_texto.text += "\n\nA fazenda salva neste computador continua guardada."
 
 
 func _process(dt: float) -> void:
@@ -74,19 +69,8 @@ func _process(dt: float) -> void:
 		return
 	_esperando = false
 	visible = false
-	if Rede._falta_conta():      # ainda não se sabe quem é: a pergunta do nome espera
-		return
-	hud._conta.ver()
+	ini._conta.ver()
 	set_process(false)
-	if Rede.achada.is_empty():
-		perguntar_nome()
-	hud.entrar_direto()
-
-
-## A primeira pergunta de quem é novo. Espera a conta: quem já tem jogador não a vê.
-func perguntar_nome() -> void:
-	if Rede.ligada() and not Rede.respondeu and hud._tela.visible and not hud._conta.visible and not visible:
-		hud._jogador.abrir()
 
 
 func _abrir_lancador() -> void:

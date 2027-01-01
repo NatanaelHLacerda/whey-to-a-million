@@ -102,3 +102,15 @@ static func pintar(l: Label, cor: Color) -> void:
 	s.content_margin_left = 10
 	s.content_margin_right = 10
 	l.add_theme_stylebox_override("normal", s)
+
+
+static func campo(c: LineEdit, dica: String, maximo: int) -> void:
+	c.placeholder_text = dica
+	c.max_length = maximo
+	c.custom_minimum_size.y = 44
+	c.add_theme_font_size_override("font_size", 16)
+	c.add_theme_color_override("font_color", TINTA)
+	c.add_theme_color_override("caret_color", TINTA)
+	c.add_theme_color_override("font_placeholder_color", TINTA_2)
+	for e: String in ["normal", "focus"]:
+		c.add_theme_stylebox_override(e, caixa(CARTAO, 10, 10, VERDE if e == "focus" else BEIRA, 3))

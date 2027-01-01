@@ -871,7 +871,7 @@ def ranking_de(versao):
 def registro():
     print("Registro das ações")
     limpar()
-    ex = json.load(open("../testes/passos.json", encoding="utf-8"))      # o jogo usa o mesmo arquivo nos testes dele
+    ex = json.load(open("passos.json", encoding="utf-8"))
     ok({e["a"] for e in ex} == set(f.ACOES), "toda ação tem exemplo")
     erradas = [(f.frase("4f3a9c00", f.passo_certo({"q": 1, **e})), e["frase"]) for e in ex if f.frase("4f3a9c00", f.passo_certo({"q": 1, **e})) != "Usuário (ID 4f3a9c) " + e["frase"]]
     ok(not erradas, f"cada ação vira a frase certa em português {erradas or ''}")
@@ -901,33 +901,16 @@ def registro():
     f.PASSOS_LOTES_DIA = antes
 
 
-def iguais_ao_jogo():
-    print("Mesmos números do jogo")
-    g = open("../scripts/dados.gd", encoding="utf-8").read()
-    ok([float(x) for x in re.search(r"PONTOS_EM := \[(.*?)\]", g)[1].split(",")] == f.PONTOS_EM and f"PRECO_POTE := {f.POTE}.0" in g and f"SALDO_INICIAL := {f.CAPITAL}.0" in g, "meta, pote, saldo e pontos")
-    ok(re.findall(r'\{"id": "(\w+)"', g) == f.SKILLS, "skills")
-    ok(re.findall(r'"(\w+)"', re.search(r"PLANTA := \[(.*?)\]", g)[1]) == f.PECAS, "peças")
-    m = re.search(r"^func gargalo.*?(?=^func|\Z)", open("../scripts/mundo.gd", encoding="utf-8").read(), re.S | re.M)[0]
-    ditos = re.findall(r'return "([^"]+)"', m) + re.findall(r'"([^"]+)": ', m) + re.findall(r'caps\["([^"]+)"\]', m)
-    ok(set(ditos) == set(f.GARGALOS), "gargalos")
+def pacote():
+    print("O pacote que vai para a AWS")
     ok(len(open("modelo.yaml", "rb").read()) <= 51_200, "modelo.yaml cabe no limite de tamanho da AWS")
-    d = lambda n: int(re.search(rf"^const {n} := (\d+)", g, re.M)[1])
-    conta = lambda n: len(re.findall(r'^\t"', re.search(rf"^const {n} := \[\n(.*?)^\]", g, re.S | re.M)[1], re.M))
-    ok((len(re.findall(r'^\t"\w+": \{"nome"', re.search(r"^const RACAS := \{\n(.*?)^\}", g, re.S | re.M)[1], re.M)), conta("FALAS"), d("PERSONAGENS"), open("../scripts/missoes.gd", encoding="utf-8").read().count('"premio":')) == (f.RACAS_VACA, f.FALAS, f.PERSONAGENS, f.MISSOES), "raças, falas, personagens e missões")
-    ok([float(x) for x in re.findall(r'"lps": ([\d.]+)', g)] == f.LEITE and [float(re.search(rf'"{p}": \{{.*?"ppm": ([\d.]+)', g)[1]) for p in ("posto", "maquina", "embaladora")] == [10, 10, 15], "leite das raças e potes por minuto das máquinas")
-    ok([re.search(rf"^const {n} := ([\d.]+)", g, re.M)[1] for n in ("SK_LEITE", "SK_CAPACIDADE", "SK_LITROS", "LITROS_POTE")] == ["1.2", "1.25", "120.0", "150.0"], "skills que mudam o leite e a capacidade")
-    ok({p: (int(a), int(b)) for p, a, b in re.findall(r'"(\w+)": \{"nome": [^}]*?"tam": Vector2i\((\d+), (\d+)\)', g) if (a, b) != ("1", "1")} == {k: v for k, v in f.TAMANHO.items() if k != "encaixotadora"}
-       and "const CASA := Rect2i(-17, -50, 34, 5)" in open("../scripts/mundo.gd", encoding="utf-8").read(), "o tamanho das peças e o lugar da casa")
-    b = lambda n, a="dados": re.search(rf"^const {n} := [\[{{]\n(.*?)^[\]}}]", open(f"../scripts/{a}.gd", encoding="utf-8").read(), re.S | re.M)[1]
-    ok(re.findall(r'^\t"(.*?)",', b("FALAS"), re.M) == f.NOME_FALA and re.findall(r'\{"nome": "(.*?)"', b("LISTA", "missoes")) == f.NOME_MISSAO and re.findall(r'\{"nome": "(.*?)"', b("PATENTES")) == f.NOME_PATENTE
-       and dict(re.findall(r'\{"id": "(\w+)", "nome": "(.*?)"', g)) == f.NOME_SKILL and set(re.findall(r'^\t"(\w+)": \{"nome"', b("RACAS") + b("PECAS"), re.M)) - {"encaixotadora"} == set(f.ITENS) - {"pote"}, "nomes que aparecem nas frases do registro")
     tabela = open("modelo.yaml", encoding="utf-8").read().split("  Tabela:")[1].split("  Permissao:")[0]
     ok("DeletionPolicy: Retain" in tabela and "DeletionProtectionEnabled: true" in tabela, "apagar a pilha não apaga o banco")
     ok(open("../aws/modelo.yaml", encoding="utf-8").read() == open("modelo.yaml", encoding="utf-8").read(), "o que a AWS lê é o mesmo modelo")
     ok(open("modelo.yaml", encoding="utf-8").read() == montar.montar(), "modelo.yaml está em dia (se não, rode montar.py)")
-    pacote = open("modelo.yaml", encoding="utf-8").read().split("        ZipFile: |\n")[1]
-    pacote = "".join(linha[10:] for linha in pacote.splitlines(True) if linha.startswith(" " * 10)).split("exec(compile(")[1].split(', "funcao.py", "exec")')[0]
-    aberto = eval(pacote, {"lzma": __import__("lzma"), "base64": __import__("base64")}).decode()
+    dentro = open("modelo.yaml", encoding="utf-8").read().split("        ZipFile: |\n")[1]
+    dentro = "".join(linha[10:] for linha in dentro.splitlines(True) if linha.startswith(" " * 10)).split("exec(compile(")[1].split(', "funcao.py", "exec")')[0]
+    aberto = eval(dentro, {"lzma": __import__("lzma"), "base64": __import__("base64")}).decode()
     ok(aberto.replace("PAINEL = " + ascii(open("painel.html", encoding="utf-8").read()), "PAINEL = None      # montar.py coloca aqui o conteúdo de painel.html") == open("funcao.py", encoding="utf-8").read(), "o código que vai para a AWS abre e é igual a funcao.py")
 
 
@@ -1033,7 +1016,7 @@ def modos():
     ok(vistos == [(200, ""), (200, "livre"), (200, "corrida"), (200, ""), (200, "")], "a lista de fazendas diz o modo da que o dono jogou por último")
 
 
-for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, registro, contas, fantasmas, nuvem, modos, juntos, iguais_ao_jogo):
+for t in (ranking, falsos, nomes, metricas, visitas, porta, atualizar, voz, mapas, registro, contas, fantasmas, nuvem, modos, juntos, pacote):
     if not sys.argv[1:] or t.__name__ in sys.argv[1:]:
         t()
 print(f"\n{certos} de {certos + erros} verificações do servidor passaram")

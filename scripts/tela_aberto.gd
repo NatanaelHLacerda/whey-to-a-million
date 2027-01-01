@@ -9,18 +9,17 @@ const VELHA_S := 8.0
 static var ligada := DisplayServer.get_name() != "headless"      # os testes abrem muitos jogos ao mesmo tempo
 static var eu := ""
 
-var hud: Hud
+var ini: Inicio
 var _texto: Label
 var _espera := 0.0
-var _presa := false        # fechou a outra: abre de novo com a partida dela
 
 
-func _init(h: Hud) -> void:
-	hud = h
+func _init(i: Inicio) -> void:
+	ini = i
 
 
 static func _arquivo() -> String:
-	return Salvo.caminho("corrida") + ".aberto"      # a mesma marca nos dois modos: é um jogo só
+	return Salvo.caminho("corrida") + ".aberto"
 
 
 ## Há outra janela do jogo viva neste computador?
@@ -35,13 +34,19 @@ static func marcar() -> void:
 		f.store_string("%s %.1f" % [eu, Time.get_unix_time_from_system()])
 
 
+## Com a fazenda aberta, quem renova a marca é a Rede.
+static func manter() -> void:
+	if ligada and eu != "" and not outra():
+		marcar()
+
+
 static func soltar() -> void:
 	if ligada and eu != "" and FileAccess.file_exists(_arquivo()) and FileAccess.get_file_as_string(_arquivo()).begins_with(eu + " "):
 		DirAccess.remove_absolute(_arquivo())
 
 
 func _ready() -> void:
-	color = Hud.NAVY
+	color = Inicio.NAVY
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var c := CenterContainer.new()
 	add_child(c)
@@ -50,9 +55,9 @@ func _ready() -> void:
 	v.custom_minimum_size.x = 760
 	v.add_theme_constant_override("separation", 22)
 	c.add_child(v)
-	hud._rotulo(v, "O JOGO JÁ ESTÁ ABERTO", 40, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER).add_theme_font_override("font", Estilo.forte())
-	_texto = hud._rotulo(v, "", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
-	var b := hud._botao_grande(v, Color("2f4c5a"))
+	ini._titulo(v, "O JOGO JÁ ESTÁ ABERTO")
+	_texto = ini._rotulo(v, "", 20)
+	var b := ini._botao_grande(v, Color("2f4c5a"))
 	b.text = "Fechar esta janela"
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(func() -> void: get_tree().quit())
@@ -67,15 +72,10 @@ func _ready() -> void:
 		marcar()
 
 
-## Esta janela para aqui e não grava mais nada.
+## Esta janela para aqui: a fazenda não abre.
 func abrir(t: String) -> void:
 	_texto.text = t
 	visible = true
-	_presa = true
-	hud.mundo._apagada = true
-	Partida.jogando = false
-	get_tree().paused = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _process(dt: float) -> void:
@@ -90,7 +90,6 @@ func _process(dt: float) -> void:
 			abrir("Ele está em outra janela deste computador.\nJogue nela, ou feche-a: esta continua sozinha em seguida.")
 		else:
 			marcar()
-	elif _presa and not outra():
-		_presa = false
-		get_tree().paused = false
-		get_tree().reload_current_scene()
+	elif not outra():
+		visible = false
+		marcar()

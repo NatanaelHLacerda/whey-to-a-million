@@ -60,21 +60,6 @@ main>section{padding-left:24px;padding-right:24px}
 .cano li::after{content:"";position:absolute;left:0;top:0;width:22px;height:32px;background:var(--couro);border-radius:5px}
 .cano p{margin:0;max-width:26ch}
 
-.par{max-width:calc(var(--larg) + 48px);margin:80px auto;display:grid;grid-template-columns:1.35fr 1fr;gap:48px;align-items:center}
-.par img{border-radius:18px}
-.par.vira>:first-child{order:2}.par.vira{grid-template-columns:1fr 1.35fr}
-
-.patentes{max-width:calc(var(--larg) + 48px);margin:80px auto}
-.patentes ol{list-style:none;margin:30px 0 28px;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
-.patentes li p{margin:0}.patentes img{border-radius:12px;margin-bottom:14px}
-
-.gente{background:var(--couro);color:#fff;padding-top:60px;padding-bottom:60px}
-.gente h2,#fazendas{max-width:var(--larg);margin-left:auto;margin-right:auto}
-#fazendas ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));column-gap:48px}
-#fazendas li{padding:14px 0;border-top:2px solid #57443b}
-#fazendas b,#fazendas span{display:block}
-#fazendas span{color:#dccfc8;font-size:.98rem}
-
 .chama{background:var(--brinco);padding-top:34px;padding-bottom:34px;display:flex;justify-content:center;align-items:center;gap:30px;flex-wrap:wrap}
 .chama h2{margin:0 0 4px}.chama p{margin:0}
 
@@ -134,8 +119,7 @@ textarea{font:400 .92rem/1.45 ui-monospace,Menlo,Consolas,monospace;resize:none;
  .cano li::before{left:9px;right:auto;top:0;bottom:0;width:14px;height:auto;background:linear-gradient(90deg,#5fb0ea,var(--cano) 55%,#1f659c)}
  .cano li::after{width:32px;height:22px;top:3px}
  .cano p{max-width:none}
- .par,.par.vira,.duas{grid-template-columns:minmax(0,1fr);gap:22px;margin-top:52px;margin-bottom:52px}.par.vira>:first-child{order:0}
- .patentes{margin-top:52px;margin-bottom:52px}.patentes ol{grid-template-columns:repeat(2,1fr);gap:24px 16px}
+ .duas{grid-template-columns:minmax(0,1fr);gap:22px;margin-top:52px;margin-bottom:52px}
  .chama{flex-direction:column;align-items:flex-start;gap:16px}
  .compre>img{width:76px}
  #entrar,#conta{padding:24px 20px}

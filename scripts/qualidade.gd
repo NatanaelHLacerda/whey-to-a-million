@@ -22,10 +22,9 @@ static func aplicar(mundo: Node3D) -> void:
 	mundo.paisagem.gramado.alcancar(n.grama[0], n.grama[1])
 
 
-## O limite de imagens e a tela cheia. Em outra janela, quem manda é Hud.afastar().
+## O limite de imagens e a tela cheia.
 static func aplicar_tela() -> void:
-	if not Hud.longe:
-		Engine.max_fps = Rede.limite_fps
+	Engine.max_fps = Rede.limite_fps
 	if DisplayServer.get_name() == "headless":
 		return
 	var cheia := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]

@@ -11,21 +11,6 @@
     b.insertBefore(l, w); l.classList.remove("claro"); w.classList.add("claro");
   });
 
-  // fazendas abertas agora
-  var f = $("#fazendas");
-  if (f) fetch("/api/fazendas").then(function (r) { return r.json(); }).then(function (lista) {
-    f.textContent = "";
-    if (!lista.length) { var p = document.createElement("p"); p.textContent = f.dataset.vazio; f.append(p); return; }
-    var ul = document.createElement("ul");
-    lista.forEach(function (x) {
-      var li = document.createElement("li"), b = document.createElement("b"), s = document.createElement("span");
-      b.textContent = "Fazenda de " + x.nome;
-      s.textContent = "Faturou $ " + x.fat.toLocaleString("pt-BR") + (x.gente ? ". " + x.gente + (x.gente > 1 ? " pessoas lá agora" : " pessoa lá agora") : "");
-      li.append(b, s); ul.append(li);
-    });
-    f.append(ul);
-  }).catch(function () { f.textContent = "Não consegui ver as fazendas agora."; });
-
   var cpf = $("#cpf");
   if (cpf) cpf.addEventListener("input", function () {
     var n = cpf.value.replace(/\D/g, "").slice(0, 11);

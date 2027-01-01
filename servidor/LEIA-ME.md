@@ -1,4 +1,6 @@
-# Servidor do ranking e das visitas
+# Servidor da conta
+
+> Desde que a fábrica do Speed run e do Modo livre saiu do jogo, só a conta, a versão e o pedido de apagar os dados são usados. O ranking, as visitas, a voz, o mapa e o registro continuam no ar, com os dados de quem jogou, mas o jogo não os chama mais. O que este texto diz do jogo vale para as versões até a 0.41.0, guardadas na marca `com-fabrica-antiga-0.41.0`.
 
 Um arquivo só, `modelo.yaml`, monta tudo na AWS: o servidor, o banco de dados, o limite de pedidos e o aviso de gasto.
 
@@ -59,7 +61,7 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 - **Movimento ao vivo:** `ao_vivo.py` roda em uma máquina pequena do Lightsail, em São Paulo, e repassa por UDP a posição de cada pessoa (30 por segundo) e a fazenda do dono (2 por segundo). Quem decide quem entra continua sendo `funcao.py`: ele entrega uma ficha assinada, que vale 45 segundos, só quando há companhia. Sem ficha, a máquina não repassa nada. Se ela cair, o jogo volta sozinho ao caminho de uma vez por segundo.
   - **Criar, trocar ou desligar:** `ao_vivo.sh`, chamado por `../site/criar.sh`. A máquina custa US$ 5 por mês, mesmo parada, com 500 GB de internet. O programa para de repassar se passar de 15 GB em um dia.
   - **Mudou `ao_vivo.py`?** Rode o `criar.sh` de novo: ele cria outra máquina, troca o endereço e apaga a antiga.
-  - **Testes:** `python3 testar_ao_vivo.py`, com `12 600` para a carga de 12 pessoas por 600 segundos. O atraso na tela se mede com `../ferramentas/sincronia/medir.py`.
+  - **Testes:** `python3 testar_ao_vivo.py`, com `12 600` para a carga de 12 pessoas por 600 segundos..
 - **Quanto custa:** perto de 1 centavo de dólar por jogador a cada hora com companhia, pelos preços da AWS em São Paulo de dezembro de 2026.
 - **Limite:** 40 notícias por segundo, ou seja, umas 40 pessoas em visita ao mesmo tempo. Passando disso, alguns movimentos falham. Para aumentar, mude `POST /sala` em `modelo_base.yaml`.
 - **Nome ofensivo:** a página de métricas mostra as fazendas abertas e troca o nome por um neutro.
@@ -106,4 +108,4 @@ Outro jeito, num computador: em **Create stack**, **Upload a template file** e e
 | `testar.py` | Testes: `pip install "moto>=5" boto3; python3 testar.py` |
 | `local.py`, `carga.py` | O servidor neste computador, e 1.200 partidas ao mesmo tempo contra ele |
 
-Se um preço, skill ou capacidade mudar em `scripts/dados.gd`, confira `_custos()` em `funcao.py`: é o teto que acusa faturamento impossível.
+Os preços e as capacidades do jogo antigo estão em `_custos()`, em `funcao.py`: é o teto que acusa faturamento impossível.

@@ -200,22 +200,6 @@ def lancador(p):
     return Resposta(json.dumps(r), tipo=JSON)
 
 
-# ------------------------------------------------------------------ quem está com a fazenda aberta
-
-_faz = {"t": -1e9, "lista": []}
-
-
-def fazendas():
-    if time.time() - _faz["t"] > 30 and os.environ.get("JOGO"):
-        _faz["t"] = time.time()
-        try:
-            with urllib.request.urlopen(urllib.request.Request(os.environ["JOGO"] + "/fazendas", headers={"X-Jogo": VERSAO.get("versao", "")}), timeout=3) as r:
-                _faz["lista"] = [{"nome": str(f["nome"])[:16], "fat": int(f["fat"]), "gente": int(f["gente"])} for f in json.load(r)["lista"][:8]]
-        except Exception as e:
-            print("ERRO na lista de fazendas:", type(e).__name__, flush=True)
-    return _faz["lista"]
-
-
 # ------------------------------------------------------------------ entrada
 
 SOLTAS = {"/": paginas.inicio, "/novidades": paginas.novidades, "/ajuda": paginas.ajuda, "/termos": paginas.termos, "/privacidade": paginas.privacidade}
@@ -251,8 +235,6 @@ def atender(p):
                 return Resposta(codigo=302, location=liberar(loja.chave(cs[0]["n"]), x["arquivo"]))
             except loja.Erro as e:
                 return Resposta(paginas.baixar(loja.meus(p.sessao), str(e), True), 409)
-        if c == "/api/fazendas":
-            return Resposta(json.dumps(fazendas(), ensure_ascii=False), tipo=JSON)
         if c == "/api/pedido":
             return Resposta(json.dumps({"estado": loja.olhar(p.sessao)}), tipo=JSON)
         if c == "/robots.txt":

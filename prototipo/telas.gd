@@ -826,7 +826,7 @@ func pausa() -> void:
 			Rede.volume_sons = clampf(Rede.volume_sons + m[1], 0.0, 1.0)
 			Rede.gravar()
 			s.text = "Sons: %d%%" % roundi(Rede.volume_sons * 100.0))
-	_botao(v, "Speed run, ranking e conta", Estilo.AZUL, jogo.sair)
+	_botao(v, "Menu, preferências e conta", Estilo.AZUL, jogo.sair)
 	_botao(v, "Recomeçar do zero", Color("8a5a00"), confirmar)
 	jogo.guardar()
 

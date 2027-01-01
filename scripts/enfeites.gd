@@ -1,5 +1,5 @@
 class_name Enfeites
-## Os prêmios das missões: enfeites fora da cerca, na mesma ordem de Missoes.LISTA. Não mudam a produção.
+## Os prêmios das missões: enfeites fora da cerca. Não mudam a produção.
 
 ## Onde fica cada um, e a que distância a câmera para ao mostrar.
 const ONDE := [

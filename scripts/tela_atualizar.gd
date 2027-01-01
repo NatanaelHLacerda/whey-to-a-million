@@ -1,8 +1,8 @@
 class_name TelaAtualizar
 extends ColorRect
-## Saiu versão nova: a partida é salva e o jogo só continua depois de atualizado.
+## Saiu versão nova: o jogo só continua depois de atualizado. A fazenda já está salva: ela salva ao sair.
 
-var hud: Hud
+var ini: Inicio
 var _texto: Label
 var _erro: Label
 var _atualizar: Button
@@ -10,16 +10,14 @@ var _barra := ProgressBar.new()
 var _pede := VBoxContainer.new()      # o cupom, pedido uma vez
 var _campo := LineEdit.new()
 var _dentro := Atualizador.new()
-var _andava := false
-var _salvou := false
 
 
-func _init(h: Hud) -> void:
-	hud = h
+func _init(i: Inicio) -> void:
+	ini = i
 
 
 func _ready() -> void:
-	color = Hud.NAVY
+	color = Inicio.NAVY
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var c := CenterContainer.new()
 	add_child(c)
@@ -28,18 +26,18 @@ func _ready() -> void:
 	v.custom_minimum_size.x = 760
 	v.add_theme_constant_override("separation", 22)
 	c.add_child(v)
-	hud._rotulo(v, "ATUALIZE O JOGO", 40, Estilo.OURO, HORIZONTAL_ALIGNMENT_CENTER).add_theme_font_override("font", Estilo.forte())
-	_texto = hud._rotulo(v, "", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	ini._titulo(v, "ATUALIZE O JOGO")
+	_texto = ini._rotulo(v, "", 20)
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 18)
 	v.add_child(h)
-	_atualizar = hud._botao_grande(h, Hud.TEAL)
+	_atualizar = ini._botao_grande(h, Inicio.TEAL)
 	_atualizar.pressed.connect(_ir)
-	var sair := hud._botao_grande(h, Color("2f4c5a"))
+	var sair := ini._botao_grande(h, Color("2f4c5a"))
 	sair.text = "Sair"
 	sair.pressed.connect(func() -> void: get_tree().quit())
-	_erro = hud._rotulo(v, "", 18, Color("ffc46b"), HORIZONTAL_ALIGNMENT_CENTER)
+	_erro = ini._rotulo(v, "", 18, Color("ffc46b"))
 	_barra.show_percentage = false
 	_barra.max_value = 1.0
 	_barra.custom_minimum_size = Vector2(500, 16)
@@ -59,12 +57,7 @@ func _ready() -> void:
 		if visible:      # pode ter saído outra versão com esta tela aberta
 			_escrever()
 		if visible and not Rede.velha():      # o site voltou para a versão de antes
-			visible = false
-			if _andava:
-				Partida.jogando = true
-				get_tree().paused = false
-			if not hud._tela.visible:
-				hud.abrir_menu())
+			visible = false)
 	if Rede.velha():
 		abrir.call_deferred()
 
@@ -72,10 +65,6 @@ func _ready() -> void:
 func abrir() -> void:
 	if visible:
 		return
-	_salvou = not hud.mundo.visitando and hud.mundo.salvar()
-	_andava = Partida.jogando
-	Partida.jogando = false
-	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_escrever()
 	_esperar(false)
@@ -85,12 +74,7 @@ func abrir() -> void:
 
 
 func _escrever() -> void:
-	var t := "Saiu a versão %s, e a sua é a %s.\nPara continuar jogando, é preciso atualizar." % [Rede.minima, Rede.versao()]
-	if _salvou or hud.mundo.visitando or Partida.tempo > 0.0:
-		t += "\n\n" + ("A sua partida está salva e continua de onde parou." if _salvou or hud.mundo.visitando else "ATENÇÃO: não consegui salvar. Veja se há espaço no disco")
-		if _salvou and Partida.corre():
-			t += "\nO cronômetro continua andando."
-	_texto.text = t
+	_texto.text = "Saiu a versão %s, e a sua é a %s.\nPara continuar jogando, é preciso atualizar.\n\nA sua fazenda está salva e continua de onde parou." % [Rede.minima, Rede.versao()]
 
 
 func _montar_cupom(v: Control) -> void:
@@ -101,11 +85,11 @@ func _montar_cupom(v: Control) -> void:
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 12)
 	_pede.add_child(h)
-	TelaFazendas._vestir_campo(_campo, "ABCD-2345-EFGH-6789", 40)
+	Estilo.campo(_campo, "ABCD-2345-EFGH-6789", 40)
 	_campo.custom_minimum_size = Vector2(320, 50)
 	_campo.text_submitted.connect(func(_t: String) -> void: _usou_cupom())
 	h.add_child(_campo)
-	for x: Array in [["Usar cupom", Hud.TEAL, _usou_cupom], ["Ver o cupom no site", Color("2f4c5a"), func() -> void: OS.shell_open(Rede.site + "/baixar")]]:
+	for x: Array in [["Usar cupom", Inicio.TEAL, _usou_cupom], ["Ver o cupom no site", Color("2f4c5a"), func() -> void: OS.shell_open(Rede.site + "/baixar")]]:
 		var b := Button.new()
 		b.text = x[0]
 		b.custom_minimum_size = Vector2(150, 50)

@@ -11,7 +11,6 @@ const OLHA := 0.2              # segundos entre uma escolha e outra das fontes m
 const FOLGA := 1.1             # quem já toca só para 10% depois do alcance, para não ligar e desligar na beirada
 const SOBE := 2.5              # por segundo: a volta contínua entra e sai aos poucos
 const PASSADA := 2.0           # metros entre um passo e outro
-const FALA_DB := -9.0          # quanto os sons baixam enquanto alguém fala na visita
 
 ## arquivos: variações. alcance: metros. db: volume. juntos: quantos iguais ao mesmo tempo. espera: segundos até poder repetir.
 ## peso: com tudo ocupado, o de peso maior toma o lugar do menor. volta: toca sem parar. acaso: de quanto em quanto tempo uma das fontes perto soa.
@@ -51,7 +50,6 @@ var _acaso := {}               # nome -> quanto falta para a próxima fonte soar
 var _agora := 0.0
 var _andou := 0.0
 var _espera := 0.0
-var _baixa := 0.0              # dB a menos porque alguém fala
 var _hora := 12.0
 var _dentro := false
 var _fundo_ate := -1.0         # sem ninguém dizer a hora, como no menu, o fundo some
@@ -207,7 +205,7 @@ func _tocar_tela(nome: String) -> void:
 
 func _process(dt: float) -> void:
 	_agora += dt
-	_volumes(dt)
+	_volumes()
 	if get_tree().paused:
 		return
 	_passar_fundo(dt)
@@ -219,12 +217,9 @@ func _process(dt: float) -> void:
 	_passar_voltas(dt)
 
 
-func _volumes(dt: float) -> void:
-	var voz := AudioServer.get_bus_index("Voz")
-	var fala := voz >= 0 and AudioServer.get_bus_peak_volume_left_db(voz, 0) > -40.0
-	_baixa = move_toward(_baixa, FALA_DB if fala else 0.0, dt * (60.0 if fala else 12.0))
+func _volumes() -> void:
 	var i := AudioServer.get_bus_index("Sons")
-	AudioServer.set_bus_volume_db(i, linear_to_db(maxf(Rede.volume_sons, 0.0001)) + _baixa)
+	AudioServer.set_bus_volume_db(i, linear_to_db(maxf(Rede.volume_sons, 0.0001)))
 	AudioServer.set_bus_mute(i, Rede.volume_sons <= 0.0)
 
 

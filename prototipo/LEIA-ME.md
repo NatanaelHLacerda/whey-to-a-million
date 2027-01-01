@@ -1,6 +1,6 @@
-# O começo do jogo
+# A fazenda
 
-Da ordenha à mão até a fábrica que exporta. Nasceu como o protótipo dos 15 minutos, do Pedro, e desde a versão 0.36.0 é onde o jogo abre. A pasta manteve o nome.
+Da ordenha à mão até a fábrica que exporta. Nasceu como o protótipo dos 15 minutos, do Pedro, e hoje é o jogo inteiro: a fábrica antiga, do Speed run e do Modo livre, saiu. A pasta manteve o nome.
 
 ## Os arquivos
 
@@ -14,7 +14,7 @@ Da ordenha à mão até a fábrica que exporta. Nasceu como o protótipo dos 15 
 | `formas.gd` | As formas simples: balde, carrinho, fogão, ordenhadeira |
 | `robo.gd`, `robo.tscn` | Joga sozinho, para medir o tempo |
 | `fotos.gd`, `olhar.gd` | Ferramentas do Pedro para fotografar e olhar a cena |
-| `ceu_melhorado.gd`, `ceu_melhorado.gdshader` | As nuvens e o pôr do sol. A fábrica usa os mesmos arquivos |
+| `ceu_melhorado.gd`, `ceu_melhorado.gdshader` | As nuvens e o pôr do sol. |
 | `../scripts/som.gd`, `../sons/` | Os sons, com o alcance de cada um. O volume fica na pausa. Do nosso lado: o protótipo do Pedro ainda não tem som |
 | `ORIGEM.txt` | O commit do Pedro que está aqui. O script dele lê e atualiza |
 
@@ -33,12 +33,12 @@ O script confere só parte do que é nosso. Depois de juntar, veja se continuam:
 
 | O que | Por quê |
 |---|---|
-| `get_tree().paused = false` e `disable_3d = false`, em `_ready()` | O menu do jogo para tudo e desliga a imagem. Sem isto, a primeira tela trava ou fica sem o cenário |
+| `get_tree().paused = false` e `disable_3d = false`, em `_ready()` | A pausa para tudo. Sem isto, a primeira tela pode travar |
 | `Partida.hora_do_teste`, e nunca `Rede.relogio =` | O relógio do jogo é o do servidor |
 | `sair()` com `Rede.fechar_prototipo()` | Abre o menu, em vez de fechar o jogo |
 | `guardar()`, `recomecar()` e `Guardado.montar()`, em `_ready()` | Salvar, recomeçar e pôr as compras de volta no lugar |
 | `lado_da_vaca`, em `etapa2.gd` | A segunda vaca volta do mesmo lado |
-| `_exit_tree()`, em `telas.gd` | Devolve o tamanho da tela à fábrica |
+| `_exit_tree()`, em `telas.gd` | Devolve o tamanho da tela ao menu |
 | As partidas prontas só em versão de desenvolvimento, em `inicio()` | Quem joga não pula etapas |
 | As chamadas de `Som` | O protótipo não tem som |
 | `continuar()`, em `telas.gd` | Quem volta cai direto no jogo |

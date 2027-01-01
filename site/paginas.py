@@ -36,7 +36,7 @@ def foto(nome, texto, larg=1280, alt=720, logo=False):
     return f'<img src="{est("img/" + nome + ".webp")}" alt="{e(texto)}" width="{larg}" height="{alt}"' + ('>' if logo else ' loading="lazy">')
 
 
-def pagina(titulo, corpo, onde="", descricao="Jogo de fazenda em primeira pessoa: comece com uma vaca, monte a sua fábrica de whey e bata o seu tempo até o primeiro milhão."):
+def pagina(titulo, corpo, onde="", descricao="Jogo de fazenda em primeira pessoa: comece com uma vaca e um balde, e cresça até uma fábrica de whey que trabalha sozinha."):
     menu = "".join(f'<a href="{u}"{" aria-current=page" if u == onde else ""}>{t}</a>' for u, t in (("/novidades", "Novidades"), ("/baixar", "Baixar"), ("/ajuda", "Ajuda"), *([("/conta", "Conta")] if conta.ligada() else [])))
     vendedor, contato = os.environ.get("VENDEDOR", ""), os.environ.get("CONTATO", "")
     quem = (f"<p>{e(vendedor)}</p>" if vendedor else "") + (f'<p>Contato: <a href="mailto:{e(contato)}">{e(contato)}</a></p>' if contato else "")
@@ -75,20 +75,13 @@ def _botoes():
 
 def inicio():
     nova = NOVIDADES[0] if NOVIDADES else None
-    passos = [("Ordenhe", "A vaca já vem com a plataforma. O leite sai pelo tubo."), ("Ligue os tubos", "Cada máquina tem um bocal certo. Sem encaixe, nada anda."),
-              ("Faça o whey", "A máquina enche os potes e a embaladora fecha."), ("Despache", "A esteira empilha tudo no caminhão. Ele sai e você recebe.")]
-    patentes = [("Bronze", "Casa de roça, paiol de tábua e cerca de arame", "Onde tudo começa: casa de roça, paiol de tábua e cerca de arame."),
-                ("Prata", "Casa com varanda, celeiro branco e cerca de tábua", "$ 1 milhão. Casa com varanda, celeiro branco e cerca de tábua."),
-                ("Ouro", "Casarão, laticínio com dois silos e cerca de muro", "$ 3 milhões. Casarão, laticínio com dois silos e cerca de muro."),
-                ("Diamante", "Casarão de dois andares e fábrica acesa à noite", "$ 10 milhões. Casarão de dois andares, fábrica e estrada asfaltada.")]
-    corpo = f"""{MANCHA}<section class="abre"><div class="diz"><h1>Comece com uma vaca. Fature um milhão.</h1>
-<p>Um jogo de fazenda em primeira pessoa. O latão, a caixa-d'água e a roda do trator viram máquinas. Você ordenha, liga os tubos, monta a sua fábrica de whey do tamanho que quiser e enche o caminhão.</p>{_compre()}</div>
-<div class="janela"><div class="furo">{foto("fabrica", "A fábrica de whey por dentro do jogo: latão, caixa-d'água e barracão de tábua ligados por tubos azuis", logo=True)}</div>
+    passos = [("Ordenhe", "Uma vaca, um balde e as suas mãos. Quanto mais ritmo, mais leite."), ("Faça o whey", "Na cozinha de casa, a panela transforma o leite em potes."),
+              ("Ligue a fábrica", "Canos e esteiras levam tudo de uma máquina para a outra."), ("Exporte", "Plante milho, encha o contêiner e cumpra as encomendas no prazo.")]
+    corpo = f"""{MANCHA}<section class="abre"><div class="diz"><h1>Comece com uma vaca. Termine com uma fábrica.</h1>
+<p>Um jogo de fazenda em primeira pessoa. Você ordenha à mão, vende na venda ao lado de casa e compra a primeira máquina. Depois liga canos e esteiras, até a fábrica trabalhar sozinha.</p>{_compre()}</div>
+<div class="janela"><div class="furo">{foto("fabrica", "A fazenda no jogo: esteiras levam cestos entre as máquinas, com a casa e a serra ao fundo", logo=True)}</div>
 <div class="brinco"><span>beta</span><b>{e(VERSAO.get("versao", "em breve"))}</b></div></div></section>
 <section class="cano"><h2>Do pasto ao caminhão</h2><ol>{"".join(f"<li><h3>{t}</h3><p>{d}</p></li>" for t, d in passos)}</ol></section>
-<section class="par"><div>{foto("visita", "Personagens de vários jogadores conversando em uma fazenda")}</div><div><h2>Visite a fazenda dos outros</h2><p>Aperte V e escolha uma fazenda da lista. Vocês se veem como personagens e conversam por voz quando estão a até 10 metros.</p><p>A visita só anda e olha. Ninguém mexe no que é seu.</p></div></section>
-<section class="patentes"><h2>Suba de patente e mude a fazenda</h2><p>A cerca, o portão, a casa e o celeiro mudam em toda patente. É o mesmo lugar, crescendo com você.</p><ol>{"".join(f"<li>{foto(n.lower(), t, 800, 600)}<h3>{n}</h3><p>{d}</p></li>" for n, t, d in patentes)}</ol><p>No caminho há 16 missões, e cada uma deixa um enfeite. O cronômetro corre até o milhão, e os mais rápidos entram no ranking mundial.</p></section>
-<section class="gente"><h2>Fazendas para visitar</h2><div id="fazendas" data-vazio="Nenhuma fazenda ainda."><p>Procurando fazendas...</p></div></section>
 <section class="chama"><img src="{est('img/vale.svg')}" alt="" width="104" height="91"><div><h2>Dê o jogo de presente</h2><p>Você compra um cupom e manda para quem quiser. A pessoa digita aqui no site e baixa sem pagar.</p></div><a class="botao" href="/comprar?para=presente">Comprar para presente</a></section>"""
     if nova:
         corpo += f'<section class="folha"><h2>O que mudou na {e(nova["versao"])}</h2><ul>{"".join(f"<li>{e(i)}</li>" for i in nova["itens"])}</ul><p><a href="/novidades">Ver todas as versões</a></p></section>'
@@ -130,7 +123,7 @@ def baixar(meu, aviso="", ruim=False):
 
 
 def _precisa():
-    return """<section class="folha"><h2>O computador precisa ter</h2><ul><li>Windows 10 ou mais novo, ou Linux, de 64 bits.</li><li>Placa de vídeo com OpenGL 3.3. A maioria dos computadores dos últimos 10 anos tem.</li><li>Cerca de 300 MB livres.</li><li>Internet para instalar, atualizar, visitar fazendas e entrar no ranking. A partida funciona sem internet.</li></ul></section>"""
+    return """<section class="folha"><h2>O computador precisa ter</h2><ul><li>Windows 10 ou mais novo, ou Linux, de 64 bits.</li><li>Placa de vídeo com OpenGL 3.3. A maioria dos computadores dos últimos 10 anos tem.</li><li>Cerca de 300 MB livres.</li><li>Internet para instalar, atualizar e entrar na conta pela primeira vez. Depois, dá para jogar sem internet.</li></ul></section>"""
 
 
 def _codigo(id_, nome, n):
@@ -209,7 +202,7 @@ def entrar(criar=False, usuario="", erro="", volta=""):
     volta = volta if volta in conta.VOLTAS and volta != "/conta" else ""
     outra = f"?volta={quote(volta, '')}" if volta else ""
     onde, titulo = ("/criar-conta", "Criar conta") if criar else ("/entrar", "Entrar")
-    diz = "A conta guarda as suas compras, os seus cupons e a sua partida. Não pedimos e-mail." if criar else "Use o mesmo nome de usuário e a mesma senha do lançador."
+    diz = "A conta guarda as suas compras e os seus cupons. Não pedimos e-mail." if criar else "Use o mesmo nome de usuário e a mesma senha do lançador."
     dica = f'<p class="nota">Nome de usuário: de 3 a 20 letras sem acento e números. Não use o seu nome completo nem o seu e-mail.<br>Senha: {conta.SENHA_MIN} letras ou mais. É melhor não repetir a de outro site.</p>' if criar else ""
     caixa = '<label class="caixa"><input type="checkbox" name="aceito" value="sim" required><span>Tenho 18 anos ou mais, ou sou o responsável por quem joga, e aceito os <a href="/termos">termos</a> e a <a href="/privacidade">privacidade</a>.</span></label>' if criar else ""
     pe = f'Já tem conta? <a href="/entrar{outra}">Entre</a>.' if criar else f'Ainda não tem conta? <a href="/criar-conta{outra}">Crie a sua</a>. <a href="/entrar/senha">Esqueci a senha</a>.'
@@ -247,7 +240,7 @@ def minha_conta(eu, meu, aviso="", ruim=False):
 <p><b>{e(eu["email"])}</b></p><p class="nota">Conta criada em {dia(eu["criada"])}.</p>{jogo}</section>
 <section class="folha"><h2>Computadores conectados</h2>{_computadores(eu)}</section>
 <section class="folha"><h2>Segurança e dados</h2><details><summary>Trocar a senha</summary><form method="post" action="/conta/senha" class="ficha">{_senha("atual", "Senha atual", False)}{_senha("senha", "Senha nova", True)}<p class="nota">Os outros navegadores saem da conta. Você recebe um código de recuperação novo, e o antigo deixa de valer.</p><button class="botao claro">Trocar a senha</button></form></details><form method="post" action="/conta/sair-de-todos"><button class="botao claro">Sair de todos os navegadores</button></form><p><a href="/conta/dados">Baixar os meus dados</a></p>
-<details><summary>Apagar a conta</summary><form method="post" action="/conta/apagar"><p>O nome de usuário e a conta somem do site, e não dá para desfazer. Anote os seus cupons antes: eles continuam valendo, mas não vão mais aparecer aqui. O registro das compras fica pelo prazo das regras de impostos.</p><p>O nome no ranking, os tempos e a fazenda aberta para visitas também somem. A cópia da partida que está na conta é apagada; a que está no seu computador fica.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Já anotei os cupons e quero apagar a conta.</span></label><button class="botao claro">Apagar a conta</button></form></details></section>""", "/conta")
+<details><summary>Apagar a conta</summary><form method="post" action="/conta/apagar"><p>O nome de usuário e a conta somem do site, e não dá para desfazer. Anote os seus cupons antes: eles continuam valendo, mas não vão mais aparecer aqui. O registro das compras fica pelo prazo das regras de impostos.</p><p>O que as versões antigas do jogo guardaram na conta também some: o nome, os tempos do ranking e a cópia da partida. A fazenda que está no seu computador fica.</p><label class="caixa"><input type="checkbox" name="certeza" value="sim" required><span>Já anotei os cupons e quero apagar a conta.</span></label><button class="botao claro">Apagar a conta</button></form></details></section>""", "/conta")
 
 
 # ------------------------------------------------------------------ textos
@@ -259,27 +252,24 @@ def ajuda():
     qs = [("Quanto custa?", f"{reais(loja.preco())}, uma vez só, por Pix. As atualizações estão incluídas e não há nada à venda dentro do jogo."),
           ("Paguei e o download não abriu.", "O Pix costuma ser aprovado em segundos. Deixe a página do Pix aberta: ela muda sozinha." + fale),
           ("Como uso um cupom?", "Clique em Baixar, digite o cupom e baixe o instalador. " + ("Quem usa o cupom dentro da conta não digita de novo no lançador." if conta.ligada() else "O lançador pede o mesmo cupom uma vez, e depois não pede mais. Se já tem o jogo ou o lançador, cole o cupom direto nele.")),
-          ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite o seu cupom."),
+          ("Troquei de computador. Preciso comprar de novo?", "Não. Entre em Baixar e digite o seu cupom. A fazenda salva no computador antigo não vai junto, por enquanto."),
           ("Perdi o meu cupom.", "Ele continua na página Baixar do navegador em que você comprou, por 30 dias." + (f" Se não achar, escreva para {contato} com o comprovante do Pix." if contato else "")),
           *([("Preciso de conta para jogar?", "Sim. Crie aqui no site, sem e-mail, e entre no lançador com o usuário e a senha. Ele só pede uma vez em cada computador, e depois dá para jogar até sem internet. A partida que você já tem continua a mesma."),
-             ("Para que serve a conta?", "Ela guarda as compras, os cupons, o nome do ranking e a partida. Crie aqui no site e entre no lançador com o mesmo usuário e a mesma senha: em outro computador, a sua fazenda volta igual."),
+             ("Para que serve a conta?", "Ela guarda as compras e os cupons, e separa a sua fazenda da de outras pessoas que usam o mesmo computador. A fazenda fica salva só no computador em que você joga: por enquanto, ela não vai para outro."),
              ("O meu lançador não tem o botão Entrar na conta.", "Ele é de uma versão anterior. Entre em Baixar e instale o lançador novo por cima. A sua partida não muda. Depois disso, ele se atualiza sozinho."),
              ("Esqueci a senha da conta.", "Em Conta, clique em Esqueci a senha e use o código de recuperação que apareceu no cadastro. Nós não temos como ver a sua senha." + fale_)] if conta.ligada() else []),
           ("Posso desistir da compra?", "Sim, em até 7 dias. Na página Baixar, em As suas compras, escolha Desistir da compra. O cupom deixa de valer."),
           ("Como o jogo se atualiza?", "Quando sai uma versão nova, o jogo salva a sua partida, para e pede para atualizar. Clique em Atualizar agora: ele baixa a versão nova e abre de novo. O lançador também procura versão nova toda vez que você o abre. Você não precisa baixar nada aqui no site outra vez. Não dá para continuar na versão antiga."),
           ("O lançador não consegue atualizar. E agora?", "Feche o jogo, confira a internet e abra o lançador de novo. Se continuar, clique na engrenagem e em Reparar: ele troca só o que estiver estragado, e a sua fazenda não muda. Sem internet, dá para jogar a versão instalada, a não ser que o jogo já saiba que saiu uma nova."),
           ("Como desinstalo?", "Abra o lançador, clique na engrenagem e em Desinstalar. No Windows, também dá por Configurações, Aplicativos. A sua partida e o cupom ficam guardados no computador, a não ser que você escolha apagar. Desinstalar não cancela a compra: com o mesmo cupom, você instala de novo quando quiser."),
-          ("Como desligo a voz?", "No jogo, aperte O. Dá para desligar a voz geral, o seu microfone ou silenciar só uma pessoa."),
-          ("Alguém está incomodando.", "Aperte O e silencie a pessoa, ou feche a sua fazenda em V, Minha fazenda." + (f" Se for grave, escreva para {contato}." if contato else "")),
-          ("Como apago os meus dados?", "No jogo, aperte ESC, clique em Ranking e dados e depois em Apagar meus dados.")]
+          ("Como apago os meus dados?", "No jogo, aperte Esc, clique em Menu, preferências e conta e depois em Apagar meus dados.")]
     return pagina("Ajuda de Whey to a Million", '<section class="folha"><h1>Ajuda</h1>' + "".join(f"<details><summary>{q}</summary><p>{e(r)}</p></details>" for q, r in qs) + (f'<h2>Fale com a gente</h2><p><a href="mailto:{e(contato)}">{e(contato)}</a></p>' if contato else "") + "</section>", "/ajuda")
 
 
 def termos():
     vendedor, contato = os.environ.get("VENDEDOR", ""), os.environ.get("CONTATO", "")
     return pagina("Termos de uso", f"""<section class="folha texto"><h1>Termos de uso</h1><p>Valem para o jogo Whey to a Million, o lançador e este site.</p>
-<h2>O beta</h2><p>O jogo está em desenvolvimento. Ele pode ter falhas, mudar ou ficar fora do ar. Partidas de uma versão continuam abrindo na seguinte, mas podem sair do ranking.</p>
-<h2>Visitas e voz</h2><p>Trate bem quem joga com você. Não é permitido ofender, ameaçar, discriminar, fazer propaganda ou se passar por outra pessoa. Nomes ofensivos podem ser trocados.</p>
+<h2>O beta</h2><p>O jogo está em desenvolvimento. Ele pode ter falhas, mudar ou ficar fora do ar. Partidas de uma versão continuam abrindo na seguinte, mas partes do jogo podem mudar ou sair.</p>
 <h2>A compra</h2><p>O jogo custa {reais(loja.preco())}, em pagamento único por Pix, que passa pelo Asaas. Só maiores de 18 anos podem comprar. Se quem joga é menor, o responsável faz a compra. O download abre quando o pagamento é aprovado.</p>
 <h2>O cupom</h2><p>O cupom é pessoal: serve para você instalar e atualizar o jogo nos seus computadores. Não o publique nem revenda. Cada cupom baixa até {loja.BAIXAR_POR_CHAVE} arquivos grandes por mês, o bastante para umas 15 instalações.</p>
 <h2>Presente</h2><p>O cupom de presente custa o mesmo que o jogo, vale para uma pessoa e não tem prazo. Ele é de quem ganhou e não pode ser trocado por dinheiro, fora a desistência em 7 dias de quem comprou.</p>
@@ -291,15 +281,15 @@ def termos():
 def _privacidade_conta():
     if not conta.ligada():
         return ""
-    return """<h2>Na conta</h2><ul><li>O seu nome de usuário, a senha embaralhada, que nem nós conseguimos ler, a data do cadastro, as compras, os cupons, o seu jogador, uma cópia da sua partida e o nome dos computadores que entraram pelo lançador. Ficam guardados até você apagar a conta.</li><li>A conta não pede e-mail, telefone nem nome verdadeiro.</li><li>Em Conta, você baixa os seus dados ou apaga a conta na hora.</li></ul>"""
+    return """<h2>Na conta</h2><ul><li>O seu nome de usuário, a senha embaralhada, que nem nós conseguimos ler, a data do cadastro, as compras, os cupons, o seu jogador e o nome dos computadores que entraram pelo lançador. Ficam guardados até você apagar a conta.</li><li>Até a versão 0.41, a conta guardava também uma cópia da partida do Speed run e do Modo livre. Ela continua lá até você apagar a conta.</li><li>A conta não pede e-mail, telefone nem nome verdadeiro.</li><li>Em Conta, você baixa os seus dados ou apaga a conta na hora.</li></ul>"""
 
 
 def privacidade():
     contato = os.environ.get("CONTATO", "")
     return pagina("Privacidade", f"""<section class="folha texto"><h1>Privacidade</h1><p>O jogo e o site guardam o mínimo para funcionar.</p>
-<h2>No jogo</h2><ul><li>O nome que você escolheu, os seus tempos no ranking e o que os visitantes veem na sua fazenda. Ela recebe visitas assim que você escolhe um nome.</li><li>Se você puser senha na fazenda, a senha fica embaralhada, e nem nós conseguimos ler. Quem toca a sua campainha aparece para você pelo nome.</li><li>Dados de jogo somados aos de todos, sem o seu nome, só se você aceitar.</li><li>As suas ações no jogo, só se você aceitar: entrar e sair, comprar, mover e vender peças, ligar canos, pegar potes, abrir telas, escolher skills, visitar fazendas, ligar o microfone e as frases prontas do chat. Servem para estudarmos como as pessoas jogam e melhorarmos o jogo. Ficam ligadas a um número, e não ao seu nome, por até 90 dias. Não vendemos nem passamos a ninguém. O jogo é igual para quem não aceita. Para desligar e apagar: tecla O, Registro de ações.</li><li>O mapa da sua fazenda: peças, vacas, skills, faturamento e ritmo de produção. Vai por padrão, para o futuro mentor do jogo aprender e comparar fazendas. Fica guardado com um número, sem o seu nome, por até 180 dias depois do último envio. Para desligar e apagar: tecla O, Mapa da fazenda.</li><li>A voz passa pelo servidor na hora e não é gravada.</li></ul>
-<h2>Menores de 18 anos</h2><p>Peça a um responsável para escolher com você o que o jogo pode guardar. O registro de ações e a conversa por voz começam desligados.</p>
+<h2>No jogo</h2><ul><li>A sua fazenda fica salva só no seu computador.</li><li>O jogo fala com o servidor para conferir a sua conta e para saber se saiu versão nova. Ele não envia as suas ações, não tem conversa nem visitas e não usa o microfone.</li><li>Até a versão 0.41, o jogo tinha ranking e visitas. Se você jogou com elas, o servidor ainda guarda o nome que você escolheu, os seus tempos e a fazenda aberta a visitas, até você apagar. Ele guarda também, só se você aceitou, as suas ações no jogo, por até 90 dias, e, se você não desligou, o mapa da fazenda, sem o seu nome, por até 180 dias depois do último envio.</li><li>Para apagar tudo isso antes: no jogo, Esc, Menu, preferências e conta, Apagar meus dados.</li></ul>
+<h2>Menores de 18 anos</h2><p>Peça a um responsável para criar a conta e ler esta página com você.</p>
 <h2>No site</h2><ul><li>Um cookie que lembra as suas compras e cupons por 30 dias neste navegador. Clique em Sair, na página Baixar, para apagar. Não há cookies de propaganda nem de rastreio.</li><li>Das compras: o valor, as datas, a situação e o código. Ficam guardados enquanto o cupom valer e pelo prazo das regras de impostos.</li><li>Um número embaralhado do seu endereço de internet, por 2 dias, para impedir pedidos em massa.</li></ul>
 {_privacidade_conta()}<h2>No pagamento</h2><p>O nome e o CPF que você digita vão direto para o Asaas, que recebe o Pix e guarda esses dados conforme as regras dele. O site não guarda nenhum dos dois.</p>
 <h2>Onde fica</h2><p>Os servidores são da Amazon Web Services, em São Paulo.</p>
-<h2>Os seus direitos</h2><p>Pela Lei Geral de Proteção de Dados, você pode ver, corrigir e apagar os seus dados. No jogo: ESC, Ranking e dados, Apagar meus dados.{f" Ou escreva para {e(contato)}." if contato else ""}</p></section>""")
+<h2>Os seus direitos</h2><p>Pela Lei Geral de Proteção de Dados, você pode ver, corrigir e apagar os seus dados. No jogo: Esc, Menu, preferências e conta, Apagar meus dados.{f" Ou escreva para {e(contato)}." if contato else ""}</p></section>""")
