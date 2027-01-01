@@ -12,7 +12,7 @@ var m: Node3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"prototipo": _prototipo, "ceu": _ceu_novo, "som": _som, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa, "porta_casa": _por_dentro_da_casa, "praca": _pracinha}
+	var grupos := {"prototipo": _prototipo, "ceu": _ceu_novo, "som": _som, "agrupado": _agrupado, "qualidade": _qualidade, "registro": _registro, "aovivo": _ao_vivo, "economia": _economia, "manual": _primeira_venda, "mouse": _mouse, "canos": _canos, "cruzamento": _cruzamento, "ponta": _ponta_na_entrada, "lotes": _lotes, "encaixes": _encaixes, "linha": _linha_automatica, "terreno": _limites, "falhas": _falhas_e_meta, "atualizar": _atualizar, "vista": _vista, "longe": _longe, "menu": _menu, "porta": _porta, "cronometro": _cronometro, "compra": _compra, "curvas": _curvas, "skills": _skills, "quedas": _quedas, "docas": _docas, "salvamento": _salvamento, "reabrir": _reabrir_e_produzir, "alimentador": _alimentador, "rapida": _rapida, "caminhoes": _caminhoes, "brechas": _brechas, "duplas": _duplas, "missoes": _missoes, "ranking": _ranking, "visitas": _visitas, "vizinha": _vizinha, "voz": _voz, "consertos": _consertos, "janelas": _janelas, "codigo": _codigo, "conta": _conta, "contas": _contas, "nuvem": _nuvem, "modos": _modos, "modosnuvem": _modos_na_conta, "ausente": _ausente, "leite": _leite, "mira": _mira, "quadrados": _quadrados, "semquebra": _sem_quebra, "casa": _casa_na_cerca, "mapa": _mini_mapa, "porta_casa": _por_dentro_da_casa, "praca": _pracinha}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -649,6 +649,15 @@ func _som() -> void:
 	ok("moeda" in t, "com tudo ocupado, o som importante entra no lugar do passo")
 	calar.call()
 	ok(Som.aqui("vaca", o) and not Som.aqui("vaca", o), "a mesma coisa não repete colada")
+	for par: Array in [["posto", "ordenha"], ["maquina", "maquina"], ["embaladora", "embaladora"]]:
+		var q: Peca = m.por_peca(par[0], Vector2i(40, 40), 0)
+		var f: Array = s._fontes[par[1]][-1]
+		q._ativo = 0.0
+		var quieta: bool = not f[1].call()
+		q._ativo = 1.0
+		ok(f[0] == q and quieta and f[1].call(), "%s só faz barulho trabalhando" % q.nome())
+		m.demolir(q)
+	calar.call()
 	# a volta contínua: 200 esteiras são um som só, o da mais perto
 	calar.call()
 	var fila: Array[Node3D] = []
@@ -732,6 +741,89 @@ func _ceu_novo() -> void:
 	c.atualizar(24.0)
 	var volta: Vector2 = v.call("vento") - cedo
 	ok(volta.is_equal_approx(volta.round()), "as nuvens não pulam à meia-noite")
+
+
+func _agrupado() -> void:
+	print("Desenho agrupado")
+	await novo_mundo(true)
+	var g: Agrupado = m.agrupado
+	# quantas cópias são desenhadas junto, e quantas partes cada peça ainda desenha sozinha
+	var juntas := func() -> int: return g.get_children().reduce(func(n: int, c: MultiMeshInstance3D) -> int: return n + (0 if c.is_queued_for_deletion() else c.multimesh.instance_count), 0)
+	var partes := func() -> int: return m.pecas.reduce(func(n: int, p: Peca) -> int: return n + p.fixas.size(), 0)
+	await get_tree().process_frame
+	ok(juntas.call() == partes.call() and m.pecas.all(func(p: Peca) -> bool: return p.fixas.all(func(x: MeshInstance3D) -> bool: return not x.visible)), "cada parte parada é desenhada uma vez só (%d)" % juntas.call())
+	for i in 20:
+		for z in [28, 29, 30]:
+			m.por_peca("esteira", Vector2i(20 + i, z), 1)
+	for i in 6:
+		m.por_peca("tubo", Vector2i(20 + i, 34), 1)
+	m.recalcular()
+	await get_tree().process_frame
+	ok(juntas.call() == partes.call(), "peça nova entra no desenho")
+	ok(g.get_children().size() < partes.call() / 2, "em bem menos desenhos do que peças (%d para %d)" % [g.get_children().size(), partes.call()])
+	var e: Peca = m.chao[Vector2i(25, 30)]
+	var onde := e.fixas[0].global_position
+	ok(g.get_children().any(func(c: MultiMeshInstance3D) -> bool: return c.multimesh.mesh == e.fixas[0].mesh and c.custom_aabb.has_point(onde + Vector3(0, 0.1, 0))), "no lugar dela")
+	m.jogador.process_mode = Node.PROCESS_MODE_DISABLED      # senão a mira dele troca o destaque
+	m.jogador._realcar(e)
+	await get_tree().process_frame
+	ok(e.fixas[0].visible and juntas.call() == partes.call() - e.fixas.size(), "a peça na mira se desenha sozinha, para acender")
+	m.jogador._realcar(null)
+	await get_tree().process_frame
+	ok(not e.fixas[0].visible and juntas.call() == partes.call(), "e volta para o grupo")
+	m.jogador.process_mode = Node.PROCESS_MODE_INHERIT
+	m.retirar(e)
+	await get_tree().process_frame
+	ok(juntas.call() == partes.call(), "a peça na mão sai do desenho")
+	m.fixar(e, Vector2i(25, 36), 0)
+	m.recalcular()
+	await get_tree().process_frame
+	ok(juntas.call() == partes.call() and not e.fixas[0].visible, "e volta no lugar novo")
+	m.demolir(m.chao[Vector2i(22, 30)])
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(juntas.call() == partes.call(), "a peça vendida some")
+
+
+func _qualidade() -> void:
+	print("Qualidade da imagem")
+	await novo_mundo(true)
+	var v: Viewport = m.get_viewport()
+	var sol: DirectionalLight3D = m.ceu._sol
+	ok(Rede.qualidade == Qualidade.MEDIA and v.msaa_3d == Viewport.MSAA_2X and v.scaling_3d_scale == 1.0 and sol.directional_shadow_max_distance == 70.0 and sol.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "o jogo abre na Média, com a imagem de sempre")
+	m.hud.abrir_preferencias(true)
+	var tp: TelaPreferencias = m.hud._prefs
+	await get_tree().process_frame
+	var tela := tp.fundo.get_viewport_rect()
+	ok(tp.fundo.find_children("*", "Control", true, false).all(func(c: Control) -> bool: return not c.is_visible_in_tree() or c is Label or tela.encloses(c.get_global_rect()) or c.get_parent() is ScrollContainer or c.find_parent("*Scroll*") != null), "as preferências cabem na tela")
+	for n in [Qualidade.BAIXA, Qualidade.ALTA]:
+		tp._qualidade.item_selected.emit(n)
+		var q: Dictionary = Qualidade.NIVEIS[n]
+		var capim: MultiMeshInstance3D = m.paisagem.gramado._blocos[0][0]
+		ok(v.msaa_3d == q.msaa and v.scaling_3d_scale == q.escala and sol.shadow_enabled and sol.directional_shadow_max_distance == q.sombra and capim.material_override.get_shader_parameter("some") == q.grama[1], "%s muda a imagem, sem tirar a sombra" % Qualidade.NOMES[n])
+	m.por_peca("maquina", Vector2i(30, 30), 0)
+	m.recalcular()
+	await passos(1.0)
+	ok(m.paisagem.gramado._materiais.values().all(func(x: ShaderMaterial) -> bool: return x.get_shader_parameter("some") in [null, 60.0]), "e as plantas novas nascem no mesmo nível")
+	tp._limite.item_selected.emit(2)
+	ok(Engine.max_fps == 60, "o limite de imagens vale na hora")
+	Hud.longe = false
+	m.hud.afastar()
+	ok(Engine.max_fps == 30, "em outra janela, continua em 30")
+	m.hud.chegar()
+	ok(Engine.max_fps == 60, "e, na volta, o limite escolhido")
+	Rede.qualidade = Qualidade.MEDIA
+	Rede.limite_fps = 0
+	Rede.carregar()
+	ok(Rede.qualidade == Qualidade.ALTA and Rede.limite_fps == 60, "a escolha fica salva")
+	tp._limite.item_selected.emit(0)
+	tp._qualidade.item_selected.emit(Qualidade.MEDIA)
+	ok(Engine.max_fps == 0 and v.msaa_3d == Viewport.MSAA_2X, "e dá para voltar ao de sempre")
+	_tecla(KEY_F11)
+	ok(Rede.tela_cheia and tp._cheia.text.begins_with("Sair"), "F11 liga a tela cheia")
+	_tecla(KEY_F11)
+	ok(not Rede.tela_cheia, "e desliga")
+	m.hud.abrir_preferencias(false)
 
 
 func _mini_mapa() -> void:

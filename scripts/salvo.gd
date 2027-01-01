@@ -16,9 +16,9 @@ const JOGADOR := ["ferramenta", "distancia", "giro", "ultima_compra", "position"
 # Ligações, salvas de outra forma ou refeitas ao abrir, e partes só visuais.
 const FORA := {
 	"partida": ["jogando", "visitando", "pondo_em_dia", "hora_do_teste", "_gastos", "_gasto_t"],
-	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "nivel", "_modelo", "_niveis", "_volante", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta"],
+	"peca": ["mundo", "vacas", "fontes", "destinos", "caminhao", "luz", "_trava", "_lampada", "_simbolo", "nivel", "_modelo", "_niveis", "_volante", "_racao_malha", "_litros", "_vazao", "_cano", "_forma", "falta", "_bocais", "_bocais_em", "_frente", "_frente_giro", "fixas", "realcada", "_canos_prontos"],
 	"vaca": ["cercado", "segurado", "postos", "_anima", "_ritmo"],
-	"produto": ["segurado", "espera"],
+	"produto": ["segurado", "espera", "trilho", "onde", "anda"],
 	"caminhao": ["mundo", "vaga", "_rota", "_bau", "_carga", "_placa"],
 	"jogador": ["mundo", "camera", "alvo", "segurando", "construindo", "movendo", "celula", "_traco", "_apertou", "_orig", "_pega", "_molde", "_molde2", "_seta", "_raio", "_modelos", "_na_marreta", "_realce", "_quadros", "_quadros_de", "_golpes", "_derrubou", "vista", "corpo", "_fora"],
 }
@@ -228,7 +228,7 @@ static func fotografar(mundo: Node3D) -> Dictionary:
 		d.vacas.append(_campos(v, VACA).merged(_corpo(v)).merged({"na_mao": v.segurado and v.cercado == null}))
 	d.pecas = []
 	for p: Peca in mundo.pecas + ([j.movendo] if j.movendo else []):
-		var q := _campos(p, PECA_SIMPLES if p.tipo in Dados.POR_METRO else PECA)
+		var q: Dictionary = {"tipo": p.tipo, "celula": p.celula, "giro": p.giro, "ramos": p.ramos} if p.tipo in Dados.POR_METRO else _campos(p, PECA)      # os de PECA_SIMPLES, na mesma ordem: são milhares
 		if p == j.movendo:       # na mão do jogador: volta para onde estava
 			q.celula = j._orig[0]
 			q.giro = j._orig[1]

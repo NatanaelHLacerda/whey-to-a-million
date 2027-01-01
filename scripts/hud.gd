@@ -54,6 +54,8 @@ var _atualize: TelaAtualizar
 var _conta: TelaConta
 var _entre: TelaEntrar
 var _na_vitoria := false
+static var _falou_lento := false
+var _lento := 0.0
 static var longe := false      # minimizado ou atrás de outra janela. A fábrica continua
 var _medalha: Medalha
 var _patente: Label
@@ -1358,6 +1360,11 @@ func _abrir(painel: Control, abrir: bool) -> void:
 
 
 func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode == KEY_F11:
+		Qualidade.definir_tela_cheia(not Rede.tela_cheia)
+		_prefs.pintar_imagem()
+		get_viewport().set_input_as_handled()
+		return
 	if _em_dia.visible:      # as contas levam alguns segundos: nada mais responde até lá
 		if e is InputEventKey:
 			get_viewport().set_input_as_handled()
@@ -1491,7 +1498,7 @@ func chegar() -> void:
 		return
 	longe = false
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
-	Engine.max_fps = 0
+	Engine.max_fps = Rede.limite_fps
 	if Partida.jogando and not _tela.visible and not _janela_aberta():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1525,11 +1532,23 @@ func _passar_avisos(dt: float) -> void:
 	_aviso.visible = _aviso_t > 0.0
 
 
+## O jogo está lento há 15 segundos: conta, uma vez só, que dá para trocar a qualidade. Quem escolhe é o jogador.
+func _ver_lentidao(dt: float) -> void:
+	if _falou_lento or Rede.qualidade == Qualidade.BAIXA or Rede.limite_fps == 30 or not presente():
+		return
+	_lento = _lento + dt if Engine.get_frames_per_second() < 40.0 else 0.0
+	if _lento > 15.0:
+		_falou_lento = true
+		avisar("O jogo está lento neste computador? Aperte O e troque a Qualidade da imagem", 6.0)
+
+
 func _process(dt: float) -> void:
 	if _entrada.visible:
 		_passar_entrada.call_deferred()      # pode trocar de cena: depois deste passo
 	_prefs.passar()
 	_pintar_crono()
+	if DisplayServer.get_name() != "headless":
+		_ver_lentidao(dt)
 	get_viewport().disable_3d = _tela.visible and Partida.jogando      # o menu cobre tudo: sobra força para a fábrica
 	if not _jogo.visible:
 		return
@@ -1560,7 +1579,9 @@ func _process(dt: float) -> void:
 	_barra.max_value = maxf(1.0, ate - de)
 	_barra.value = Partida.faturamento - de if ate > de else 1.0
 	_saldo.text = Dados.dinheiro(Partida.saldo)
-	_saldo.add_theme_color_override("font_color", Color("ff9c8f") if Partida.saldo < 0 else Color.WHITE)
+	var cor_saldo := Color("ff9c8f") if Partida.saldo < 0 else Color.WHITE
+	if _saldo.get_theme_color("font_color") != cor_saldo:      # trocar a cor refaz o letreiro, mesmo que seja pela mesma
+		_saldo.add_theme_color_override("font_color", cor_saldo)
 	_de_quanto.text = "Meta: " + Dados.dinheiro(ate) if n == 0 and Partida.modo != "livre" else "%s com %s" % [Dados.PATENTES[n + 1].nome, Dados.dinheiro(ate)] if ate > de else "Patente máxima"
 	for c: String in ["Ordenha", "Ração"]:
 		_custos[c].text = "−%s por min" % Dados.dinheiro(Partida.custo_min(c))

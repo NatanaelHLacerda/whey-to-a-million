@@ -652,6 +652,9 @@ func _realcar(o: Object) -> void:
 		if is_instance_valid(n) and n is Node:
 			for g: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
 				g.material_overlay = Malhas.material(Color(1.0, 0.86, 0.4, 0.3), 0.0, true) if liga else null
+			if n is Peca:
+				n.realcada = liga
+				n.redesenhar()
 	_realce = o
 
 

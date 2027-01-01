@@ -3,6 +3,10 @@ extends Node3D
 
 const ENTRADA := Vector3(15, 0.2, 44)      # para onde voltam os objetos perdidos
 const EMPURRA := 0.25                       # m/s por passo, só na emenda das curvas
+const NO_TRILHO := 0.81                    # altura do meio do pote em pé na esteira
+const ATRAS_DA_FILA := 0.44                # mais perto que isto de um pote parado, para também
+const NO_VAO := 0.4                        # o vão que o pote no trilho guarda do que anda na frente
+const DECIDE_A_CADA := 3                   # passos entre uma decisão e outra do pote no trilho e do que espera na fila
 const ALTURA_PULO := 3.2                    # o produto que cai cercado de peças passa por cima delas
 const VIA := Rect2i(-4, -11, 54, 4)        # rua do caminhão: não dá para construir
 const CASA := Rect2i(-17, -50, 34, 5)      # o lugar da casa na maior patente, guardado desde o começo
@@ -51,6 +55,8 @@ func _ready() -> void:
 	_apagada = visitando       # a fazenda do outro nunca passa por cima da minha partida
 	ausente = Ausente.new(self)
 	add_child(ausente)
+	agrupado = Agrupado.new()
+	add_child(agrupado)
 	ceu = CeuMelhorado.new()
 	add_child(ceu)
 	_montar_terreno()
@@ -108,6 +114,8 @@ func _ready() -> void:
 	if prontas > 0:
 		hud.avisar("%d %s já cumprida%s. Aperte M para ver" % [prontas, "missão" if prontas == 1 else "missões", "" if prontas == 1 else "s"])
 	ceu.atualizar(Partida.hora())
+	Qualidade.aplicar(self)
+	Qualidade.aplicar_tela()
 	Rede.abriu(self, not salvo.is_empty())
 
 
@@ -352,12 +360,13 @@ func _physics_process(dt: float) -> void:
 		if visitando and not p.has_meta("racao_do_dono"):      # dono com o jogo antigo, que não diz quanta ração há: o cocho só está vazio se ele o deixou vazio
 			p.racao = 0.0 if p.has_meta("cocho_vazio") else Dados.COCHO_S
 		p.passo(dt)
-	_centralizar_na_esteira()
+	_centralizar_na_esteira(dt)
 	for c in caminhoes:
 		c.passo(dt)
 	for e: Peca in docas:
 		e.travar_ponta(docas[e].fora)
-	_recolher_perdidos()
+	if _passo_esteira == 0:
+		_recolher_perdidos()
 	if not visitando:
 		_avisar_racao(dt)
 		_ver_missao(dt)
@@ -436,12 +445,39 @@ func planta() -> Array:
 
 # ------------------------------------------------------------------ esteiras e perdidos
 
+var _passo_esteira := 0
+const SOAM := {"posto": "ordenha", "maquina": "maquina", "embaladora": "embaladora"}      # as máquinas que fazem barulho trabalhando
+var agrupado: Agrupado      # o desenho das peças paradas
+
 ## A esteira puxa o produto para o meio dela. Nas curvas, 1 em cada 20 escorrega e cai.
-func _centralizar_na_esteira() -> void:
+## No meio do caminho o pote anda no trilho, sem física. Ela vale na ponta, na queda, na mão e no pote deitado.
+func _centralizar_na_esteira(dt := 1.0 / 60.0) -> void:
+	_passo_esteira = (_passo_esteira + 1) % DECIDE_A_CADA
+	var decide := _passo_esteira == 0
 	var fora := 0
-	var fila := _fila()
+	var fila := {}      # célula -> potes parados nela. Cresce do caminhão para trás, um pote por passo
+	var em := {}        # célula -> todos os potes nela, na altura da esteira
+	for p: Produto in produtos if decide else []:
+		if not p.trilho or not p.freeze:
+			p.onde = p.global_position
+		if p.onde.y >= 0.65 and p.onde.y <= 1.1 and not p.segurado:
+			var c := Vector2i(floori(p.onde.x), floori(p.onde.z))
+			em.get_or_add(c, []).append(p)
+			if p.espera:
+				fila.get_or_add(c, []).append(p)
 	for p in produtos:
+		if p.trilho:
+			if p.freeze and not decide:
+				p.onde += p.anda
+				p.global_position = p.onde
+				continue
+			if p.freeze and _no_trilho(p, em, dt):
+				continue
+			p.trilho = false
+		elif p.espera and p.freeze and not decide:
+			continue
 		var pos := p.global_position
+		p.onde = pos
 		if p.espera and not _espera(p, fila):
 			p.espera = false
 			p.freeze = false
@@ -472,12 +508,17 @@ func _centralizar_na_esteira() -> void:
 			p.angular_velocity = Vector3.ZERO
 			p.freeze = true
 			continue
+		if decide and _cabe_no_trilho(p, e):
+			p.trilho = true
+			p.freeze = true
+			p.global_transform = Transform3D(Basis(Vector3.UP, p.global_rotation.y), Vector3(pos.x, NO_TRILHO, pos.z))
+			p.onde = p.global_position
+			if _no_trilho(p, em, dt):      # já anda neste passo: um passo perdido por pote tirava 6% da esteira rápida
+				continue
+			p.trilho = false
 		if p.sleeping:
 			continue
-		if p.giro_esteira != e.giro:
-			if p.giro_esteira >= 0 and (p.giro_esteira + e.giro) % 2 == 1:
-				_passou_na_curva(p, e)
-			p.giro_esteira = e.giro
+		_ver_curva(p, e)
 		if p.queda != Vector3.ZERO:
 			if (pos - e.global_position).dot(p.queda) > -0.15:      # escorrega ao chegar no meio
 				if p.pulo == Vector3.INF:
@@ -503,13 +544,69 @@ func _centralizar_na_esteira() -> void:
 	no_chao = fora
 
 
-## Célula -> potes parados nela. A fila cresce do caminhão para trás, um pote por passo.
-func _fila() -> Dictionary:
-	var f := {}
-	for p in produtos:
-		if p.espera:
-			f.get_or_add(Vector2i(floori(p.global_position.x), floori(p.global_position.z)), []).append(p)
-	return f
+## Mudou de esteira? Se foi numa curva, ele pode cair.
+func _ver_curva(p: Produto, e: Peca) -> void:
+	if p.giro_esteira == e.giro:
+		return
+	if p.giro_esteira >= 0 and (p.giro_esteira + e.giro) % 2 == 1:
+		_passou_na_curva(p, e)
+	p.giro_esteira = e.giro
+
+
+## A esteira em que esta entrega, ou nada na ponta e onde a outra vem de frente.
+func _seguinte(e: Peca, f: Vector3) -> Peca:
+	var s: Peca = chao.get(e.celula + Vector2i(roundi(f.x), roundi(f.z)))
+	return s if s and s.tipo in Dados.ESTEIRAS and (s.giro + 2) % 4 != e.giro else null
+
+
+## Em pé, assentado na lona e com outra esteira adiante: daqui ele segue sem física.
+func _cabe_no_trilho(p: Produto, e: Peca) -> bool:
+	return not p.freeze and p.queda == Vector3.ZERO and p.collision_mask == Produto.BATE and absf(p.onde.y - NO_TRILHO) < 0.04 \
+		and absf(p.linear_velocity.y) < 0.3 and p.global_basis.y.y > 0.99 and _seguinte(e, e.frente()) != null
+
+
+## Um passo do pote no trilho. Falso = volta para a física: acabou a esteira, ou ele vai cair na curva.
+func _no_trilho(p: Produto, em: Dictionary, dt: float) -> bool:
+	var pos := p.onde
+	var cel := Vector2i(floori(pos.x), floori(pos.z))
+	var e: Peca = chao.get(cel)
+	if not e or not e.tipo in Dados.ESTEIRAS:
+		p.freeze = false
+		return false
+	var f := e.frente()
+	var vel: float = Dados.ESTEIRAS[e.tipo]
+	_ver_curva(p, e)
+	if p.queda != Vector3.ZERO or _seguinte(e, f) == null:
+		p.freeze = false
+		p.linear_velocity = f * vel
+		return false
+	var avanca := vel * dt
+	p.anda = Vector3.ZERO
+	for c: Vector2i in [cel, cel + Vector2i(roundi(f.x), roundi(f.z))]:
+		for q: Produto in em.get(c, []):
+			if q == p or q.caindo:
+				continue
+			var dx := q.onde.x - pos.x
+			var dz := q.onde.z - pos.z
+			var perto := dx * dx + dz * dz
+			if perto >= 0.36:
+				continue
+			var adiante := dx * f.x + dz * f.z
+			if q.espera and adiante > 0.05:
+				if perto < ATRAS_DA_FILA * ATRAS_DA_FILA:      # entra na fila
+					p.espera = true
+					p.trilho = false
+					return true
+				avanca = minf(avanca, (sqrt(perto) - ATRAS_DA_FILA + 0.01) / DECIDE_A_CADA)      # chega sem passar do ponto
+				continue
+			if perto < NO_VAO * NO_VAO and (adiante > 0.0 or adiante == 0.0 and q.get_instance_id() < p.get_instance_id()):
+				return true      # espera o da frente andar
+	var lado := f.cross(Vector3.UP)
+	var falta := (e.position - pos).dot(lado)
+	p.anda = f * avanca + lado * clampf(falta * 5.0, -1.2, 1.2) * dt
+	p.onde = pos + p.anda
+	p.global_position = p.onde
+	return true
 
 
 ## O pote para na ponta enquanto o caminhão está fora, e atrás de outro parado. Assim a fila não empurra ninguém para o chão.
@@ -520,6 +617,8 @@ func _espera(p: Produto, fila: Dictionary) -> bool:
 	var e: Peca = chao.get(Vector2i(floori(pos.x), floori(pos.z)))
 	if not e or not e.tipo in Dados.ESTEIRAS or pos.y < 0.65 or pos.y > 1.1:
 		return false
+	if fila.is_empty() and not docas.has(e):
+		return false
 	var f := e.frente()
 	if docas.has(e) and docas[e].fora and (pos - e.position).dot(f) > 0.2:
 		return true
@@ -527,7 +626,7 @@ func _espera(p: Produto, fila: Dictionary) -> bool:
 		for q: Produto in fila.get(c, []):
 			var d := q.global_position - pos
 			d.y = 0.0
-			if q != p and d.length() < 0.44 and d.dot(f) > 0.05:
+			if q != p and d.length() < ATRAS_DA_FILA and d.dot(f) > 0.05:
 				return true
 	return false
 
@@ -822,6 +921,8 @@ func por_peca(tipo: String, cel: Vector2i, giro: int) -> Peca:
 		_com_passo.append(p)
 	if tipo in Dados.ESTEIRAS:
 		Som.fonte(p, "esteira", func() -> bool: return p.visible and not produtos.is_empty())
+	if tipo in SOAM:
+		Som.fonte(p, SOAM[tipo], func() -> bool: return p.visible and p._ativo > 0.0)
 	if tipo == "vaga":
 		p.caminhao = Caminhao.new()
 		p.caminhao.mundo = self

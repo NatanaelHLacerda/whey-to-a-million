@@ -55,11 +55,18 @@ func _process(dt: float) -> void:
 	if enfeites.size() > 14:      # o balão sobe e desce devagar
 		enfeites[14].position = Enfeites.ONDE[14][0] + Vector3(sin(Partida.tempo * 0.03) * 14.0, sin(Partida.tempo * 0.11) * 2.5, 0)
 	var noite := Ceu.escuro(Partida.hora()) > 0.45
-	_lampadas.material_override = Malhas.material(Color("ffe08a"), 3.0 if noite else 0.0)
+	var luz := Malhas.material(Color("ffe08a"), 3.0 if noite else 0.0)
+	_acender(_lampadas, luz)
 	for l in _luzes:
-		l.material_override = _lampadas.material_override
+		_acender(l, luz)
+	var vidro := Malhas.material(Color("ffd873") if noite else Color("9fc4d3"), 1.8 if noite else 0.0)
 	for j in _janelas:
-		j.material_override = Malhas.material(Color("ffd873") if noite else Color("9fc4d3"), 1.8 if noite else 0.0)
+		_acender(j, vidro)
+
+
+static func _acender(o: GeometryInstance3D, m: Material) -> void:
+	if o.material_override != m:
+		o.material_override = m
 
 
 func _chao() -> void:

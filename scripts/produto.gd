@@ -7,6 +7,9 @@ const BATE := 1 | 4 | 16 | LATERAL
 
 var segurado := false
 var espera := false       # parado na esteira, porque o caminhão está fora ou o da frente espera
+var trilho := false      # anda na esteira por conta, sem física. Só vale enquanto está congelado: quem o descongela o devolve à física
+var onde := Vector3.ZERO # o lugar dele neste passo
+var anda := Vector3.ZERO # quanto o pote no trilho avança por passo, até a próxima decisão
 var giro_esteira := -1   # sentido da última esteira, para saber quando fez uma curva
 var queda := Vector3.ZERO   # para onde vai cair, se escorregar na curva
 var pulo := Vector3.INF     # cercado de peças na curva: cai pulando até este ponto de chão livre
