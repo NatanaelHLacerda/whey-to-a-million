@@ -17,4 +17,5 @@ Foram cortados, passados para um canal só e deixados no mesmo volume. Os do Fre
 | `esteira` | "Conveyor belt", de TiesWijnen: https://freesound.org/people/TiesWijnen/sounds/478247/ |
 | `partida` | "Truck starting.wav", de danshousestudio: https://freesound.org/people/danshousestudio/sounds/328224/ |
 | `motor` | "Ford Ranger truck engine", de jusebago: https://freesound.org/people/jusebago/sounds/515006/ |
+| `ordenha`, `maquina`, `embaladora` | Feitos para este jogo, por programa, sem gravação de ninguém |
 | `clique`, `trocar`, `comprar`, `conquista`, `erro`, `por`, `tirar` | "Interface Sounds", de Kenney: https://kenney.nl/assets/interface-sounds |
