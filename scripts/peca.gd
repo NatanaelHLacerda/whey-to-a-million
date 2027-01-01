@@ -46,13 +46,33 @@ var nivel := 1           # aparência: 1 a 5 (esteiras: 1 a 3). Só o desenho mu
 var _modelo: Node3D
 var _niveis: Array[MeshInstance3D] = []      # só receptor: as quatro réguas de leite
 var _volante: Node3D
+var fixas: Array[MeshInstance3D] = []      # as partes paradas do desenho. No mapa, quem as desenha é o Agrupado
+var realcada := false                      # acesa pela mira: desenha-se sozinha
+
+static var _canos_prontos := {}            # forma do cano -> malha
 
 
 static func criar(t: String) -> Peca:
 	var p := Peca.new()
 	p.tipo = t
+	p.set_notify_transform(true)
 	p._montar()
 	return p
+
+
+func _notification(o_que: int) -> void:
+	match o_que:
+		NOTIFICATION_ENTER_TREE, NOTIFICATION_TRANSFORM_CHANGED, NOTIFICATION_VISIBILITY_CHANGED:
+			redesenhar()
+		NOTIFICATION_EXIT_TREE:
+			if mundo and is_instance_valid(mundo.agrupado):
+				mundo.agrupado.saiu(self)
+
+
+## Avisa que o desenho desta peça mudou.
+func redesenhar() -> void:
+	if mundo and is_inside_tree() and is_instance_valid(mundo.agrupado):
+		mundo.agrupado.mexeu(self)
 
 
 ## Largura x profundidade no terreno, já considerando o giro.
@@ -364,6 +384,11 @@ func _montar() -> void:
 ## O desenho da peça, no nível dela, e as partes que se mexem.
 func _montar_modelo() -> void:
 	_modelo = Fazenda3D.por(self, "pecas/%s_%d" % [tipo, mini(nivel, 3) if tipo in Dados.ESTEIRAS else nivel])
+	fixas.clear()
+	for parte: String in ["corpo", "letreiro"]:
+		if _modelo.has_node(parte):
+			fixas.append(_modelo.get_node(parte))
+	redesenhar()
 	_niveis.clear()
 	for i in range(1, 5):
 		if _modelo.has_node("nivel_%d" % i):
@@ -473,6 +498,45 @@ func desenhar_cruzamento(vizinhos: Array[int], uteis: Array[bool]) -> void:
 	Malhas.caixa(_cano, Vector3(0.4, 0.04, 0.4), Vector3(0, 0.02, 0), navy)
 	Malhas.caixa(_cano, Vector3(0.1, ALTURA_TUBO, 0.1), baixo / 2.0, navy)
 	Malhas.cilindro(_cano, RAIO_TUBO + 0.025, 0.1, baixo, navy, Vector3(90, 0, 0) if giro % 2 == 1 else Vector3(0, 0, 90))
+	_unir_cano()
+
+
+## As formas deste cano viram uma malha só, com a cor nos vértices. Canos de forma igual dividem a mesma.
+func _unir_cano() -> void:
+	var qual := str([tipo, _forma])
+	if not _canos_prontos.has(qual):
+		var pontos := PackedVector3Array()
+		var normais := PackedVector3Array()
+		var tinta := PackedColorArray()
+		var ordem := PackedInt32Array()
+		for m: MeshInstance3D in _cano.get_children():
+			var a := m.mesh.surface_get_arrays(0)
+			var base := pontos.size()
+			pontos.append_array(m.transform * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+			normais.append_array(Transform3D(m.basis, Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+			var cor := PackedColorArray()
+			cor.resize(pontos.size() - base)
+			cor.fill((m.material_override as StandardMaterial3D).albedo_color)
+			tinta.append_array(cor)
+			for i: int in a[Mesh.ARRAY_INDEX]:
+				ordem.append(base + i)
+		var l := []
+		l.resize(Mesh.ARRAY_MAX)
+		l[Mesh.ARRAY_VERTEX] = pontos
+		l[Mesh.ARRAY_NORMAL] = normais
+		l[Mesh.ARRAY_COLOR] = tinta
+		l[Mesh.ARRAY_INDEX] = ordem
+		var junta := ArrayMesh.new()
+		junta.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, l)
+		junta.surface_set_material(0, Malhas._pintado())
+		_canos_prontos[qual] = junta
+	for m in _cano.get_children():
+		m.free()
+	var um := MeshInstance3D.new()
+	um.mesh = _canos_prontos[qual]
+	_cano.add_child(um)
+	fixas.assign([um])
+	redesenhar()
 
 
 ## vizinhos: 4 lados (+x, −x, +z, −z), 0 = nada, 1 = tubo, 2 = peça ligada, 3 = tubo enterrado. Ponta laranja = solta.
@@ -498,6 +562,7 @@ func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool, uti
 		for i in 4:
 			if vizinhos[i] > 0:
 				Malhas.caixa(_cano, Vector3(0.5, 0.03, 0.3) if i < 2 else Vector3(0.3, 0.03, 0.5), DIRECOES[i] * 0.25 + Vector3(0, 0.04, 0), navy)
+		_unir_cano()
 		return
 	var lados: Array[int] = []
 	for i in 4:
@@ -534,6 +599,7 @@ func desenhar_tubo(vizinhos: Array[int], enterrado: bool, sob_esteira: bool, uti
 		Malhas.caixa(_cano, Vector3(0.36, 0.04, 0.36), Vector3(0, 0.02, 0), navy)
 		Malhas.caixa(_cano, Vector3(0.1, ALTURA_TUBO, 0.1), eixo / 2.0, navy)
 		Malhas.cilindro(_cano, RAIO_TUBO + 0.025, 0.1, eixo, navy, Vector3(0, 0, 90) if ao_longo_x else Vector3(90, 0, 0))
+	_unir_cano()
 
 
 ## Grades e cocho da plataforma de ordenha: onde a vaca e o jogador batem.

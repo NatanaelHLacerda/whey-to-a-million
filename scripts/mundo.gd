@@ -55,6 +55,8 @@ func _ready() -> void:
 	_apagada = visitando       # a fazenda do outro nunca passa por cima da minha partida
 	ausente = Ausente.new(self)
 	add_child(ausente)
+	agrupado = Agrupado.new()
+	add_child(agrupado)
 	ceu = CeuMelhorado.new()
 	add_child(ceu)
 	_montar_terreno()
@@ -442,6 +444,7 @@ func planta() -> Array:
 # ------------------------------------------------------------------ esteiras e perdidos
 
 var _passo_esteira := 0
+var agrupado: Agrupado      # o desenho das peças paradas
 
 ## A esteira puxa o produto para o meio dela. Nas curvas, 1 em cada 20 escorrega e cai.
 ## No meio do caminho o pote anda no trilho, sem física. Ela vale na ponta, na queda, na mão e no pote deitado.
