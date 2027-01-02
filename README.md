@@ -4,7 +4,7 @@ Jogo de fazenda e fábrica em primeira pessoa. Comece com uma vaca, um balde e u
 
 ![A fazenda](docs/imagens/fabrica.jpg)
 
-Este texto descreve a versão 0.42.0. O jogo ainda está em desenvolvimento.
+Este texto descreve a versão 0.43.0. O jogo ainda está em desenvolvimento.
 
 A fazenda fica em `prototipo/`, explicada em `prototipo/LEIA-ME.md`. O que ela usa, como o céu, a paisagem, os sons, a conta e a atualização, fica em `scripts/`. A fábrica antiga, com o Speed run, o Modo livre, o ranking e as visitas, saiu do jogo; o código dela está na marca `com-fabrica-antiga-0.41.0`.
 
