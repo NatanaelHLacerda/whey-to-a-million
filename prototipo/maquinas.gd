@@ -228,6 +228,7 @@ func _vestir(q: String, t: Transform3D) -> void:
 		casca.queue_free()
 		f.rodagem = Rodagem.por(f.carro, [peca.corpo, peca.letreiro], [peca.roda_fe, peca.roda_fd], [peca.roda_me, peca.roda_md, peca.roda_te, peca.roda_td],
 			0.45, 5.1, Vector3(0.95, 0.62, 3.98))
+		(peca.letreiro as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF      # letras rentes à lataria: a sombra delas não se vê
 		f.carro_corpo = Formas.parede(f.carro, Vector3(2.5, 2.8, 7.6), Vector3(0, 1.4, 0))
 		var carro: Node3D = f.carro      # o motor soa só de quem está rodando e à vista; o Som deixa tocar os 2 mais próximos
 		Som.fonte(carro, "motor", func() -> bool: return f.caminhao != "parado" and carro.visible and not jogo.parado)

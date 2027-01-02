@@ -142,6 +142,20 @@ static func modelo(caminho: String, cores := {}) -> Mesh:
 	return _modelos[k]
 
 
+## Move o bicho com menos passos por segundo quando ele está longe: parado no pasto, a diferença não se vê.
+class Ritmo extends Node:
+	var junto := randf() * 0.06      # cada um começa num ponto, para não cair tudo na mesma imagem
+
+	func _process(dt: float) -> void:
+		junto += dt
+		var bicho: AnimationPlayer = get_parent()
+		var c := get_viewport().get_camera_3d()
+		var d: float = c.global_position.distance_to((bicho.get_parent() as Node3D).global_position) if c else 0.0
+		if junto >= (0.0 if d < 12.0 else 0.03 if d < 25.0 else 0.06):
+			bicho.advance(junto)
+			junto = 0.0
+
+
 ## Vaca animada, usada no jogo e no pasto. Devolve o tocador de animações.
 static func vaca(pai: Node3D, raca: String) -> AnimationPlayer:
 	var c: Node3D = preload("res://modelos/quaternius/animais/Cow.fbx").instantiate()
@@ -158,6 +172,8 @@ static func vaca(pai: Node3D, raca: String) -> AnimationPlayer:
 		a.get_animation("Armature|" + n).loop_mode = Animation.LOOP_LINEAR
 	a.play("Armature|Idle")
 	a.seek(randf() * 6.0)
+	a.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	a.add_child(Ritmo.new())
 	# vaca fora da tela não gasta animação
 	var olho := VisibleOnScreenEnabler3D.new()
 	olho.aabb = AABB(Vector3(-1, 0, -1.6), Vector3(2, 2, 3.2))

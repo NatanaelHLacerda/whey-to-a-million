@@ -13,21 +13,23 @@ varying vec3 cor;
 void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz;
 	float d = longe(o.xz);
-	float ate = terra_ate(o.xz);
+	float ate = !dura && d < 0.45 ? terra_ate(o.xz) : 0.28;      // mais longe que isso a terra nunca chega
 	float k = dura ? step(0.03, d) : smoothstep(ate, ate + 0.12, d) * smoothstep(0.55, 0.75, rua(o.xz)) * mix(1.0, 0.35, perto(d));
 	float ate_onde = mix(some, min(cheio, some), pow(INSTANCE_CUSTOM.r, rala));
 	k *= 1.0 - smoothstep(ate_onde * 0.7, ate_onde, distance(o, CAMERA_POSITION_WORLD));
 	float alto = VERTEX.y;
 	VERTEX *= k;
-	cor = COLOR.rgb;
-	if (COLOR.r + COLOR.g + COLOR.b > 2.985) {      // branco puro: folha, com a cor do chão embaixo dela
-		cor = pisada(cor_grama(o.xz), d) * mix(0.94, 1.17, clamp(alto / 0.26, 0.0, 1.0)) * (0.95 + 0.1 * sorte(floor(o.xz * 31.0)));
-	}
-	if (!dura) {
-		float v = sin(TIME * 1.7 + o.x * 0.55 + o.z * 0.4) * 0.5 + sin(TIME * 3.1 + o.x * 1.9) * 0.2;
-		float y = VERTEX.y * length(MODEL_MATRIX[1].xyz);
-		// a planta só gira e aumenta por igual: a volta da matriz é a transposta dividida pelo tamanho ao quadrado
-		VERTEX += vec3(v, 0.0, v * 0.5) * y * alto * 0.55 * mat3(MODEL_MATRIX) / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz);
+	if (k > 0.0) {      // a que sumiu não gasta conta com cor nem vento
+		cor = COLOR.rgb;
+		if (COLOR.r + COLOR.g + COLOR.b > 2.985) {      // branco puro: folha, com a cor do chão embaixo dela
+			cor = pisada(cor_grama(o.xz), d) * mix(0.94, 1.17, clamp(alto / 0.26, 0.0, 1.0)) * (0.95 + 0.1 * sorte(floor(o.xz * 31.0)));
+		}
+		if (!dura) {
+			float v = sin(TIME * 1.7 + o.x * 0.55 + o.z * 0.4) * 0.5 + sin(TIME * 3.1 + o.x * 1.9) * 0.2;
+			float y = VERTEX.y * length(MODEL_MATRIX[1].xyz);
+			// a planta só gira e aumenta por igual: a volta da matriz é a transposta dividida pelo tamanho ao quadrado
+			VERTEX += vec3(v, 0.0, v * 0.5) * y * alto * 0.55 * mat3(MODEL_MATRIX) / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz);
+		}
 	}
 }
 

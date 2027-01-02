@@ -430,6 +430,23 @@ func _qualidade() -> void:
 		var q: Dictionary = Qualidade.NIVEIS[n]
 		var capim: MultiMeshInstance3D = p.paisagem.gramado._blocos[0][0]
 		ok(v.msaa_3d == q.msaa and v.scaling_3d_scale == q.escala and sol.shadow_enabled and sol.directional_shadow_max_distance == q.sombra and capim.material_override.get_shader_parameter("some") == q.grama[1], "%s muda a imagem da fazenda, sem tirar a sombra" % Qualidade.NOMES[n])
+	var gr: Gramado = p.paisagem.gramado
+	var cheias := gr._voltas.keys().filter(func(a: Array) -> bool: return gr._voltas[a] != null)
+	ok(cheias and cheias.all(func(a: Array) -> bool: return gr._voltas[a].get_children().all(func(n: Node) -> bool: return gr._blocos.any(func(b: Array) -> bool: return b[0] == n and b[1].has_point((a[0] as Transform2D).origin)))), "as plantas em volta das construções também rareiam de longe, medidas do lugar certo")
+	var boi := Node3D.new()
+	p.add_child(boi)
+	var anda := Malhas.vaca(boi, "gir")
+	var ritmo: Malhas.Ritmo = anda.get_child(-1)
+	var passos_dados := []
+	for longe: float in [5.0, 20.0, 60.0]:
+		boi.global_position = p.camera.global_position + Vector3(longe, 0, 0)
+		ritmo.junto = 0.0
+		var n := 0
+		for i in 60:
+			ritmo._process(1.0 / 60.0)
+			n += int(ritmo.junto == 0.0)
+		passos_dados.append(n)
+	ok(passos_dados == [60, 30, 15], "a vaca longe se mexe com menos passos: %s por segundo" % str(passos_dados))
 	p.free()
 	m._prefs._qualidade.item_selected.emit(Qualidade.ALTA)
 	m._prefs._limite.item_selected.emit(2)

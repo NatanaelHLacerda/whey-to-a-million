@@ -30,7 +30,7 @@ var _espera := 0.0
 var _faltam := []           # as construções que ainda esperam a terra delas
 var _some := SOME
 var _cheio := CHEIO
-var _blocos := []           # [as plantas, o canto do bloco]: longe, só uma parte é desenhada
+var _blocos := []           # [as plantas, o lugar delas]: longe, só uma parte é desenhada
 
 
 func _init() -> void:
@@ -74,7 +74,7 @@ func _rarear() -> void:
 	var p := Vector2(c.global_position.x, c.global_position.z)
 	for b: Array in _blocos:
 		var mm: MultiMesh = b[0].multimesh
-		var n := ceili(mm.instance_count * parte(p.distance_to(p.clamp(b[1], b[1] + Vector2.ONE * 10.0)), _some, _cheio))
+		var n := ceili(mm.instance_count * parte(p.distance_to(p.clamp(b[1].position, b[1].end)), _some, _cheio))
 		b[0].visible = n > 0
 		if n > 0 and mm.visible_instance_count != n:
 			mm.visible_instance_count = n
@@ -117,6 +117,7 @@ func conferir(cabe := 0.0) -> void:
 	for a: Array in _voltas.keys():
 		if not agora.has(a):
 			if _voltas[a]:
+				_blocos = _blocos.filter(func(b: Array) -> bool: return b[0].get_parent() != _voltas[a])
 				_voltas[a].queue_free()
 			_voltas.erase(a)
 			_apagar(a)
@@ -246,7 +247,7 @@ func _semear() -> void:
 					ts.append(_em(r, p, q[1], q[2]))
 			var n := _plantas(self, planta, ts)
 			if n:
-				_blocos.append([n, canto])
+				_blocos.append([n, Rect2(canto, Vector2.ONE * 10.0)])
 
 
 func _em_volta(a: Array) -> Node3D:
@@ -261,7 +262,9 @@ func _em_volta(a: Array) -> Node3D:
 		for i in int(q[0] * c.get_baked_length()):
 			var t := c.sample_baked_with_rotation(r.randf() * c.get_baked_length())
 			ts.append(_em(r, a[0] * (t.origin - t.y * r.randf_range(q[1], q[2])), q[3], q[4]))
-		_plantas(n, planta, ts)
+		var ps := _plantas(n, planta, ts)
+		if ps:
+			_blocos.append([ps, _caixa(a).grow(FUNDO)])
 	return n
 
 
