@@ -248,6 +248,7 @@ func _montar_envase() -> void:
 			break
 	_envase = Fazenda3D.por(self, "fabrica/envasadora_1", onde)
 	_envase.basis = gira
+	Som.fonte(_envase, "embaladora", func() -> bool: return not jogo.parado and jogo.tempo - _embalou < 3.0)
 	_envase_corpos = [Formas.parede(_envase, Vector3(1.9, 2.6, 1.9), Vector3(0, 1.3, 0))]
 	_palete = Fazenda3D.por(self, "fabrica/palete", onde + Vector3(-2.2, 0, 0))
 	_envase_corpos.append(Formas.parede(_palete, Vector3(1.5, 1.1, 1.5), Vector3(0, 0.55, 0)))
@@ -324,11 +325,15 @@ func _tracar() -> void:
 
 
 ## Leva os potes para o palete e devolve os que não couberam.
+var _embalou := -99.0          # quando o último pote passou por ela
+
+
 func envasar(potes: Array[Dictionary]) -> Array[Dictionary]:
 	var n := mini(potes.size(), vaga_no_palete())
 	no_palete.append_array(potes.slice(0, n))
 	if n > 0:
 		_alavanca = 1.2
+		_embalou = jogo.tempo
 		_mostrar_palete()
 	return potes.slice(n)
 

@@ -7,6 +7,7 @@ const LADO := 128           # metros que o campo cobre, com o meio no zero
 const PONTOS := 4           # do campo, por metro
 const FUNDO := 1.75         # metros: mais longe que isto, a grama não sente a construção
 const OLHA := 0.25          # segundos entre uma conferida e outra
+const CABE_MS := 2.0        # por imagem: muita construção de uma vez é pintada aos poucos, e o jogo não para
 const SOME := 42.0
 const CHEIO := 9.0          # metros da câmera com todas as plantas. Daí até SOME, vão rareando
 const RALA := 0.55          # menor: rareia mais depressa logo depois do CHEIO
@@ -26,6 +27,7 @@ var _materiais := {}
 var _voltas := {}           # construção -> as plantas em volta dela, ou null
 var _antes := {}            # o que estava no chão na conferida passada
 var _espera := 0.0
+var _faltam := []           # as construções que ainda esperam a terra delas
 var _some := SOME
 var _cheio := CHEIO
 var _blocos := []           # [as plantas, o canto do bloco]: longe, só uma parte é desenhada
@@ -51,9 +53,11 @@ func _ready() -> void:
 
 func _process(dt: float) -> void:
 	_espera -= dt
+	if _faltam:
+		_abrir(CABE_MS)
 	if _espera <= 0.0:
 		_espera = OLHA
-		conferir()
+		conferir(CABE_MS)
 		_rarear()
 
 
@@ -105,9 +109,11 @@ func _lista() -> Dictionary:
 
 
 ## Abre a terra das construções novas e fecha a das que saíram. Espera a peça parar: na corda, ela muda a toda hora.
-func conferir() -> void:
+## cabe: milissegundos que pode gastar agora. O resto fica para as imagens seguintes. Zero: tudo já.
+func conferir(cabe := 0.0) -> void:
 	var agora := _lista()
 	var mudou := false
+	_faltam.clear()
 	for a: Array in _voltas.keys():
 		if not agora.has(a):
 			if _voltas[a]:
@@ -117,12 +123,25 @@ func conferir() -> void:
 			mudou = true
 	for a: Array in agora:
 		if _antes.has(a) and not _voltas.has(a):
-			_voltas[a] = null
-			_pintar(a, _area(a))
-			if a[1].x < 0.0 or minf(a[1].x, a[1].y) > 1.5:      # esteira e cano ficam só com a terra
-				_voltas[a] = _em_volta(a)
-			mudou = true
+			_faltam.append(a)
 	_antes = agora
+	if mudou:
+		_tex.update(_img)
+	_abrir(cabe)
+
+
+func _abrir(cabe: float) -> void:
+	var ate := Time.get_ticks_usec() + cabe * 1000.0
+	var mudou := false
+	while _faltam and (cabe <= 0.0 or Time.get_ticks_usec() < ate):
+		var a: Array = _faltam.pop_back()
+		if not _antes.has(a) or _voltas.has(a):      # saiu enquanto esperava
+			continue
+		_voltas[a] = null
+		_pintar(a, _area(a))
+		if a[1].x < 0.0 or minf(a[1].x, a[1].y) > 1.5:      # esteira e cano ficam só com a terra
+			_voltas[a] = _em_volta(a)
+		mudou = true
 	if mudou:
 		_tex.update(_img)
 

@@ -135,6 +135,7 @@ var _bocas_para := []         # como estava tudo quando os encaixes foram acerta
 var _portas := {}             # na fazenda completa: os encaixes de cada ferramenta, com o que só muda quando se mexe em algo
 static var _tipos := {}
 static var _maquinas := {}     # ponta -> a máquina numerada dela. Vazio: é da partida normal
+const BOCAS_VEZ := 4           # bocas feitas por imagem: uma fábrica inteira de uma vez fazia o jogo parar
 var _a_simplificar: Array = []       # as linhas novas ganham a versão de longe uma de cada vez, em segundo plano
 var _simplifica_em := 0.0
 var _simplificando: Variant = null
@@ -175,6 +176,7 @@ func comprar(id: String) -> void:
 		gratis[DE_GRACA[id][0]] += DE_GRACA[id][1]
 		if not jogo.robo and not jogo.preparando and jogo.guardados.is_empty():
 			jogo.pega_ja = DE_GRACA[id][0]      # a ferramenta de ligar já vem para a mão
+	_dar_som(id, n)
 	if jogo.milho.montou(id, n) or jogo.exporta.montou(id):
 		return
 	if tipo_de(id) == "curral":
@@ -198,6 +200,22 @@ func comprar(id: String) -> void:
 		jogo.telas.anunciar("RECEPTOR DE LEITE", "Tecla 6: ligue a ordenhadeira nele, e ele no misturador")
 	else:
 		jogo.telas.anunciar("DEPÓSITO DE OVOS", "Tecla 7: ligue o galinheiro nele, e ele no misturador")
+
+
+## A máquina soa só enquanto trabalha.
+func _dar_som(id: String, n: Node3D) -> void:
+	var nome: String = Maquinas.SOM.get(tipo_de(id), "")
+	if nome != "":
+		Som.fonte(n, nome, func() -> bool: return not jogo.parado and _trabalha(id))
+
+
+func _trabalha(id: String) -> bool:
+	match tipo_de(id):
+		"curral": return leite < CABE_LEITE
+		"misturador": return lotes.has(id)
+		"moinho": return jogo.milho.moendo
+		"extratora": return jogo.milho.prensando
+	return false
 
 
 ## As peças compradas nesta mesma hora ainda não contam para a física: aqui se confere pela distância.
@@ -1991,6 +2009,11 @@ func _desenhar(l: Dictionary, c: Array[Vector3], mesas: Array, vaos: Array) -> v
 		n.add_child(p)
 		_a_simplificar.append(p)
 	_simplifica_em = _pisca + 1.0
+	if l.tipo == "esteira" and l.para != "":
+		var som := Som.Caminho.new()
+		som.pontos.assign(l.trilho)
+		n.add_child(som)
+		Som.fonte(som, "esteira", func() -> bool: return not jogo.parado and _passa(l))
 	if l.para == "":
 		var alto: float = l.pontos[-1].y
 		var p := Formas.grupo(n, _chao(l.pontos[-1]))
@@ -2420,6 +2443,7 @@ static func _aceso(cor: Color) -> StandardMaterial3D:
 ## A boca livre fica com a tampa. Com o cano ou a esteira na mão, as que servem piscam e mostram o nome.
 func _mostrar_bocas(tipo: String) -> void:
 	var nomes: Array[Label3D] = []
+	var novas := 0
 	var so_copias: bool = jogo.planta.ligada and not pecas.has("receptor") and not pecas.has("deposito")
 	if so_copias:
 		var agora := [mudancas]
@@ -2455,6 +2479,11 @@ func _mostrar_bocas(tipo: String) -> void:
 				_bocas[k].get_node("nome").visible = false
 				continue
 			if not is_instance_valid(_bocas.get(k)) or _bocas[k].is_queued_for_deletion():      # nova, ou a máquina foi trocada pela de nível maior
+				if novas == BOCAS_VEZ and not jogo.robo and not jogo.aquecendo:      # as outras ficam para a próxima imagem
+					_portas.limpo = false
+					_bocas_t = 0.0
+					continue
+				novas += 1
 				_bocas[k] = _fazer_boca(t, p)
 				if p.sai:
 					_mostras[_bocas[k]] = [p.q, 1.43 if t == "esteira" else 1.17]

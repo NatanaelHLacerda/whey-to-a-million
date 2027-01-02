@@ -28,6 +28,11 @@ const SONS := {
 	"ordenha": {"arquivos": ["ordenha.ogg"], "alcance": 7.0, "db": -13.0, "juntos": 1, "volta": true},
 	"maquina": {"arquivos": ["maquina.ogg"], "alcance": 7.0, "db": -13.0, "juntos": 1, "volta": true},
 	"embaladora": {"arquivos": ["embaladora.ogg"], "alcance": 7.0, "db": -13.0, "juntos": 1, "volta": true},
+	"porta": {"arquivos": ["porta.wav"], "alcance": 12.0, "db": -3.0, "juntos": 1, "espera": 0.3, "peso": 4},
+	"gota": {"arquivos": ["gota.wav"], "alcance": 9.0, "db": -8.0, "juntos": 1, "espera": 2.0, "peso": 1, "acaso": [5.0, 14.0]},
+	"agua": {"arquivos": ["agua.ogg"], "alcance": 14.0, "db": -14.0, "juntos": 1, "volta": true},
+	"ligar": {"arquivos": ["ligar.wav"], "db": -8.0, "espera": 0.05},
+	"desligar": {"arquivos": ["desligar.wav"], "db": -8.0, "espera": 0.05},
 	"clique": {"arquivos": ["clique.wav"], "db": -6.0, "espera": 0.05},
 	"trocar": {"arquivos": ["trocar.wav"], "db": -4.0, "espera": 0.08},
 	"comprar": {"arquivos": ["comprar.wav"], "db": -4.0, "espera": 0.2},
@@ -38,6 +43,22 @@ const SONS := {
 const FUNDO := {"passaros": -16.0, "grilos": -18.0, "vento": -20.0}
 
 static var _eu: Som
+
+
+## Uma coisa comprida, como a esteira: o som sai do ponto dela mais perto de quem ouve, e não do meio.
+class Caminho extends Node3D:
+	var pontos: Array[Vector3] = []      # no espaço de quem é o pai
+
+	func chegar(ouvido: Vector3) -> void:
+		var pai := get_parent() as Node3D
+		var o := pai.to_local(ouvido)
+		var melhor := pontos[0]
+		for i in pontos.size() - 1:
+			var p := Geometry3D.get_closest_point_to_segment(o, pontos[i], pontos[i + 1])
+			if p.distance_squared_to(o) < melhor.distance_squared_to(o):
+				melhor = p
+		position = melhor
+
 
 var _guardados := {}           # arquivo -> som já aberto
 var _vozes: Array[AudioStreamPlayer3D] = []
@@ -192,7 +213,7 @@ func _tocar(nome: String, onde: Vector3) -> bool:
 
 
 func _tocar_tela(nome: String) -> void:
-	if not is_inside_tree() or _cedo(nome):
+	if nome == "" or not is_inside_tree() or _cedo(nome):
 		return
 	for t in _telas:
 		if not t.playing:
@@ -251,6 +272,8 @@ func _perto(nome: String, alcance: float, quantas: int) -> Array:
 		var no: Node3D = f[0]
 		if not no.is_inside_tree():
 			continue
+		if no is Caminho:
+			no.chegar(eu_em)
 		var d := eu_em.distance_to(no.global_position)
 		if d < alcance and (r.size() < quantas or d < r[-1][0]) and (not (f[1] as Callable).is_valid() or f[1].call()):
 			r.append([d, no])

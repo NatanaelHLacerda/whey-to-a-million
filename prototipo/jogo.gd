@@ -306,6 +306,49 @@ func _exit_tree() -> void:      # também ao fechar a janela
 	Partida.hora_do_teste = -1.0
 
 
+var aquecendo := false        # a cortina da abertura está na frente: pode demorar
+
+
+## Com a cortina fechada, olha a fazenda inteira em volta. A placa de vídeo prepara cada coisa na primeira vez que a desenha,
+## e isso parava o jogo no meio do passeio. Sem janela não há o que preparar.
+func aquecer() -> void:
+	if DisplayServer.get_name() == "headless" or aquecendo:
+		return
+	aquecendo = true
+	var cortina := CanvasLayer.new()
+	cortina.layer = 120
+	var fundo := ColorRect.new()
+	fundo.color = Inicio.NAVY
+	cortina.add_child(fundo)
+	fundo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var diz := Estilo.texto(fundo, "Abrindo a sua fazenda...", 26, Color.WHITE, false, true)
+	diz.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	diz.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	diz.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(cortina)
+	while preparando:
+		await get_tree().process_frame
+	for i in 2:      # a grama só abre a terra de quem já estava parado na conferida anterior
+		paisagem.gramado.conferir()
+	var olho := Camera3D.new()
+	olho.fov = 90
+	olho.far = camera.far
+	olho.near = camera.near
+	add_child(olho)
+	olho.make_current()
+	for de: Vector3 in [camera.global_position, Vector3(0, 9, 0)]:
+		for i in 4:
+			olho.global_position = de
+			olho.rotation = Vector3(0.0 if de.y < 5.0 else -0.5, i * PI / 2.0, 0)
+			await get_tree().process_frame
+			await get_tree().process_frame
+	camera.make_current()
+	olho.queue_free()
+	await get_tree().process_frame
+	cortina.queue_free()
+	aquecendo = false
+
+
 var _pronto := false          # já dá para salvar
 var _guardar_t := 0.0
 
@@ -1267,6 +1310,7 @@ func _montar(id: String) -> void:
 
 func _ligar_maquina() -> void:
 	_maquina = Formas.ordenhadeira(_curral, Vector3(1.7, 0, 0.9))
+	_soa_a_maquina()
 	_maquina.scale = Vector3.ONE * 0.01
 	create_tween().tween_property(_maquina, "scale", Vector3.ONE, 0.9).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	diamantes = 5
@@ -1274,9 +1318,14 @@ func _ligar_maquina() -> void:
 
 
 ## A ordenhadeira dupla entra no lugar da primeira, com a segunda vaca.
+func _soa_a_maquina() -> void:
+	Som.fonte(_maquina, "ordenha", func() -> bool: return not parado and not sem_vaca and tanque < cabe_tanque())
+
+
 func trocar_maquina() -> void:
 	_maquina.queue_free()
 	_maquina = Fazenda3D.por(_curral, "fabrica/ordenhadeira_2", Vector3(1.7, 0, 0.9))
+	_soa_a_maquina()
 	(_maquina.get_node("mangueira_2") as Node3D).visible = false      # a da segunda vaca é mais comprida
 
 
@@ -1360,6 +1409,7 @@ func partir_completa() -> void:
 	pegar("corda")
 	jogador.position = Vector3(-4.4, 0.1, -27)
 	jogador.rotation.y = PI
+	await aquecer()
 
 
 func escolher(id: String) -> void:

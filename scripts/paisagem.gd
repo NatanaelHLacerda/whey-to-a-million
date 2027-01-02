@@ -322,6 +322,7 @@ func passar_porta(quem: CharacterBody3D, dono := "") -> void:
 	quem.global_position = porta() + (Vector3(0, 0.05, -1.0) if dentro else Vector3(0, 0.1, 0.8))
 	quem.rotation.y = 0.0 if dentro else PI
 	quem.velocity = Vector3.ZERO
+	Som.aqui("porta", porta() + Vector3(0, 1.1, 0))
 	# um piscar escuro, no lugar da porta abrindo
 	var tela := CanvasLayer.new()
 	tela.layer = 60

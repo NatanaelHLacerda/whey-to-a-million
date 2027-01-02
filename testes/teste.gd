@@ -197,7 +197,7 @@ func _prototipo() -> void:
 	var esquecidas := []
 	for v: Dictionary in p.get_script().get_script_property_list():
 		if v.usage & PROPERTY_USAGE_SCRIPT_VARIABLE and v.type in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_DICTIONARY, TYPE_ARRAY] \
-				and not str(v.name).begins_with("_") and not v.name in Guardado.CAMPOS + ["tem", "leite", "potes", "potes_balcao", "parado", "robo", "alvo", "ritmo", "movendo", "levando", "pondo", "segurando", "cabe_aqui", "quer_correr", "pega_ja", "preparando", "direto", "livre", "cego"]:
+				and not str(v.name).begins_with("_") and not v.name in Guardado.CAMPOS + ["tem", "leite", "potes", "potes_balcao", "parado", "robo", "alvo", "ritmo", "movendo", "levando", "pondo", "segurando", "cabe_aqui", "quer_correr", "pega_ja", "preparando", "aquecendo", "direto", "livre", "cego"]:
 			esquecidas.append(v.name)
 	for parte: String in Guardado.PARTES:
 		for v: Dictionary in p.get(parte).get_script().get_script_property_list():
@@ -970,6 +970,35 @@ func _som() -> void:
 	ok(is_equal_approx(Rede.volume_sons, 0.35), "o volume escolhido fica salvo")
 	Rede.volume_sons = antes
 	Rede.gravar()
+	# a esteira comprida soa do ponto dela mais perto do jogador
+	calar.call()
+	var pai := Node3D.new()
+	p.add_child(pai)
+	pai.global_position = o
+	var c := Som.Caminho.new()
+	c.pontos.assign([Vector3(-40, 0, 3), Vector3(40, 0, 3), Vector3(40, 0, 60)])
+	pai.add_child(c)
+	c.chegar(o)
+	ok(c.global_position.distance_to(o + Vector3(0, 0, 3)) < 0.01, "a esteira de 80 m soa ao lado do jogador, e não no meio dela")
+	pai.free()
+	# a porta, e as habilidades com um som para ligar e outro para desligar
+	p.paisagem.passar_porta(p.jogador)
+	ok("porta" in s.tocando(), "a porta soa ao entrar")
+	calar.call()
+	await passos(0.4)
+	p.paisagem.passar_porta(p.jogador)
+	ok("porta" in s.tocando(), "e ao sair")
+	p.telas.arvore()
+	var liga: Array = p.telas.find_children("*", "Button", true, false).filter(func(x: Button) -> bool: return x.has_meta("toca") and not x.disabled)
+	var era := p.planta.skill.size()
+	s._ultimo.clear()
+	for t2 in s._telas:
+		t2.stop()
+	liga[0].pressed.emit()
+	ok(p.planta.skill.size() == era + 1 and s._ultimo.has("ligar") and not s._ultimo.has("clique"), "ligar uma habilidade tem o seu som, no lugar do clique")
+	liga[0].pressed.emit()
+	ok(p.planta.skill.size() == era and s._ultimo.has("desligar"), "e desligar, outro")
+	p.telas.fechar()
 	var b := Button.new()
 	for i in 3:
 		Estilo.botao(b, Color.RED)
@@ -1088,6 +1117,46 @@ func _fluidez() -> void:
 	await p.partir_completa()
 	p.telas.fechar()
 	await passos(6.0)
+	# cada máquina tem o seu som, e só soa a que trabalha
+	var soa := Som.eu()
+	for tipo: String in Maquinas.SOM:
+		var n := p.planta.fichas.keys().filter(func(q: String) -> bool: return p.planta.fichas[q].tipo == tipo)
+		ok(not n.is_empty() and n.all(func(q: String) -> bool: return soa._fontes[Maquinas.SOM[tipo]].any(func(x: Array) -> bool: return is_same(x[0], p.linhas.pecas[q]))), "o som de \"%s\" sai de cada uma das %d" % [tipo, n.size()])
+	var anda: String = p.planta.fichas.keys().filter(func(q: String) -> bool: return p.planta.fichas[q].tipo == "envase" and p.planta.fichas[q].get("anda", false))[0]
+	p.camera.global_position = p.linhas.pecas[anda].global_position + Vector3(0, 1.6, 2.5)
+	p.camera.make_current()
+	soa._escolher()
+	ok("embaladora" in soa.tocando(), "ao lado da envasadora que trabalha, ela soa")
+	ok(soa._perto("esteira", 9.0, 1).size() == 1, "e a esteira dela também")
+	p.planta.fichas[anda].anda = false
+	ok(soa._perto("embaladora", 3.5, 1).is_empty(), "parada, ela se cala")
+	p.planta.fichas[anda].anda = true
+	var t0 := Time.get_ticks_usec()
+	for i in 20:
+		soa._escolher()
+	var ms := (Time.get_ticks_usec() - t0) / 20000.0
+	ok(ms < 1.5, "escolher o que soa na fábrica cheia leva %.2f ms, 5 vezes por segundo" % ms)
+	# a terra das construções abre aos poucos, e fica igual
+	var gs: Array[Gramado] = [Gramado.new(), Gramado.new()]
+	for g in gs:
+		add_child(g)
+	var chao := []
+	for i in 120:
+		chao.append([Transform2D(i * 0.3, Vector2(i % 12 * 7 - 40, i / 12 * 7 - 35)), Vector2(4, 5)])
+	for g in gs:
+		g.construido = func() -> Array: return chao
+		g.set_process(false)
+		g.conferir()
+	gs[0].conferir()
+	gs[1].conferir(0.5)
+	var vezes := 1
+	while gs[1]._faltam:
+		gs[1]._abrir(0.5)
+		vezes += 1
+	ok(vezes > 5 and gs[1]._voltas.size() == 120, "a terra de 120 construções abre em %d vezes, sem parar o jogo" % vezes)
+	ok(gs[0]._img.get_data() == gs[1]._img.get_data(), "e fica igual à feita de uma vez")
+	for g in gs:
+		g.free()
 	# a conta rápida das esteiras põe cada coisa no mesmo lugar que a conta ponto a ponto
 	var longe := 0.0
 	var linhas := 0

@@ -33,6 +33,8 @@ static func criar(n: int) -> Praca:
 	p._piso()
 	p._centro()
 	p._em_volta()
+	# a fonte corre sem parar; no poço, de vez em quando pinga
+	Som.fonte(p, "agua" if n > 0 else "gota", func() -> bool: return p.visible)
 	p._luz.light_color = Color("ffd99a")
 	p._luz.light_energy = 1.6
 	p._luz.omni_range = RAIOS[n] + 5.0

@@ -760,8 +760,10 @@ func arvore() -> void:
 				Estilo.botao(b, Estilo.VERDE if pl.skill.has(s[0]) else Estilo.AZUL if s[3] == "" else Estilo.CINZA, 19)
 			pinta.call()
 			b.disabled = s[3] != ""
+			b.set_meta("toca", "")      # no lugar do clique, um som para ligar e outro para desligar
 			b.pressed.connect(func() -> void:
 				pl.trocar_skill(s[0])
+				Som.tela("ligar" if pl.skill.has(s[0]) else "desligar")
 				pinta.call()
 				escreve.call())
 			Estilo.texto(c, s[2] + {"": "", "preco": ". Entra junto com os preços", "falta": ". Isso ainda não existe aqui"}[s[3]], 15, Estilo.TINTA_2, false, true)

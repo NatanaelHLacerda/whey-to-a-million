@@ -77,6 +77,9 @@ const MANDA := {"tanque": "a prensa", "prensa": "a envasadora", "organizador": "
 const O_NOME := {"prensa": "a prensa", "organizador": "o organizador", "silo": "o silo", "moinho": "o moinho", "extratora": "a extratora", "curral": "a criação", "granja": "a criação", "receptor": "o receptor", "deposito": "o depósito", "misturador": "o misturador", "refinadora": "a refinadora", "envase": "a envasadora", "encaixotadora": "a encaixotadora", "doca": "o caminhão"}
 const ORDEM := ["doca", "encaixotadora", "envase", "refinadora", "misturador", "extratora", "prensa", "receptor", "deposito", "organizador", "curral", "granja", "tanque", "moinho", "silo", "lavoura"]      # quem recebe anda antes de quem manda
 const GIRA := ["roda", "tambor", "pas", "pedra", "rolo", "ventilador", "rosca", "mesa", "escova", "ventoinha"]
+## O som de cada uma enquanto trabalha.
+const SOM := {"curral": "ordenha", "moinho": "maquina", "prensa": "maquina", "organizador": "maquina", "extratora": "maquina", "misturador": "maquina", "refinadora": "maquina",
+	"envase": "embaladora", "encaixotadora": "embaladora"}
 const SOBE := ["prensa", "pistao", "garra", "ponte", "ventosas", "filme", "batente"]
 
 ## As 12 do jogo original. efeito vazio: o porquê de ainda não mudar nada aqui.
@@ -231,6 +234,9 @@ func _vestir(q: String, t: Transform3D) -> void:
 		_no_lugar(q)
 	if f.tipo == "curral":
 		_por_vacas(q)
+		Som.fonte(n, "vaca", func() -> bool: return f.vacas > 0)
+	if f.tipo in SOM:
+		Som.fonte(n, SOM[f.tipo], func() -> bool: return f.get("anda", false) and not jogo.parado)
 	f.move = []
 	for c in n.get_children():
 		var base := str(c.name).get_slice("_", 0)

@@ -454,6 +454,7 @@ func abrir_prototipo() -> void:
 	await get_tree().scene_changed
 	if get_tree().current_scene is Prototipo:
 		Qualidade.aplicar(get_tree().current_scene)
+		(get_tree().current_scene as Prototipo).aquecer()
 
 
 ## Da fazenda para o menu.

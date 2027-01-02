@@ -46,7 +46,7 @@ static func botao(b: Button, cor: Color, tam := 18, raio := 10) -> void:
 	b.focus_mode = Control.FOCUS_NONE
 	if not b.has_meta("som"):      # o mesmo botão é repintado muitas vezes
 		b.set_meta("som", true)
-		b.pressed.connect(func() -> void: Som.tela("clique"))
+		b.pressed.connect(func() -> void: Som.tela(b.get_meta("toca", "clique")))
 
 
 ## Janela de papel com moldura de madeira, título e uma tecla para fechar. Devolve a coluna de dentro e o canto direito do título.
