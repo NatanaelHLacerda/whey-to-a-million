@@ -416,6 +416,14 @@ func _qualidade() -> void:
 	var v := p.get_viewport()
 	var sol: DirectionalLight3D = p.ceu._sol
 	ok(v.msaa_3d == Viewport.MSAA_2X and v.scaling_3d_scale == 1.0 and sol.directional_shadow_max_distance == 70.0 and sol.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "a imagem de sempre é a da Média")
+	# as montanhas: a rocha está lá, e o chão onde há árvore (até 640 m) fica abaixo do que o shader levanta
+	var serra: MeshInstance3D = p.paisagem._serra
+	ok(serra.material_override.get_shader_parameter("rocha") is Texture2D, "as montanhas têm a textura da rocha")
+	var alta := 0.0
+	for f: Vector3 in serra.mesh.get_faces():
+		if Vector2(f.x, f.z).length() < 645.0:
+			alta = maxf(alta, f.y)
+	ok(alta > 10.0 and alta < 90.0, "nenhuma árvore fica enterrada no pico (o chão dela vai até %d m)" % alta)
 	for n in [Qualidade.BAIXA, Qualidade.ALTA, Qualidade.MEDIA]:
 		m._prefs._qualidade.item_selected.emit(n)
 		Qualidade.aplicar(p)
