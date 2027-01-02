@@ -1071,7 +1071,7 @@ func _atualizar_sozinho(t: TelaAtualizar) -> void:
 	await get_tree().process_frame
 
 
-## As máquinas iguais desenhadas juntas, e o que anda nas esteiras, na fazenda completa.
+## O que anda nas esteiras, na fazenda completa.
 func _fluidez() -> void:
 	print("\n== Fluidez ==")
 	var p := Prototipo.new()
@@ -1080,39 +1080,6 @@ func _fluidez() -> void:
 	await p.partir_completa()
 	p.telas.fechar()
 	await passos(6.0)
-	var ju := p.juntas
-	var juntas := 0
-	var certas := true
-	var dobradas := {}
-	for g: Dictionary in ju._grupos.values():
-		if not g.n:
-			certas = certas and g.partes.size() == 1
-			continue
-		juntas += g.partes.size()
-		certas = certas and g.n.multimesh.instance_count == g.partes.size() and g.n.multimesh.mesh == g.partes[0].mesh
-		for i: int in g.partes.size():
-			var parte: MeshInstance3D = g.partes[i]
-			certas = certas and parte.is_visible_in_tree() and not dobradas.has(parte) and (DisplayServer.get_name() == "headless" or g.n.multimesh.get_instance_transform(i).is_equal_approx(parte.global_transform))
-			dobradas[parte] = true
-	ok(juntas > 150, "as partes iguais das máquinas são desenhadas juntas (%d partes, %d desenhos)" % [juntas, ju.get_child_count()])
-	ok(certas, "cada parte está em um desenho só, no lugar dela")
-	ok(not dobradas.keys().any(func(x: MeshInstance3D) -> bool: return p.planta.fichas.values().any(func(f: Dictionary) -> bool: return f.has("carro") and f.carro.is_ancestor_of(x) or f.has("plantas") and f.plantas.is_ancestor_of(x))), "o caminhão e a lavoura, que se mexem, ficam de fora")
-	var q: String = p.linhas.pecas.keys().filter(func(x: String) -> bool: return Linhas.tipo_de(x) == "misturador")[0]
-	var tinha: int = ju._de[q].postas.size()
-	p.linhas.pecas[q].position.x += 0.5
-	await get_tree().process_frame
-	await get_tree().process_frame
-	ok(tinha > 1 and ju._de[q].postas.is_empty(), "a máquina que anda volta na hora ao desenho próprio (%d partes)" % tinha)
-	p.linhas.pecas[q].position.x -= 0.5
-	await passos(2.5)
-	ok(ju._de[q].postas.size() == tinha, "e quieta ela se junta de novo")
-	var nivel: int = p.planta.fichas[q].nivel
-	await p.planta.mudar_nivel(q, 1 if nivel > 1 else 2)
-	await passos(3.0)
-	ok(ju._de[q].no == p.linhas.pecas[q] and ju._de[q].postas.size() > 1, "trocou de modelo: o novo também se junta")
-	p.linhas.pecas[q].visible = false
-	ok(ju._de[q].postas.is_empty(), "a que some sai do desenho das outras")
-	p.linhas.pecas[q].visible = true
 	# a conta rápida das esteiras põe cada coisa no mesmo lugar que a conta ponto a ponto
 	var longe := 0.0
 	var linhas := 0

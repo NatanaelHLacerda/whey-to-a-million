@@ -2371,8 +2371,6 @@ static func _nome(pai: Node3D, texto: String, cor: Color, alto: float) -> void:
 
 ## O trecho novo cai no lugar. Quando liga, a tampa de cada boca salta, o volante gira e um aro abre.
 func _assentar(l: Dictionary) -> void:
-	for q: String in [l.de, l.para]:      # o volante vai girar
-		jogo.juntas.soltar(q.trim_suffix("_b"))
 	var n: Node3D = l.nos[0]
 	n.scale.y = 0.8
 	n.create_tween().tween_property(n, "scale:y", 1.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
