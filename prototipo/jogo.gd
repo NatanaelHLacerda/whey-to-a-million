@@ -140,6 +140,7 @@ var linhas := Linhas.new()
 var milho := Milho.new()
 var exporta := Exporta.new()
 var planta := Maquinas.new()
+var juntas := Juntas.new()
 var lampadas := Lampadas.new()
 var _lampadas_t := 0.0
 var livre := false            # a fazenda completa: o dinheiro não acaba
@@ -286,6 +287,8 @@ func _ready() -> void:
 	lampadas.jogo = self
 	add_child(planta)
 	add_child(linhas)
+	juntas.jogo = self
+	add_child(juntas)      # depois das linhas: junta na mesma imagem em que elas mudam
 	if not salvo.is_empty():
 		Guardado.montar(self, salvo)      # o que já tinha sido comprado volta para o lugar, sem festa
 	_mostrar_carga()

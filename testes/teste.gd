@@ -2,7 +2,7 @@ extends Node
 ## Testes automáticos.
 ## Rodar tudo:     godot --headless --fixed-fps 60 res://testes/teste.tscn
 ## Rodar um grupo: godot --headless --fixed-fps 60 res://testes/teste.tscn -- menu
-## Grupos: prototipo, menu, janelas, qualidade, som, ceu, casa, praca, atualizar, conta, contas
+## Grupos: prototipo, menu, janelas, qualidade, som, ceu, casa, praca, atualizar, conta, contas, fluidez
 ## Os grupos atualizar, conta e contas sobem o servidor local: precisam de Python com boto3, moto e websockets (variável PYTHON, se não for python3).
 
 var _falhas := 0
@@ -13,7 +13,7 @@ var _recarregou := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var grupos := {"prototipo": _prototipo, "menu": _menu, "janelas": _janelas, "qualidade": _qualidade, "som": _som, "ceu": _ceu_novo, "casa": _casa, "praca": _pracinha, "atualizar": _atualizar, "conta": _conta, "contas": _contas}
+	var grupos := {"prototipo": _prototipo, "menu": _menu, "janelas": _janelas, "qualidade": _qualidade, "som": _som, "ceu": _ceu_novo, "casa": _casa, "praca": _pracinha, "atualizar": _atualizar, "conta": _conta, "contas": _contas, "fluidez": _fluidez}
 	Salvo.arquivo = "user://teste_%d.save" % OS.get_process_id()      # nunca toca na partida de verdade
 	Rede.servidor = ""
 	Rede.exige_conta = false      # o grupo da conta liga
@@ -1069,3 +1069,69 @@ func _atualizar_sozinho(t: TelaAtualizar) -> void:
 		DirAccess.remove_absolute(a.exe.get_base_dir().path_join(c))
 	DirAccess.remove_absolute(a.exe.get_base_dir())
 	await get_tree().process_frame
+
+
+## As máquinas iguais desenhadas juntas, e o que anda nas esteiras, na fazenda completa.
+func _fluidez() -> void:
+	print("\n== Fluidez ==")
+	var p := Prototipo.new()
+	add_child(p)
+	p.telas.fechar()
+	await p.partir_completa()
+	p.telas.fechar()
+	await passos(6.0)
+	var ju := p.juntas
+	var juntas := 0
+	var certas := true
+	var dobradas := {}
+	for g: Dictionary in ju._grupos.values():
+		if not g.n:
+			certas = certas and g.partes.size() == 1
+			continue
+		juntas += g.partes.size()
+		certas = certas and g.n.multimesh.instance_count == g.partes.size() and g.n.multimesh.mesh == g.partes[0].mesh
+		for i: int in g.partes.size():
+			var parte: MeshInstance3D = g.partes[i]
+			certas = certas and parte.is_visible_in_tree() and not dobradas.has(parte) and (DisplayServer.get_name() == "headless" or g.n.multimesh.get_instance_transform(i).is_equal_approx(parte.global_transform))
+			dobradas[parte] = true
+	ok(juntas > 150, "as partes iguais das máquinas são desenhadas juntas (%d partes, %d desenhos)" % [juntas, ju.get_child_count()])
+	ok(certas, "cada parte está em um desenho só, no lugar dela")
+	ok(not dobradas.keys().any(func(x: MeshInstance3D) -> bool: return p.planta.fichas.values().any(func(f: Dictionary) -> bool: return f.has("carro") and f.carro.is_ancestor_of(x) or f.has("plantas") and f.plantas.is_ancestor_of(x))), "o caminhão e a lavoura, que se mexem, ficam de fora")
+	var q: String = p.linhas.pecas.keys().filter(func(x: String) -> bool: return Linhas.tipo_de(x) == "misturador")[0]
+	var tinha: int = ju._de[q].postas.size()
+	p.linhas.pecas[q].position.x += 0.5
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(tinha > 1 and ju._de[q].postas.is_empty(), "a máquina que anda volta na hora ao desenho próprio (%d partes)" % tinha)
+	p.linhas.pecas[q].position.x -= 0.5
+	await passos(2.5)
+	ok(ju._de[q].postas.size() == tinha, "e quieta ela se junta de novo")
+	var nivel: int = p.planta.fichas[q].nivel
+	await p.planta.mudar_nivel(q, 1 if nivel > 1 else 2)
+	await passos(3.0)
+	ok(ju._de[q].no == p.linhas.pecas[q] and ju._de[q].postas.size() > 1, "trocou de modelo: o novo também se junta")
+	p.linhas.pecas[q].visible = false
+	ok(ju._de[q].postas.is_empty(), "a que some sai do desenho das outras")
+	p.linhas.pecas[q].visible = true
+	# a conta rápida das esteiras põe cada coisa no mesmo lugar que a conta ponto a ponto
+	var longe := 0.0
+	var linhas := 0
+	for l: Dictionary in p.linhas.linhas:
+		if not l.has("leva") or l.leva.is_empty() or l.leva[0][4] != "":
+			continue
+		linhas += 1
+		var total: float = l.marcos[-1]
+		for andou: float in [total * 0.371, total * 1.513, total * 7.0 + 0.31]:
+			l.andou = andou
+			l.posto = -1.0
+			p.camera.look_at_from_position(l.trilho[0] + Vector3(0, 60, 0.1), l.trilho[0])
+			p.linhas._levar(l)
+			for i: int in l.quantos:
+				var s: float = andou - i * total / l.quantos
+				var deve := Vector3(0, -50, 0) if s < 0.0 else Linhas._no_trilho(l.trilho, fposmod(s, total)) + Vector3(0, 0.137, 0)
+				var b: PackedFloat32Array = l.leva[0][3]
+				var foi: Vector3 = Vector3(b[i * 12 + 3], b[i * 12 + 7], b[i * 12 + 11]) - l.leva[0][1]
+				longe = maxf(longe, foi.distance_to(deve))
+	ok(linhas > 5 and longe < 0.01, "o que anda na esteira está no lugar certo (%d linhas, erro de %.4f m)" % [linhas, longe])
+	p._pronto = false
+	p.free()
